@@ -20,13 +20,13 @@ const hideToolbar = (e: React.SyntheticEvent<HTMLIFrameElement>) => {
   } catch { /* not same-origin: leave it */ }
 };
 
-/** fit: as large as the window height allows, so controls around it stay on screen. */
-export function Desktop({ url, title, control = false, interactive = true, fit = false, className, children }: {
-  url: string; title: string; control?: boolean; interactive?: boolean; fit?: boolean; className?: string; children?: React.ReactNode;
+/** fill: as large as its container allows at 16:10 (the container sets container-type: size). */
+export function Desktop({ url, title, control = false, interactive = true, fill = false, className, children }: {
+  url: string; title: string; control?: boolean; interactive?: boolean; fill?: boolean; className?: string; children?: React.ReactNode;
 }) {
   return (
-    <div className={cn('relative overflow-hidden rounded-xl bg-muted', fit && 'mx-auto', className)}
-      style={{ aspectRatio: '16 / 10', width: fit ? 'min(100%, calc((100vh - 290px) * 1.6))' : undefined }}>
+    <div className={cn('relative overflow-hidden rounded-xl bg-muted', className)}
+      style={{ aspectRatio: '16 / 10', width: fill ? 'min(100cqw, calc(100cqh * 1.6))' : undefined }}>
       {url ? (
         <iframe key={String(control)} title={`Live desktop: ${title}`} src={viewUrl(url, control)} tabIndex={interactive ? 0 : -1} onLoad={hideToolbar}
           className={cn('absolute inset-0 size-full border-0', !interactive && 'pointer-events-none')} />

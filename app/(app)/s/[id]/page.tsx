@@ -12,6 +12,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { AUTONOMY } from '@/lib/autonomy';
 import { Desktop } from '@/components/desk/desktop';
+import { PendingCard } from '@/components/desk/ask';
 import { StatusBadge } from '@/components/desk/status';
 import { StepFeed } from '@/components/desk/steps';
 import { useNewTask } from '@/components/desk/top-bar';
@@ -73,72 +74,81 @@ function OpenSession({ s }: { s: SessionView }) {
   const live = status ?? s.status;
   const running = live === 'running' || live === 'waiting_for_user';
   const sum = summarize(events);
+  const waiting = sum.pending[0];
+  // While the agent waits on a question, the reply box answers it; otherwise it gives the next task.
+  const answering = waiting?.kind === 'ask' && !waiting.secretName ? waiting : null;
 
   async function send(quick?: string) {
     const msg = (quick ?? text).trim();
     if (!msg) return;
     setBusy(true);
-    try { await api(`/api/sessions/${s.id}/messages`, { method: 'POST', json: { text: msg } }); if (!quick) setText(''); }
-    catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
+    try {
+      if (answering) await api(`/api/approvals/${encodeURIComponent(answering.callId)}`, { method: 'POST', json: { answer: msg } });
+      else await api(`/api/sessions/${s.id}/messages`, { method: 'POST', json: { text: msg } });
+      if (!quick) setText('');
+    } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
   }
 
   return (
-    <div className="flex flex-wrap gap-6 px-4 py-5 md:px-7">
-      <main className="flex min-w-0 flex-[999_1_640px] flex-col gap-3">
-        {/* Controls sit above the desktop so they are always on screen. */}
+    // Full screen: the live desktop on the left, the activity and the reply box on the right.
+    <div className="fixed inset-0 z-50 flex bg-background">
+      <main className="flex min-w-0 flex-1 flex-col gap-2 p-3">
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="ghost" size="sm" asChild><Link href="/"><ArrowLeft />Mission</Link></Button>
-          <h1 className="text-[22px] font-bold">{s.title}</h1>
+          <h1 className="truncate text-xl font-bold">{s.title}</h1>
           <StatusBadge status={sum.pending.length ? 'waiting_for_user' : live} />
-          <span className="ml-auto flex flex-wrap gap-2">
+          <span className="hidden font-mono text-xs text-muted-foreground lg:inline">
+            {sum.steps} steps{s.runStartedAt ? ` · ${ago(s.runStartedAt)}` : ''} · {(sum.tokens / 1000).toFixed(1)}k tokens · {s.profile ?? 'throwaway'}
+          </span>
+          <span className="ml-auto flex flex-wrap items-center gap-2">
+            <Select defaultValue={s.autonomy ?? 'blocked'} onValueChange={(v) => api(`/api/sessions/${s.id}`, { method: 'PATCH', json: { autonomy: v } }).then(() => toast.success('Applies from the next task'), (e) => toast.error(e.message))}>
+              <SelectTrigger className="h-9 w-56" aria-label="When to involve you"><SelectValue /></SelectTrigger>
+              <SelectContent>{AUTONOMY.map((a) => <SelectItem key={a.value} value={a.value}>{a.label}</SelectItem>)}</SelectContent>
+            </Select>
             {running && <Button className="bg-destructive text-white hover:bg-destructive/85" onClick={() => api(`/api/sessions/${s.id}/stop`, { method: 'POST' }).then(() => toast('Stopped', { description: 'The desktop stays open. Give it a new task, or close it.' }), (e) => toast.error(e.message))}><Square />Stop</Button>}
             <Button variant="outline" onClick={() => setControl((c) => !c)}><Hand />{control ? 'Give control back' : 'Take over'}</Button>
             <Button variant="outline" onClick={async () => {
               await api(`/api/sessions/${s.id}`, { method: 'DELETE' }).catch((e) => toast.error(e.message));
               toast('Desktop closed', { description: 'The session is kept under Sessions.' });
               router.push('/');
-            }}><X />Close desktop</Button>
+            }}><X />Close</Button>
           </span>
         </div>
-        <Desktop url={s.streamUrl} title={s.title} control={control} fit />
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-xs text-muted-foreground">
-            {sum.steps} steps{s.runStartedAt ? ` · ${ago(s.runStartedAt)}` : ''} · {(sum.tokens / 1000).toFixed(1)}k tokens · {s.profile ?? 'throwaway'}
-          </span>
-          <label className="ml-auto flex items-center gap-2 text-sm text-muted-foreground">Involve me
-            <Select defaultValue={s.autonomy ?? 'blocked'} onValueChange={(v) => api(`/api/sessions/${s.id}`, { method: 'PATCH', json: { autonomy: v } }).then(() => toast.success('Applies from the next task'), (e) => toast.error(e.message))}>
-              <SelectTrigger className="w-60"><SelectValue /></SelectTrigger>
-              <SelectContent>{AUTONOMY.map((a) => <SelectItem key={a.value} value={a.value}>{a.label}</SelectItem>)}</SelectContent>
-            </Select>
-          </label>
+        <div className="grid min-h-0 flex-1 place-items-center" style={{ containerType: 'size' }}>
+          <Desktop url={s.streamUrl} title={s.title} control={control} fill />
         </div>
-        {!running && (
-          <div className="flex flex-wrap gap-1.5" aria-label="Quick replies">
-            {QUICK.map((q) => <Button key={q} size="sm" variant="outline" disabled={busy} onClick={() => void send(q)}>{q}</Button>)}
-          </div>
-        )}
-        <form className="flex items-end gap-2 rounded-2xl border bg-card p-2" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-          <label htmlFor="steer" className="sr-only">Message the agent</label>
-          <Textarea id="steer" rows={2} value={text} onChange={(e) => setText(e.target.value)} disabled={running}
-            onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send(); } }}
-            placeholder={running ? 'The agent is working. Stop it to give a new instruction, or answer it when it asks.' : 'Give it the next task, or change course…'}
-            className="min-h-0 resize-none border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent" />
-          <Button type="submit" disabled={busy || running || !text.trim()}>{busy ? <Spinner /> : <Send />}Send</Button>
-        </form>
       </main>
-      <aside className="flex min-h-0 min-w-0 flex-[1_1_360px] flex-col self-start rounded-2xl border bg-card p-3 lg:max-w-[440px]">
-        <Tabs defaultValue="steps" className="min-h-0 flex-1">
-          <TabsList className="w-full">
-            <TabsTrigger value="steps">Steps</TabsTrigger>
+      <aside className="flex w-[min(440px,40vw)] min-w-[340px] flex-col border-l bg-card">
+        <Tabs defaultValue="steps" className="flex min-h-0 flex-1 flex-col gap-0">
+          <TabsList className="m-3 mb-2 w-[calc(100%-1.5rem)]">
+            <TabsTrigger value="steps">Activity</TabsTrigger>
             <TabsTrigger value="notebook">Notebook</TabsTrigger>
             <TabsTrigger value="instructions">Instructions</TabsTrigger>
             <TabsTrigger value="prompt">Prompt</TabsTrigger>
           </TabsList>
-          <TabsContent value="steps" className="min-h-0"><StepFeed sessionId={s.id} events={events} running={live === 'running'} className="max-h-[calc(100vh-190px)] pr-1" /></TabsContent>
-          <TabsContent value="notebook"><Notebook events={events} /></TabsContent>
-          <TabsContent value="instructions"><Instructions id={s.id} initial={s.instructions} /></TabsContent>
-          <TabsContent value="prompt"><PromptPreview id={s.id} /></TabsContent>
+          <TabsContent value="steps" className="flex min-h-0 flex-1 flex-col">
+            <StepFeed sessionId={s.id} events={events} running={live === 'running'} pendingBelow className="min-h-0 flex-1 px-3" />
+          </TabsContent>
+          <TabsContent value="notebook" className="min-h-0 flex-1 overflow-y-auto px-3"><Notebook events={events} /></TabsContent>
+          <TabsContent value="instructions" className="min-h-0 flex-1 overflow-y-auto px-3"><Instructions id={s.id} initial={s.instructions} /></TabsContent>
+          <TabsContent value="prompt" className="min-h-0 flex-1 overflow-y-auto px-3"><PromptPreview id={s.id} /></TabsContent>
         </Tabs>
+        <div className="grid gap-2 border-t p-3">
+          {waiting && <PendingCard item={waiting} title="Needs you" compact />}
+          {!running && (
+            <div className="flex flex-wrap gap-1.5" aria-label="Quick replies">
+              {QUICK.map((q) => <Button key={q} size="xs" variant="outline" disabled={busy} onClick={() => void send(q)}>{q}</Button>)}
+            </div>
+          )}
+          <form className="flex items-end gap-2 rounded-2xl border bg-background p-1.5" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+            <label htmlFor="steer" className="sr-only">{answering ? 'Answer the agent' : 'Message the agent'}</label>
+            <Textarea id="steer" rows={2} value={text} onChange={(e) => setText(e.target.value)} disabled={running && !answering}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }}
+              placeholder={answering ? 'Or type your answer…' : running ? 'The agent is working. Stop it to change course.' : 'Give it the next task, or change course…'}
+              className="min-h-0 resize-none border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent" />
+            <Button type="submit" size="icon" aria-label="Send" disabled={busy || (running && !answering) || !text.trim()}>{busy ? <Spinner /> : <Send />}</Button>
+          </form>
+        </div>
       </aside>
     </div>
   );

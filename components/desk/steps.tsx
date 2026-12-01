@@ -94,7 +94,7 @@ function Step({ r, sessionId, running }: { r: Tool; sessionId: string; running: 
 }
 
 /** The session's conversation and steps. Keeps itself scrolled to the newest entry while you are at the bottom. */
-export function StepFeed({ sessionId, events, running, className }: { sessionId: string; events: SessionEvent[]; running: boolean; className?: string }) {
+export function StepFeed({ sessionId, events, running, pendingBelow, className }: { sessionId: string; events: SessionEvent[]; running: boolean; pendingBelow?: boolean; className?: string }) {
   const end = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -113,7 +113,9 @@ export function StepFeed({ sessionId, events, running, className }: { sessionId:
           if (r.kind === 'pending') {
             return r.done
               ? <Marker key={r.key}><Hand className="text-needs-you" /><MarkerContent>{r.item.kind === 'ask' ? `Asked: ${r.item.question}` : `Asked to run ${toolLabel(r.item.name)}`} · answered</MarkerContent></Marker>
-              : <PendingCard key={r.key} item={r.item} title="Needs you" />;
+              : pendingBelow
+                ? <Marker key={r.key}><Hand className="text-needs-you" /><MarkerContent className="text-needs-you">{r.item.kind === 'ask' ? r.item.question : `Wants to run ${toolLabel(r.item.name)}`} · answer below</MarkerContent></Marker>
+                : <PendingCard key={r.key} item={r.item} title="Needs you" />;
           }
           return <Marker key={r.key} variant="separator" className={cn('text-xs', r.tone === 'danger' && 'text-destructive')}><MarkerContent>{r.text}</MarkerContent></Marker>;
         })}
