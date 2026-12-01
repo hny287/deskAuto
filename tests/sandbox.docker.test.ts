@@ -21,11 +21,19 @@ describe.skipIf(!process.env.DOCKER_TESTS)('DockerDesktopSandbox', () => {
     } finally { await fresh.destroy(); }
   }, 120_000);
 
-  it('exposes the computer capability with a 1280x800 PNG screen', async () => {
+  it('exposes the computer capability: a 1280x720 view of the 1920x1080 screen', async () => {
     expect(supportsComputer(sb)).toBe(true);
     const shot = await sb.computer.screenshot();
     expect(Array.from(shot.data.slice(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47]);
-    expect(await sb.computer.getScreenSize()).toEqual({ width: 1280, height: 800 });
+    expect(await sb.computer.getScreenSize()).toEqual({ width: 1280, height: 720 });
+    const png = Buffer.from(shot.data);
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1280, 720]); // the image the model sees
+  });
+
+  it('puts the model’s coordinates on the right real pixels', async () => {
+    await sb.computer.moveMouse(640, 360);
+    const r = await sb.executeCommand!('sh', ['-c', 'DISPLAY=:1 xdotool getmouselocation']);
+    expect(r.stdout).toMatch(/^x:960 y:540 /);
   });
 
   it('moves the mouse and reports the cursor position', async () => {

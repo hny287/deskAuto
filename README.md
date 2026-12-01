@@ -1,6 +1,6 @@
 # Desk — a computer-use agent
 
-A single-user web app that gives an AI agent real Linux desktops. You type a task, the agent works on an Ubuntu desktop in a Docker container, and you watch every step live and can stop it, answer its questions, or take over the mouse and keyboard.
+A web app that gives AI agents real Linux computers: full Ubuntu 24.04 desktops (GNOME) at 1920x1080. You type a task, the agent works on an Ubuntu desktop in a Docker container, and you watch every step live and can stop it, answer its questions, or take over the mouse and keyboard.
 
 Built on Next.js and [Mastra](https://mastra.ai). Spec: [Computer-Use Agent — PoC Spec](https://claude.ai/artifact/R5tmJhvgUvhbar99X3awBJ) · visual spec: [`docs/visual-spec.html`](docs/visual-spec.html) · plan: [`docs/superpowers/plans/2026-12-01-computer-use-agent-phase1.md`](docs/superpowers/plans/2026-12-01-computer-use-agent-phase1.md).
 
@@ -13,7 +13,7 @@ Needs Linux with Docker, Node 22, pnpm and Postgres 16 with the pgvector extensi
 ```bash
 cp .env.example .env     # set APP_SECRET (16+ random characters), DATABASE_URL and your Azure OpenAI values
 pnpm install
-pnpm image               # builds the cua-desktop image (Ubuntu, XFCE, Chrome, noVNC); first time ~2 minutes
+pnpm image               # builds the cua-desktop image (Ubuntu 24.04 GNOME, Chrome, LibreOffice, noVNC); first time ~4 minutes
 pnpm build && pnpm start # http://127.0.0.1:3000 (PORT=3100 pnpm start for another port; pnpm dev for development)
 ```
 

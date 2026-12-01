@@ -20,13 +20,13 @@ const hideToolbar = (e: React.SyntheticEvent<HTMLIFrameElement>) => {
   } catch { /* not same-origin: leave it */ }
 };
 
-/** fill: as large as its container allows at 16:10 (the container sets container-type: size). */
+/** fill: as large as its container allows at 16:9 (the container sets container-type: size). */
 export function Desktop({ url, title, control = false, interactive = true, fill = false, className, children }: {
   url: string; title: string; control?: boolean; interactive?: boolean; fill?: boolean; className?: string; children?: React.ReactNode;
 }) {
   return (
     <div className={cn('relative overflow-hidden rounded-xl bg-muted', className)}
-      style={{ aspectRatio: '16 / 10', width: fill ? 'min(100cqw, calc(100cqh * 1.6))' : undefined }}>
+      style={{ aspectRatio: '16 / 9', width: fill ? 'min(100cqw, calc(100cqh * 16 / 9))' : undefined }}>
       {url ? (
         <iframe key={String(control)} title={`Live desktop: ${title}`} src={viewUrl(url, control)} tabIndex={interactive ? 0 : -1} onLoad={hideToolbar}
           className={cn('absolute inset-0 size-full border-0', !interactive && 'pointer-events-none')} />

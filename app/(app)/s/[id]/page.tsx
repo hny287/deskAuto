@@ -205,6 +205,6 @@ export default function SessionPage({ params }: { params: Promise<{ id: string }
   const load = useCallback(() => api<Loaded>(`/api/sessions/${id}`).then(setData, (e) => setError(e.message)), [id]);
   useEffect(() => { void load(); }, [load]);
   if (error) return <p className="p-8 text-muted-foreground">{error} <Link href="/sessions" className="text-primary underline">See all sessions</Link></p>;
-  if (!data) return <div className="grid gap-4 p-7"><Skeleton className="h-8 w-80" /><Skeleton className="aspect-[16/10] w-full max-w-5xl rounded-2xl" /></div>;
+  if (!data) return <div className="grid gap-4 p-7"><Skeleton className="h-8 w-80" /><Skeleton className="aspect-video w-full max-w-5xl rounded-2xl" /></div>;
   return data.open ? <OpenSession s={data.open} /> : <ClosedSession r={data.closed!} reload={load} />;
 }

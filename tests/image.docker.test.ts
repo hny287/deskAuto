@@ -34,7 +34,7 @@ describe.skipIf(!process.env.DOCKER_TESTS)("cua-desktop image", () => {
     if (id) sh("rm", "-f", id);
   });
 
-  it("serves noVNC, CDP and 1280x800 display", async () => {
+  it("serves noVNC, CDP and a 1920x1080 Ubuntu GNOME desktop", async () => {
     const vnc = await poll(async () => {
       const r = await fetch(`http://${port(6080)}/vnc.html`);
       if (r.status !== 200) throw new Error(String(r.status));
@@ -43,6 +43,6 @@ describe.skipIf(!process.env.DOCKER_TESTS)("cua-desktop image", () => {
     expect(vnc.status).toBe(200);
     const ver = await poll(async () => (await fetch(`http://${port(9222)}/json/version`)).json());
     expect(ver.Browser).toContain("Chrome");
-    expect(sh("exec", "-u", "user", id, "xdotool", "getdisplaygeometry")).toBe("1280 800");
+    expect(sh("exec", "-u", "user", id, "xdotool", "getdisplaygeometry")).toBe("1920 1080");
   }, 60_000);
 });

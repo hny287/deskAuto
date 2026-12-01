@@ -15,6 +15,21 @@ const tail = (s: string) => (s.length > KEEP ? s.slice(-KEEP) : s);
 const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 export type DockerSandboxOptions = { sessionId: string; profile?: string; width?: number; height?: number };
+
+/** The real screen. */
+export const SCREEN = { width: 1920, height: 1080 };
+/**
+ * What the model sees: screenshots scaled to 1280 wide (models downsize anything larger, which would put their
+ * clicks in the wrong place), and every coordinate it gives scaled back up to the real screen.
+ */
+export function modelView(screen = SCREEN) {
+  const scale = Math.max(1, screen.width / 1280);
+  return {
+    width: Math.round(screen.width / scale), height: Math.round(screen.height / scale), scale,
+    up: (v: number) => Math.round(v * scale),
+    down: (v: number) => Math.round(v / scale),
+  };
+}
 export type SandboxPorts = { containerId: string; novncPort: number; cdpPort: number };
 
 let docker: Docker | undefined;
@@ -106,33 +121,34 @@ export class DockerDesktopSandbox extends MastraSandbox {
     super({ name: 'DockerDesktopSandbox', workingDirectory: HOME, processes: new DockerProcessManager() });
     this.id = `docker-${o.sessionId}`;
     const x = (...args: string[]) => this.xdo(args);
+    const v = modelView({ width: o.width ?? SCREEN.width, height: o.height ?? SCREEN.height });
+    const at = (cx: number, cy: number) => [String(v.up(cx)), String(v.up(cy))];
     this.computer = {
       screenshot: async () => {
-        const r = await this.run(['bash', '-c', 'scrot -o -p /tmp/s.png && cat /tmp/s.png']);
+        const resize = v.scale > 1 ? ` && convert /tmp/s.png -resize ${v.width}x${v.height}! png:-` : ' && cat /tmp/s.png';
+        const r = await this.run(['bash', '-c', `scrot -o -p /tmp/s.png${resize}`]);
         return { data: new Uint8Array(r.stdout), mediaType: 'image/png' as const };
       },
-      leftClick: (cx, cy) => x('mousemove', String(cx), String(cy), 'click', '1'),
-      rightClick: (cx, cy) => x('mousemove', String(cx), String(cy), 'click', '3'),
-      doubleClick: (cx, cy) => x('mousemove', String(cx), String(cy), 'click', '--repeat', '2', '1'),
-      moveMouse: (cx, cy) => x('mousemove', String(cx), String(cy)),
-      drag: (from, to) => x(...dragArgs(from, to)),
+      leftClick: (cx, cy) => x('mousemove', ...at(cx, cy), 'click', '1'),
+      rightClick: (cx, cy) => x('mousemove', ...at(cx, cy), 'click', '3'),
+      doubleClick: (cx, cy) => x('mousemove', ...at(cx, cy), 'click', '--repeat', '2', '1'),
+      moveMouse: (cx, cy) => x('mousemove', ...at(cx, cy)),
+      drag: (from, to) => x(...dragArgs({ x: v.up(from.x), y: v.up(from.y) }, { x: v.up(to.x), y: v.up(to.y) })),
       scroll: (dir, amount) => x(...scrollArgs(dir, amount)),
       type: (text) => this.typeViaStdin(text),
       press: (key) => x(...pressArgs(key)),
-      getScreenSize: async () => {
-        const [width, height] = (await this.xdoOut(['getdisplaygeometry'])).split(/\s+/).map(Number);
-        return { width, height };
-      },
+      // The model works in the scaled view: its size, and the cursor in its coordinates.
+      getScreenSize: async () => ({ width: v.width, height: v.height }),
       getCursorPosition: async () => {
         const m = /x:(\d+) y:(\d+)/.exec(await this.xdoOut(['getmouselocation']));
-        return { x: Number(m?.[1] ?? 0), y: Number(m?.[2] ?? 0) };
+        return { x: v.down(Number(m?.[1] ?? 0)), y: v.down(Number(m?.[2] ?? 0)) };
       },
       streamUrl: () => this.streamUrl(),
     };
   }
 
   async start(): Promise<void> {
-    const { sessionId, profile, width = 1280, height = 800 } = this.o;
+    const { sessionId, profile, width = SCREEN.width, height = SCREEN.height } = this.o;
     const c = await client().createContainer({
       Image: process.env.DESKTOP_IMAGE ?? 'cua-desktop:latest',
       name: `cua-${sessionId}`,
@@ -142,8 +158,9 @@ export class DockerDesktopSandbox extends MastraSandbox {
       HostConfig: {
         SecurityOpt: ['no-new-privileges'],
         CapDrop: ['ALL'],
-        Memory: 1536 * 1024 * 1024,
-        NanoCpus: 2e9,
+        // A full Ubuntu desktop with Chrome uses about 1 GB; apps like LibreOffice need headroom.
+        Memory: (Number(process.env.DESKTOP_MEMORY_MB) || 3072) * 1024 * 1024,
+        NanoCpus: (Number(process.env.DESKTOP_CPUS) || 2) * 1e9,
         PidsLimit: 512,
         ShmSize: 1024 * 1024 * 1024,
         PortBindings: { '6080/tcp': [{ HostIp: '127.0.0.1', HostPort: '' }], '9222/tcp': [{ HostIp: '127.0.0.1', HostPort: '' }] },
@@ -212,12 +229,12 @@ export class DockerDesktopSandbox extends MastraSandbox {
   private async waitForDisplay(): Promise<void> {
     const ok = (url: string) => fetch(url, { signal: AbortSignal.timeout(1000) }).then((r) => r.ok, () => false);
     const { novncPort, cdpPort } = this.info();
-    for (let i = 0; i < 150; i++) {
+    for (let i = 0; i < 300; i++) {
       if ((await this.run(['xdotool', 'getdisplaygeometry'])).exitCode === 0
         && await ok(`http://127.0.0.1:${novncPort}/vnc.html`)
         && await ok(`http://127.0.0.1:${cdpPort}/json/version`)) return;
       await new Promise((r) => setTimeout(r, 200));
     }
-    throw new Error('desktop did not become ready within 30 s (display, noVNC or Chrome)');
+    throw new Error('desktop did not become ready within 60 s (display, noVNC or Chrome)');
   }
 }
