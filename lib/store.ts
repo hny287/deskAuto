@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { AppConfig } from './types';
 
@@ -19,7 +19,7 @@ export function seal(plain: string): string {
 }
 
 export function unseal(sealed: string): string | null {
-  if (!sealed.startsWith(PREFIX)) return sealed;
+  if (!sealed.startsWith(PREFIX)) return null;
   try {
     const raw = Buffer.from(sealed.slice(PREFIX.length), 'base64');
     const d = createDecipheriv('aes-256-gcm', key(), raw.subarray(0, 12));

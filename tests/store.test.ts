@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { seal, unseal, readConfig, updateConfig } from '@/lib/store';
@@ -27,4 +27,17 @@ test('updateConfig serializes concurrent writers', async () => {
     ),
   );
   expect((await readConfig()).profiles).toHaveLength(20);
+});
+
+test('unseal returns null for unprefixed values', () => {
+  process.env.APP_SECRET = 'x'.repeat(32);
+  expect(unseal('plain')).toBeNull();
+});
+
+test('failed write leaves no tmp file', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cua-'));
+  process.env.DATA_DIR = dir;
+  mkdirSync(join(dir, 'config.json')); // rename onto a directory fails
+  await expect(updateConfig((c) => c)).rejects.toThrow();
+  expect(readdirSync(dir).filter((f) => f.endsWith('.tmp'))).toEqual([]);
 });

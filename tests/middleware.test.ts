@@ -9,19 +9,30 @@ const passed = (r: Response) => r.headers.get('x-middleware-next') === '1';
 
 afterEach(() => { delete process.env.APP_PASSWORD; });
 
-test('401 without basic auth when APP_PASSWORD set', () => {
+test('401 without basic auth when APP_PASSWORD set', async () => {
   process.env.APP_PASSWORD = 'pw';
-  const r = middleware(req());
+  const r = await middleware(req());
   expect(r.status).toBe(401);
   expect(r.headers.get('www-authenticate')).toBe('Basic realm="cua"');
-  expect(middleware(req(basic('wrong'))).status).toBe(401);
+  expect((await middleware(req(basic('wrong')))).status).toBe(401);
 });
 
-test('passes with correct password', () => {
+test('passes with correct password', async () => {
   process.env.APP_PASSWORD = 'pw';
-  expect(passed(middleware(req(basic('pw'))))).toBe(true);
+  expect(passed(await middleware(req(basic('pw'))))).toBe(true);
 });
 
-test('passes everything when APP_PASSWORD unset', () => {
-  expect(passed(middleware(req()))).toBe(true);
+test('passes everything when APP_PASSWORD unset', async () => {
+  expect(passed(await middleware(req()))).toBe(true);
+});
+
+test('malformed base64 -> 401, scheme is case-insensitive', async () => {
+  process.env.APP_PASSWORD = 'pw';
+  expect((await middleware(req('Basic !!!not-base64'))).status).toBe(401);
+  expect(passed(await middleware(req(basic('pw').replace('Basic', 'basic'))))).toBe(true);
+});
+
+test('credential without colon -> 401', async () => {
+  process.env.APP_PASSWORD = 'pw';
+  expect((await middleware(req('Basic ' + Buffer.from('pw').toString('base64')))).status).toBe(401);
 });
