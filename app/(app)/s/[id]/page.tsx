@@ -1,0 +1,180 @@
+'use client';
+import { use, useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { toast } from 'sonner';
+import { ArrowLeft, Hand, RotateCcw, Send, Square, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Spinner } from '@/components/ui/spinner';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Textarea } from '@/components/ui/textarea';
+import { Desktop } from '@/components/desk/desktop';
+import { StatusBadge } from '@/components/desk/status';
+import { StepFeed } from '@/components/desk/steps';
+import { useNewTask } from '@/components/desk/top-bar';
+import { useEvents } from '@/components/desk/use-events';
+import { ago, api, type PastSession, type SessionView } from '@/lib/client';
+import { summarize } from '@/lib/steps';
+import type { SessionEvent } from '@/lib/types';
+
+type Loaded = { open?: SessionView; closed?: PastSession };
+
+const notebookOf = (events: SessionEvent[]) => [...events].reverse().find((e) => e.type === 'notebook');
+
+function Notebook({ events }: { events: SessionEvent[] }) {
+  const nb = notebookOf(events);
+  return nb?.type === 'notebook'
+    ? <pre className="whitespace-pre-wrap font-mono text-[13px] leading-relaxed text-muted-foreground">{nb.markdown}</pre>
+    : <p className="text-sm text-muted-foreground">The agent writes its goal, plan and progress here. It is never compacted.</p>;
+}
+
+function Instructions({ id, initial }: { id: string; initial: string }) {
+  const [text, setText] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="grid gap-3">
+      <p className="text-sm text-muted-foreground">Extra instructions for this session only. The agent uses them from its next step.</p>
+      <Textarea rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder="Work through accounts A to M. Skip anyone already in the CRM." />
+      <Button className="justify-self-end" disabled={busy || text === initial} onClick={async () => {
+        setBusy(true);
+        try { await api(`/api/sessions/${id}`, { method: 'PATCH', json: { instructions: text } }); toast.success('Instructions saved'); }
+        catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
+      }}>Save instructions</Button>
+    </div>
+  );
+}
+
+function PromptPreview({ id }: { id: string }) {
+  const [p, setP] = useState<{ system: string; tools: string[]; preset: string | null; note?: string } | null>(null);
+  useEffect(() => { api<typeof p>(`/api/sessions/${id}/prompt`).then(setP, (e) => toast.error(e.message)); }, [id]);
+  if (!p) return <Skeleton className="h-60 rounded-xl" />;
+  return (
+    <div className="grid gap-2">
+      <p className="text-xs text-muted-foreground">Preset: {p.preset ?? 'none'} · {p.tools.length} tools</p>
+      {p.note && <p className="text-xs text-needs-you">{p.note}</p>}
+      <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-xl bg-muted p-3 font-mono text-xs leading-relaxed">{p.system}</pre>
+      {p.tools.length > 0 && <p className="font-mono text-xs text-muted-foreground">{p.tools.join(' · ')}</p>}
+    </div>
+  );
+}
+
+function OpenSession({ s }: { s: SessionView }) {
+  const router = useRouter();
+  const { events, status } = useEvents(s.id);
+  const [control, setControl] = useState(false);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const live = status ?? s.status;
+  const running = live === 'running' || live === 'waiting_for_user';
+  const sum = summarize(events);
+
+  async function send() {
+    if (!text.trim()) return;
+    setBusy(true);
+    try { await api(`/api/sessions/${s.id}/messages`, { method: 'POST', json: { text: text.trim() } }); setText(''); }
+    catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
+  }
+
+  return (
+    <div className="flex flex-wrap gap-6 px-4 py-5 md:px-7">
+      <main className="flex min-w-0 flex-[999_1_640px] flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="ghost" size="sm" asChild><Link href="/"><ArrowLeft />Mission</Link></Button>
+          <h1 className="text-[22px] font-bold">{s.title}</h1>
+          <StatusBadge status={sum.pending.length ? 'waiting_for_user' : live} />
+          <span className="ml-auto font-mono text-xs text-muted-foreground">
+            {sum.steps} steps{s.runStartedAt ? ` · ${ago(s.runStartedAt)}` : ''} · {(sum.tokens / 1000).toFixed(1)}k tokens · {s.profile ?? 'throwaway'}
+          </span>
+        </div>
+        <Desktop url={s.streamUrl} title={s.title} control={control} />
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant={control ? 'default' : 'secondary'} onClick={() => setControl((c) => !c)}><Hand />{control ? 'Give control back' : 'Take over the desktop'}</Button>
+          {running && <Button variant="destructive" onClick={() => api(`/api/sessions/${s.id}/stop`, { method: 'POST' }).catch((e) => toast.error(e.message))}><Square />Stop</Button>}
+          <Button variant="ghost" className="ml-auto" onClick={async () => {
+            await api(`/api/sessions/${s.id}`, { method: 'DELETE' }).catch((e) => toast.error(e.message));
+            toast('Desktop closed', { description: 'The session is kept under Sessions.' });
+            router.push('/');
+          }}><X />Close desktop</Button>
+        </div>
+        <form className="flex items-end gap-2 rounded-2xl border bg-card p-2" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+          <label htmlFor="steer" className="sr-only">Message the agent</label>
+          <Textarea id="steer" rows={2} value={text} onChange={(e) => setText(e.target.value)} disabled={running}
+            onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send(); } }}
+            placeholder={running ? 'The agent is working. Stop it to give a new instruction, or answer it when it asks.' : 'Give it the next task, or change course…'}
+            className="min-h-0 resize-none border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent" />
+          <Button type="submit" disabled={busy || running || !text.trim()}>{busy ? <Spinner /> : <Send />}Send</Button>
+        </form>
+      </main>
+      <aside className="flex min-h-0 min-w-0 flex-[1_1_360px] flex-col lg:max-w-[440px]">
+        <Tabs defaultValue="steps" className="min-h-0 flex-1">
+          <TabsList className="w-full">
+            <TabsTrigger value="steps">Steps</TabsTrigger>
+            <TabsTrigger value="notebook">Notebook</TabsTrigger>
+            <TabsTrigger value="instructions">Instructions</TabsTrigger>
+            <TabsTrigger value="prompt">Prompt</TabsTrigger>
+          </TabsList>
+          <TabsContent value="steps" className="min-h-0"><StepFeed sessionId={s.id} events={events} running={live === 'running'} className="max-h-[calc(100vh-190px)] pr-1" /></TabsContent>
+          <TabsContent value="notebook"><Notebook events={events} /></TabsContent>
+          <TabsContent value="instructions"><Instructions id={s.id} initial={s.instructions} /></TabsContent>
+          <TabsContent value="prompt"><PromptPreview id={s.id} /></TabsContent>
+        </Tabs>
+      </aside>
+    </div>
+  );
+}
+
+function ClosedSession({ r, reload }: { r: PastSession; reload: () => void }) {
+  const { events } = useEvents(r.sessionId);
+  const newTask = useNewTask();
+  const [busy, setBusy] = useState(false);
+  const sum = summarize(events);
+  return (
+    <div className="mx-auto flex max-w-[1360px] flex-wrap gap-6 px-4 py-5 md:px-7">
+      <main className="flex min-w-0 flex-[1_1_420px] flex-col gap-4">
+        <Button variant="ghost" size="sm" className="w-fit" asChild><Link href="/sessions"><ArrowLeft />Sessions</Link></Button>
+        <h1 className="text-[26px] font-bold">{r.title}</h1>
+        <section className="grid gap-4 rounded-2xl border bg-card p-5">
+          <div className="flex items-center gap-2"><StatusBadge status={r.status} closed /><span className="text-sm text-muted-foreground">Closed {r.closedAt ? new Date(r.closedAt).toLocaleString() : ''}</span></div>
+          {r.goal && <p className="leading-relaxed"><span className="text-muted-foreground">Task:</span> {r.goal}</p>}
+          <dl className="grid grid-cols-3 gap-3">
+            {[['Steps', r.steps], ['Tokens', `${(sum.tokens / 1000).toFixed(0)}k`], ['Profile', r.profile ?? 'throwaway']].map(([k, v]) => (
+              <div key={k}><dt className="text-xs text-muted-foreground">{k}</dt><dd className="font-mono">{v}</dd></div>
+            ))}
+          </dl>
+          <div className="flex flex-wrap gap-2">
+            <Button size="lg" disabled={busy} onClick={async () => {
+              setBusy(true);
+              try { await api(`/api/sessions/${r.sessionId}/reopen`, { method: 'POST' }); reload(); }
+              catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
+            }}>{busy ? <Spinner /> : <RotateCcw />}Reopen on a new desktop</Button>
+            <Button size="lg" variant="outline" onClick={() => newTask({ task: r.goal ?? '', profile: r.profile ?? '' })}>Run again as a new task</Button>
+          </div>
+          <p className="text-xs text-muted-foreground">Reopening keeps the same memory, notebook and instructions.</p>
+        </section>
+        <section className="grid gap-2 rounded-2xl border bg-card p-5">
+          <h2 className="text-base font-bold">Notebook</h2>
+          <Notebook events={events} />
+        </section>
+      </main>
+      <aside className="flex min-w-0 flex-[1_1_520px] flex-col gap-3">
+        <div className="flex items-baseline gap-3">
+          <h2 className="text-base font-bold">Step log</h2>
+          <span className="text-sm text-muted-foreground">Screenshots are not kept after a session ends.</span>
+        </div>
+        <StepFeed sessionId={r.sessionId} events={events} running={false} />
+      </aside>
+    </div>
+  );
+}
+
+export default function SessionPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params);
+  const [data, setData] = useState<Loaded | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => api<Loaded>(`/api/sessions/${id}`).then(setData, (e) => setError(e.message)), [id]);
+  useEffect(() => { void load(); }, [load]);
+  if (error) return <p className="p-8 text-muted-foreground">{error} <Link href="/sessions" className="text-primary underline">See all sessions</Link></p>;
+  if (!data) return <div className="grid gap-4 p-7"><Skeleton className="h-8 w-80" /><Skeleton className="aspect-[16/10] w-full max-w-5xl rounded-2xl" /></div>;
+  return data.open ? <OpenSession s={data.open} /> : <ClosedSession r={data.closed!} reload={load} />;
+}

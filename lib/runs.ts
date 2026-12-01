@@ -98,6 +98,7 @@ export async function startRun(sessionId: string, text: string, o: { goal?: stri
     abort.abort();
     throw e instanceof HttpError ? e : new HttpError(502, `Could not start the agent: ${message(e)}`);
   }
+  s.events.push({ type: 'user', text: o.goal ?? text });
   setStatus(s, 'running');
   void drive(s, stream, abort, budgets);
 }

@@ -36,6 +36,7 @@ export type SessionStatus =
 
 export type SessionEvent = { seq: number; at: string } & (
   | { type: 'status'; status: SessionStatus }
+  | { type: 'user'; text: string }
   | { type: 'text'; delta: string }
   | { type: 'tool'; callId: string; name: string; args: unknown }
   | { type: 'tool_result'; callId: string; ok: boolean; summary: string; screenshotId?: string }

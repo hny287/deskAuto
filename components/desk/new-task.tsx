@@ -1,0 +1,159 @@
+'use client';
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Field, FieldDescription, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Spinner } from '@/components/ui/spinner';
+import { Textarea } from '@/components/ui/textarea';
+import { api, type SessionView } from '@/lib/client';
+
+export type Autonomy = 'blocked' | 'irreversible' | 'often';
+export const AUTONOMY: { value: Autonomy; label: string; hint: string }[] = [
+  { value: 'blocked', label: 'Only when truly blocked', hint: '2FA codes, CAPTCHAs, information only you have. It decides everything else.' },
+  { value: 'irreversible', label: 'Also before irreversible actions', hint: 'Sending, paying, deleting, posting.' },
+  { value: 'often', label: 'Check in often', hint: 'Confirms its plan and each milestone.' },
+];
+
+type Option = { id: string; name: string };
+type Lists = { profiles: { name: string; notes: string }[]; presets: (Option & { isDefault?: boolean })[]; models: (Option & { vision: boolean; enabled: boolean })[]; integrations: (Option & { enabled: boolean })[]; templates: (Option & { body: string })[] };
+const AUTO = '__auto';
+
+/** Start a task: a fresh desktop with the chosen profile, preset and model, then the task itself. */
+export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean; onOpenChange: (o: boolean) => void; defaults?: { task?: string; profile?: string } }) {
+  const router = useRouter();
+  const [lists, setLists] = useState<Lists | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [task, setTask] = useState('');
+  const [profile, setProfile] = useState('');
+  const [preset, setPreset] = useState(AUTO);
+  const [model, setModel] = useState(AUTO);
+  const [integrations, setIntegrations] = useState<string[] | null>(null);
+  const [autonomy, setAutonomy] = useState<Autonomy>('blocked');
+
+  useEffect(() => {
+    if (!open) return;
+    setTask(defaults?.task ?? ''); setProfile(defaults?.profile ?? '');
+    void Promise.all([
+      api<Lists['profiles']>('/api/profiles').catch(() => []),
+      api<{ presets: Lists['presets']; templates: Lists['templates'] }>('/api/prompts').catch(() => ({ presets: [], templates: [] })),
+      api<Lists['models']>('/api/configs').catch(() => []),
+      api<Lists['integrations']>('/api/integrations').catch(() => []),
+    ]).then(([profiles, prompts, models, ints]) => {
+      setLists({ profiles, presets: prompts.presets, templates: prompts.templates, models, integrations: ints });
+      setPreset(prompts.presets.find((p) => p.isDefault)?.id ?? AUTO);
+      setIntegrations(ints.filter((i) => i.enabled).map((i) => i.id));
+    });
+  }, [open, defaults?.task, defaults?.profile]);
+
+  async function start() {
+    if (!task.trim()) return;
+    setBusy(true);
+    try {
+      const s = await api<SessionView>('/api/sessions', { method: 'POST', json: {
+        title: task.trim().split(/\s+/).slice(0, 7).join(' '),
+        profile: profile.trim() || undefined,
+        presetId: preset === AUTO ? undefined : preset,
+        modelConfigId: model === AUTO ? undefined : model,
+        integrationIds: integrations ?? undefined,
+        autonomy,
+      } });
+      await api(`/api/sessions/${s.id}/messages`, { method: 'POST', json: { text: task.trim() } });
+      onOpenChange(false);
+      router.push(`/s/${s.id}`);
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally { setBusy(false); }
+  }
+
+  const visionModels = (lists?.models ?? []).filter((m) => m.vision && m.enabled);
+  return (
+    <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle className="font-display text-2xl">New task</DialogTitle>
+          <DialogDescription>The agent gets its own desktop and works until the task is done.</DialogDescription>
+        </DialogHeader>
+        <form id="new-task" className="grid gap-5" onSubmit={(e) => { e.preventDefault(); void start(); }}>
+          <Field>
+            <FieldLabel htmlFor="task">What should the agent do?</FieldLabel>
+            <Textarea id="task" rows={5} value={task} onChange={(e) => setTask(e.target.value)} autoFocus
+              onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void start(); } }}
+              placeholder="Find 50 CFOs at Series B fintechs in Europe and add them to ~/leads.csv. Keep going until there are 50." className="text-[15px]" />
+            {!!lists?.templates.length && (
+              <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                Templates:
+                {lists.templates.map((t) => (
+                  <Button key={t.id} type="button" size="xs" variant="secondary" onClick={() => setTask(t.body)}>{t.name}</Button>
+                ))}
+              </div>
+            )}
+          </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field>
+              <FieldLabel htmlFor="profile">Profile</FieldLabel>
+              <Input id="profile" list="profile-names" value={profile} onChange={(e) => setProfile(e.target.value)} placeholder="Throwaway desktop" className="font-mono" pattern="[\w\-]{1,40}" />
+              <datalist id="profile-names">{lists?.profiles.map((p) => <option key={p.name} value={p.name}>{p.notes}</option>)}</datalist>
+              <FieldDescription>Keeps logins, files and long-term memory. A new name creates one.</FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel>Preset</FieldLabel>
+              <Select value={preset} onValueChange={setPreset}>
+                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={AUTO}>None</SelectItem>
+                  {lists?.presets.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <FieldDescription>Instructions, tools and models together.</FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel>Model</FieldLabel>
+              <Select value={model} onValueChange={setModel}>
+                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={AUTO}>From the preset, else the best available</SelectItem>
+                  {visionModels.map((m) => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <FieldDescription>Only models that can see the screen.</FieldDescription>
+            </Field>
+            {!!lists?.integrations.filter((i) => i.enabled).length && (
+              <FieldSet>
+                <FieldLegend variant="label">Integrations</FieldLegend>
+                {lists.integrations.filter((i) => i.enabled).map((i) => (
+                  <label key={i.id} className="flex items-center gap-2 text-sm">
+                    <Checkbox checked={integrations?.includes(i.id)} onCheckedChange={(c) => setIntegrations((x) => (c ? [...(x ?? []), i.id] : (x ?? []).filter((y) => y !== i.id)))} />
+                    {i.name}
+                  </label>
+                ))}
+              </FieldSet>
+            )}
+          </div>
+          <FieldSet>
+            <FieldLegend variant="label">When should it involve you?</FieldLegend>
+            <RadioGroup value={autonomy} onValueChange={(v) => setAutonomy(v as Autonomy)} className="gap-2">
+              {AUTONOMY.map((a) => (
+                <label key={a.value} className="flex cursor-pointer items-start gap-3 rounded-xl border p-3 has-data-[state=checked]:border-primary/50 has-data-[state=checked]:bg-primary/10">
+                  <RadioGroupItem value={a.value} className="mt-0.5" />
+                  <span className="grid gap-0.5"><span className="font-medium">{a.label}</span><span className="text-xs text-muted-foreground">{a.hint}</span></span>
+                </label>
+              ))}
+            </RadioGroup>
+          </FieldSet>
+        </form>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>Cancel</Button>
+          <Button type="submit" form="new-task" size="lg" disabled={busy || !task.trim()}>
+            {busy && <Spinner />}{busy ? 'Starting the desktop…' : 'Start on a new desktop'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

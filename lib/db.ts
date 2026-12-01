@@ -13,29 +13,31 @@ type Stamp = ColumnType<Date, string | undefined, string>;
 
 type Created = ColumnType<Date, string | undefined, never>;
 type Json0<T> = ColumnType<T, string | undefined, string>; // jsonb with a default
+/** A column with a database default: optional on insert. */
+type Def<T> = ColumnType<T, T | undefined, T>;
 
 export interface DB {
   model_configs: {
     id: string; name: string; provider: string; model: string;
     credentials: Json0<Record<string, string>>; params: Json0<Record<string, number>>;
-    priority: number; enabled: boolean; vision: boolean; context_window: number; created_at: Created; updated_at: Stamp;
+    priority: Def<number>; enabled: Def<boolean>; vision: Def<boolean>; context_window: number; created_at: Created; updated_at: Stamp;
   };
   integrations: {
-    id: string; kind: string; name: string; slug: string; enabled: boolean; config: Json<unknown>; secrets: string;
+    id: string; kind: string; name: string; slug: string; enabled: Def<boolean>; config: Json<unknown>; secrets: Def<string>;
     disabled_tools: Json0<string[]>; approval: Json0<Record<string, string>>; created_at: Created; updated_at: Stamp;
   };
   presets: {
-    id: string; name: string; is_default: boolean; instructions: string;
+    id: string; name: string; is_default: Def<boolean>; instructions: Def<string>;
     roles: Json0<Record<string, string>>; integrations: Json0<string[]>;
     tool_overrides: Json0<Record<string, { enabled?: boolean; requireApproval?: boolean }>>;
-    budgets: Json<Budgets | null>; created_at: Created; updated_at: Stamp;
+    budgets: Json<Budgets | null>; autonomy: ColumnType<string | null, string | null | undefined, string | null>; created_at: Created; updated_at: Stamp;
   };
   templates: { id: string; name: string; body: string; created_at: Created; updated_at: Stamp };
-  secrets: { name: string; value: string; created_at: Created; updated_at: Stamp };
+  secrets: { name: string; value: string; note: Def<string>; last_used_at: ColumnType<Date | null, string | null | undefined, string | null>; created_at: Created; updated_at: Stamp };
   profiles: { name: string; notes: ColumnType<string, string | undefined, string>; created_at: Created; last_used_at: ColumnType<Date | null, string | null | undefined, string | null> };
   sessions: {
     id: string; title: string; profile: string | null; preset_id: string | null; model_config_id: string | null;
-    integration_ids: Json<string[] | null>; instructions: string; goal: string | null; status: SessionStatus; steps: number;
+    integration_ids: Json<string[] | null>; instructions: string; goal: string | null; status: SessionStatus; steps: number; autonomy: ColumnType<string | null, string | null | undefined, string | null>;
     created_at: Created; updated_at: Stamp; closed_at: ColumnType<Date | null, string | null | undefined, string | null>;
   };
   notebooks: { session_id: string; markdown: string; updated_at: Stamp };
@@ -128,6 +130,10 @@ async function migrate(db: Kysely<DB>, schema: string) {
     .addColumn('data', 'jsonb', (c) => c.notNull())
     .addPrimaryKeyConstraint('events_pk', ['session_id', 'seq'])
     .execute();
+  // Columns added after the first Postgres release.
+  for (const [table, col] of [['secrets', "note text NOT NULL DEFAULT ''"], ['secrets', 'last_used_at timestamptz'], ['presets', 'autonomy text'], ['sessions', 'autonomy text']]) {
+    await sql.raw(`ALTER TABLE "${schema}"."${table}" ADD COLUMN IF NOT EXISTS ${col}`).execute(db);
+  }
   await importOldLayout(db.withSchema(schema), schema);
   if (process.env.APP_SECRET) await upgradeSealed(db.withSchema(schema));
 }

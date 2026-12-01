@@ -1,0 +1,91 @@
+'use client';
+import { useState } from 'react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import {
+  Questionnaire, QuestionnaireActions, QuestionnaireChoice, QuestionnaireChoices, QuestionnaireInput, QuestionnaireItem,
+  QuestionnaireSkip, QuestionnaireSubmit, QuestionnaireTitle,
+} from '@/components/ui/questionnaire';
+import { Spinner } from '@/components/ui/spinner';
+import { api } from '@/lib/client';
+import type { Pending } from '@/lib/steps';
+import { argText, toolLabel } from '@/lib/steps';
+import { cn } from '@/lib/utils';
+
+export const DECIDE_YOURSELF = 'Decide yourself: use your best judgement and continue.';
+
+const answer = (callId: string, body: { answer: string } | { allow: boolean }) =>
+  api(`/api/approvals/${encodeURIComponent(callId)}`, { method: 'POST', json: body });
+
+/**
+ * The agent is blocked and asks: its choices as a questionnaire, a free answer, or "Decide yourself"
+ * (the skip), which hands the decision back to the agent.
+ */
+export function AskCard({ item, title, compact, className, onDone }: { item: Extract<Pending, { kind: 'ask' }>; title?: string; compact?: boolean; className?: string; onDone?: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [typed, setTyped] = useState('');
+  const send = async (text: string) => {
+    if (!text.trim()) return;
+    setBusy(true);
+    try { await answer(item.callId, { answer: text.trim() }); onDone?.(); }
+    catch (e) { toast.error((e as Error).message); }
+    finally { setBusy(false); }
+  };
+  const choices = item.choices ?? [];
+  return (
+    <div className={cn('grid gap-3 rounded-xl border border-needs-you/40 bg-needs-you/10 p-3', className)}>
+      {title && <span className="text-xs font-semibold text-needs-you">{title}</span>}
+      <Questionnaire
+        shortcuts={choices.length ? 'letters' : undefined}
+        onSubmit={(e) => {
+          e.preventDefault();
+          // A typed answer wins over a picked choice.
+          const picked = new FormData(e.currentTarget).getAll('answer').map(String).find((v) => v && v !== typed);
+          void send(typed.trim() || picked || '');
+        }}
+        className="gap-3"
+      >
+        <QuestionnaireItem name="answer" required={false}>
+          <QuestionnaireTitle className={cn('mb-0! text-sm text-foreground', !compact && 'text-base')}>{item.question}</QuestionnaireTitle>
+          {choices.length > 0 && (
+            <QuestionnaireChoices>
+              {choices.map((c) => <QuestionnaireChoice key={c} value={c}>{c}</QuestionnaireChoice>)}
+            </QuestionnaireChoices>
+          )}
+          <QuestionnaireInput value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={choices.length ? 'Or write your own answer' : 'Your answer'} autoComplete="off" disabled={busy} />
+        </QuestionnaireItem>
+        <QuestionnaireActions>
+          <QuestionnaireSkip variant="ghost" onClick={(e) => { e.preventDefault(); void send(DECIDE_YOURSELF); }} disabled={busy}>Decide yourself</QuestionnaireSkip>
+          <QuestionnaireSubmit disabled={busy}>{busy ? <Spinner /> : null}Send</QuestionnaireSubmit>
+        </QuestionnaireActions>
+      </Questionnaire>
+    </div>
+  );
+}
+
+/** A tool marked "Ask" wants to run: allow or deny. */
+export function ApprovalCard({ item, title, className, onDone }: { item: Extract<Pending, { kind: 'approval' }>; title?: string; className?: string; onDone?: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const decide = async (allow: boolean) => {
+    setBusy(true);
+    try { await answer(item.callId, { allow }); onDone?.(); }
+    catch (e) { toast.error((e as Error).message); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className={cn('grid gap-3 rounded-xl border border-needs-you/40 bg-needs-you/10 p-3', className)}>
+      <span className="text-xs font-semibold text-needs-you">{title ?? 'Wants your approval'}</span>
+      <p className="text-sm">Run <span className="font-mono">{toolLabel(item.name)}</span>{argText(item.args) ? <> with <span className="font-mono text-muted-foreground">{argText(item.args)}</span></> : null}?</p>
+      <div className="flex gap-2">
+        <Button onClick={() => decide(true)} disabled={busy}>Allow</Button>
+        <Button variant="outline" onClick={() => decide(false)} disabled={busy}>Deny</Button>
+      </div>
+    </div>
+  );
+}
+
+export function PendingCard({ item, title, compact, className, onDone }: { item: Pending; title?: string; compact?: boolean; className?: string; onDone?: () => void }) {
+  return item.kind === 'ask'
+    ? <AskCard item={item} title={title} compact={compact} className={className} onDone={onDone} />
+    : <ApprovalCard item={item} title={title} className={className} onDone={onDone} />;
+}

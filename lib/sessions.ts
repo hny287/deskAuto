@@ -7,6 +7,7 @@ import { appendEvent, loadRun, saveRun, updateRun } from './persist';
 import { touchProfile } from './profiles';
 import { closeBrowser } from './tools/browser';
 import { WITHHELD } from './context';
+import { summarize } from './steps';
 import type { SessionEvent, SessionStatus } from './types';
 
 export type Session = {
@@ -161,5 +162,27 @@ export async function view(s: Session) {
     id: s.id, title: s.title, status: s.status, profile: s.profile ?? null,
     presetId: s.presetId ?? null, modelConfigId: s.modelConfigId ?? null, integrationIds: s.integrationIds ?? null,
     streamUrl: await viewerUrl(s), lastActiveAt: s.lastActiveAt, instructions: s.instructions ?? '',
+    runStartedAt: s.run?.startedAt ?? null, ...summarize(s.events.since(0)),
   };
+}
+
+export type Activity = { sessionId: string; title: string; at: string; text: string; tone: 'info' | 'needs-you' | 'error' | 'done' };
+
+/** Notable moments across open desktops, newest first: questions, finishes, errors. */
+export function activity(limit = 30): Activity[] {
+  const out: Activity[] = [];
+  for (const s of listSessions()) {
+    let worked = false;
+    for (const e of s.events.since(0)) {
+      if (e.type === 'status' && e.status === 'running') worked = true;
+      const base = { sessionId: s.id, title: s.title, at: e.at };
+      if (e.type === 'ask_user') out.push({ ...base, text: `asked: ${e.question}`, tone: 'needs-you' });
+      else if (e.type === 'approval') out.push({ ...base, text: `wants approval for ${e.name}`, tone: 'needs-you' });
+      else if (e.type === 'error') out.push({ ...base, text: e.message, tone: 'error' });
+      else if (e.type === 'compaction') out.push({ ...base, text: `compacted its memory (${e.before} → ${e.after} messages)`, tone: 'info' });
+      else if (e.type === 'status' && e.status === 'idle' && worked) out.push({ ...base, text: 'finished its task', tone: 'done' });
+      else if (e.type === 'status' && e.status === 'running') out.push({ ...base, text: 'started working', tone: 'info' });
+    }
+  }
+  return out.sort((a, b) => b.at.localeCompare(a.at)).slice(0, limit);
 }

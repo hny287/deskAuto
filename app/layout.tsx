@@ -1,23 +1,22 @@
-import type { Metadata } from "next";
-// Self-hosted fonts: builds and pages never depend on reaching Google Fonts.
-import "@fontsource/ibm-plex-sans/400.css";
-import "@fontsource/ibm-plex-sans/500.css";
-import "@fontsource/ibm-plex-sans/600.css";
-import "@fontsource/ibm-plex-mono/400.css";
-import "@fontsource/ibm-plex-mono/500.css";
-import "@fontsource/space-grotesk/500.css";
-import "@fontsource/space-grotesk/600.css";
-import "./globals.css";
+import type { Metadata } from 'next';
+import { Bricolage_Grotesque, Inconsolata, Inter } from 'next/font/google';
+import { Providers } from '@/components/desk/providers';
+import './globals.css';
+
+// Google Fonts through next/font: downloaded at build time and served by the app itself.
+const display = Bricolage_Grotesque({ subsets: ['latin'], variable: '--font-bricolage', display: 'swap' });
+const sans = Inter({ subsets: ['latin'], variable: '--font-inter', display: 'swap' });
+const mono = Inconsolata({ subsets: ['latin'], variable: '--font-inconsolata', display: 'swap' });
 
 export const metadata: Metadata = {
-  title: "Desk",
-  description: "Computer-use agent workspace",
+  title: 'Desk',
+  description: 'Agents with their own computers',
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
-      <body className="antialiased">{children}</body>
+    <html lang="en" suppressHydrationWarning className={`${display.variable} ${sans.variable} ${mono.variable}`}>
+      <body><Providers>{children}</Providers></body>
     </html>
   );
 }

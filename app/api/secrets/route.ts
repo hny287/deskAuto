@@ -1,14 +1,15 @@
-import { listSecretNames, putSecret } from '@/lib/secrets';
+import { listSecrets, putSecret } from '@/lib/secrets';
 import { HttpError, route } from '@/lib/http';
 
 export const runtime = 'nodejs';
 
-/** Names only; values never leave the server. */
-export const GET = route(async () => Response.json(await listSecretNames()));
+/** Names, notes and dates; values never leave the server. */
+export const GET = route(async () => Response.json(await listSecrets()));
 
 export const PUT = route(async (req: Request) => {
-  const body = (await req.json().catch(() => null)) as { name?: unknown; value?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { name?: unknown; value?: unknown; note?: unknown } | null;
   if (typeof body?.name !== 'string' || typeof body.value !== 'string') throw new HttpError(400, 'Send { name, value }.');
-  await putSecret(body.name, body.value);
+  if (body.note !== undefined && (typeof body.note !== 'string' || body.note.length > 500)) throw new HttpError(400, 'note must be text (up to 500 characters).');
+  await putSecret(body.name, body.value, body.note as string | undefined);
   return new Response(null, { status: 204 });
 });

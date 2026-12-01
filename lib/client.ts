@@ -1,0 +1,40 @@
+'use client';
+import type { Pending } from './steps';
+import type { SessionStatus } from './types';
+
+/** JSON fetch for the app's own API; throws the server's error message. */
+export async function api<T = unknown>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
+  const { json, ...rest } = init ?? {};
+  const res = await fetch(path, {
+    ...rest,
+    headers: { ...(json !== undefined ? { 'content-type': 'application/json' } : {}), ...rest.headers },
+    body: json !== undefined ? JSON.stringify(json) : rest.body,
+  });
+  const data = res.status === 204 ? null : await res.json().catch(() => null);
+  if (!res.ok) throw new Error((data as { error?: string } | null)?.error ?? `Request failed (${res.status})`);
+  return data as T;
+}
+
+/** An open desktop, as GET /api/sessions returns it. */
+export type SessionView = {
+  id: string; title: string; status: SessionStatus; profile: string | null; presetId: string | null; modelConfigId: string | null;
+  integrationIds: string[] | null; streamUrl: string; lastActiveAt: number; instructions: string; runStartedAt: number | null;
+  steps: number; tokens: number; current: string | null; pending: Pending[];
+};
+
+/** A closed session from the database. */
+export type PastSession = {
+  sessionId: string; title: string; status: SessionStatus; profile: string | null; presetId: string | null; modelConfigId: string | null;
+  goal: string | null; steps: number; instructions?: string | null; createdAt?: string; updatedAt?: string; closedAt?: string | null;
+};
+
+export type Activity = { sessionId: string; title: string; at: string; text: string; tone: 'info' | 'needs-you' | 'error' | 'done' };
+
+export const ago = (t: number | string | null | undefined) => {
+  if (!t) return '';
+  const s = Math.max(0, Math.round((Date.now() - new Date(t).getTime()) / 1000));
+  if (s < 60) return 'now';
+  if (s < 3600) return `${Math.round(s / 60)}m`;
+  if (s < 86_400) return `${Math.floor(s / 3600)}h ${Math.round((s % 3600) / 60)}m`;
+  return new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+};
