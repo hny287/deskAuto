@@ -1,10 +1,14 @@
 import { createSession, listSessions, view, type NewSession } from '@/lib/sessions';
+import { listClosed } from '@/lib/persist';
 import { route } from '@/lib/http';
 
 export const runtime = 'nodejs';
 
-export const GET = route(async () =>
-  Response.json(await Promise.all(listSessions().map(view)), { headers: { 'x-max-sessions': String(Number(process.env.MAX_SESSIONS) || 3) } }));
+/** Open desktops; with ?closed=1, past sessions from the database instead. */
+export const GET = route(async (req: Request) => {
+  if (new URL(req.url).searchParams.get('closed')) return Response.json(await listClosed());
+  return Response.json(await Promise.all(listSessions().map(view)), { headers: { 'x-max-sessions': String(Number(process.env.MAX_SESSIONS) || 3) } });
+});
 
 export const POST = route(async (req: Request) => {
   const body = (await req.json().catch(() => ({}))) as NewSession;

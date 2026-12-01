@@ -21,7 +21,7 @@ describe('server.mjs settings from .env', () => {
     symlinkSync(join(process.cwd(), 'server'), join(dir, 'server'));
     symlinkSync(join(process.cwd(), 'node_modules'), join(dir, 'node_modules'));
     writeFileSync(join(dir, '.env'), 'APP_PASSWORD=from-dotenv\n');
-    const env: Record<string, string | undefined> = { ...process.env, PORT: '0', HOST: '0.0.0.0' };
+    const env: NodeJS.ProcessEnv = { ...process.env, PORT: '0', HOST: '0.0.0.0' };
     delete env.APP_PASSWORD;
     const r = spawnSync('node', ['server.mjs'], { cwd: dir, env, encoding: 'utf8', timeout: 8_000 });
     expect(r.stderr).not.toContain('Refusing to listen'); // got past the guard (Next itself then fails: no build in the temp dir)

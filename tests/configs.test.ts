@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { resolveModel, saveConfig, listConfigs, viewConfig } from '@/lib/providers/configs';
-import { updateConfig } from '@/lib/store';
+import { db } from '@/lib/db';
 
 const ENV = ['AGENT_MODEL', 'OBSERVER_MODEL', 'EMBED_MODEL', 'AZURE_OPENAI_ENDPOINT', 'AZURE_OPENAI_API_KEY', 'OPENAI_API_KEY'];
 beforeEach(async () => {
   process.env.APP_SECRET = 'x'.repeat(32);
   for (const k of ENV) delete process.env[k];
-  await updateConfig((c) => ({ ...c, models: [] })); // each test starts with no model configurations
+  await (await db()).deleteFrom('model_configs').execute(); // each test starts with no model configurations
 });
 
 const base = { provider: 'openai', model: 'gpt-4.1', credentials: { apiKey: 'sk-secret-123' }, enabled: true };

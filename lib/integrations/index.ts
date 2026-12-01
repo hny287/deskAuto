@@ -9,7 +9,8 @@ import { MCPClient } from '@mastra/mcp';
 import { z } from 'zod';
 import type { EventBuffer } from '../events';
 import { HttpError } from '../http';
-import { readConfig, seal, unseal, updateConfig } from '../store';
+import { db } from '../db';
+import { seal, unseal } from '../store';
 import { gate, type ApprovalMode } from './gate';
 import { httpTool } from './http';
 import { readWebpage, webSearch, type SearchProvider } from './web';
@@ -36,7 +37,11 @@ type Owner = { events: EventBuffer; run?: { abort: AbortController } };
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 30) || 'tool';
 const secretsOf = (c: IntegrationConfig): Secrets => (c.secrets ? JSON.parse(unseal(c.secrets) ?? '{}') : {});
 
-export const listIntegrations = async () => (await readConfig()).integrations as IntegrationConfig[];
+export const listIntegrations = async (): Promise<IntegrationConfig[]> =>
+  (await (await db()).selectFrom('integrations').selectAll().orderBy('created_at').execute()).map((r) => ({
+    id: r.id, kind: r.kind as IntegrationKind, name: r.name, slug: r.slug, enabled: r.enabled, config: r.config as IntegrationConfig['config'],
+    secrets: r.secrets, disabledTools: r.disabled_tools, approval: r.approval as Record<string, ApprovalMode>, updatedAt: r.updated_at.toISOString(),
+  }));
 
 /** What the browser sees: which secrets are set, never their values. */
 export function viewIntegration(c: IntegrationConfig) {
@@ -47,36 +52,38 @@ export function viewIntegration(c: IntegrationConfig) {
 }
 
 export async function saveIntegration(i: IntegrationInput & { id?: string }): Promise<IntegrationConfig> {
-  let saved!: IntegrationConfig;
-  await updateConfig((cfg) => {
-    const all = cfg.integrations as IntegrationConfig[];
-    const prev = i.id ? all.find((x) => x.id === i.id) : undefined;
-    if (i.id && !prev) throw new HttpError(404, 'No such integration.');
-    const kind = i.kind ?? prev?.kind;
-    if (!kind || !['mcp', 'search', 'http'].includes(kind)) throw new HttpError(400, 'kind must be mcp, search or http.');
-    const name = i.name?.trim() || prev?.name || kind;
-    const slug = slugify(i.slug ?? prev?.slug ?? name);
-    if (all.some((x) => x.slug === slug && x.id !== prev?.id)) throw new HttpError(409, `Another integration already uses the name "${slug}".`);
-    const config = (i.config ?? prev?.config) as IntegrationConfig['config'] | undefined;
-    if (!config) throw new HttpError(400, 'config is required.');
-    const merged: Secrets = { ...(prev ? secretsOf(prev) : {}) };
-    if (i.secrets?.apiKey?.trim()) merged.apiKey = i.secrets.apiKey.trim();
-    if (i.secrets?.headers) merged.headers = { ...merged.headers, ...Object.fromEntries(Object.entries(i.secrets.headers).filter(([, v]) => v.trim())) };
-    if (i.secrets?.env) merged.env = { ...merged.env, ...Object.fromEntries(Object.entries(i.secrets.env).filter(([, v]) => v.trim())) };
-    saved = {
-      id: prev?.id ?? randomUUID(), kind, name, slug, enabled: i.enabled ?? prev?.enabled ?? true, config,
-      secrets: seal(JSON.stringify(merged)), disabledTools: i.disabledTools ?? prev?.disabledTools ?? [],
-      approval: i.approval ?? prev?.approval ?? {}, updatedAt: new Date().toISOString(),
-    };
-    dropClient(saved.id);
-    return { ...cfg, integrations: prev ? all.map((x) => (x.id === prev.id ? saved : x)) : [...all, saved] };
-  });
+  const all = await listIntegrations();
+  const prev = i.id ? all.find((x) => x.id === i.id) : undefined;
+  if (i.id && !prev) throw new HttpError(404, 'No such integration.');
+  const kind = i.kind ?? prev?.kind;
+  if (!kind || !['mcp', 'search', 'http'].includes(kind)) throw new HttpError(400, 'kind must be mcp, search or http.');
+  const name = i.name?.trim() || prev?.name || kind;
+  const slug = slugify(i.slug ?? prev?.slug ?? name);
+  if (all.some((x) => x.slug === slug && x.id !== prev?.id)) throw new HttpError(409, `Another integration already uses the name "${slug}".`);
+  const config = (i.config ?? prev?.config) as IntegrationConfig['config'] | undefined;
+  if (!config) throw new HttpError(400, 'config is required.');
+  const merged: Secrets = { ...(prev ? secretsOf(prev) : {}) };
+  if (i.secrets?.apiKey?.trim()) merged.apiKey = i.secrets.apiKey.trim();
+  if (i.secrets?.headers) merged.headers = { ...merged.headers, ...Object.fromEntries(Object.entries(i.secrets.headers).filter(([, v]) => v.trim())) };
+  if (i.secrets?.env) merged.env = { ...merged.env, ...Object.fromEntries(Object.entries(i.secrets.env).filter(([, v]) => v.trim())) };
+  const saved: IntegrationConfig = {
+    id: prev?.id ?? randomUUID(), kind, name, slug, enabled: i.enabled ?? prev?.enabled ?? true, config,
+    secrets: seal(JSON.stringify(merged)), disabledTools: i.disabledTools ?? prev?.disabledTools ?? [],
+    approval: i.approval ?? prev?.approval ?? {}, updatedAt: new Date().toISOString(),
+  };
+  const row = {
+    kind: saved.kind, name: saved.name, slug: saved.slug, enabled: saved.enabled, config: JSON.stringify(saved.config), secrets: saved.secrets,
+    disabled_tools: JSON.stringify(saved.disabledTools), approval: JSON.stringify(saved.approval), updated_at: saved.updatedAt,
+  };
+  await (await db()).insertInto('integrations').values({ id: saved.id, ...row }).onConflict((oc) => oc.column('id').doUpdateSet(row)).execute()
+    .catch((e: { code?: string }) => { throw e.code === '23505' ? new HttpError(409, `Another integration already uses the name "${slug}".`) : e; });
+  dropClient(saved.id);
   return saved;
 }
 
 export async function deleteIntegration(id: string): Promise<void> {
   dropClient(id);
-  await updateConfig((cfg) => ({ ...cfg, integrations: (cfg.integrations as IntegrationConfig[]).filter((x) => x.id !== id) }));
+  await (await db()).deleteFrom('integrations').where('id', '=', id).execute();
 }
 
 // MCP clients are kept per integration and rebuilt when its configuration changes.

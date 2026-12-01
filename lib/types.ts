@@ -30,15 +30,6 @@ export type Preset = {
 };
 export type Template = { id: string; name: string; body: string };
 
-export type AppConfig = {
-  models: ModelConfig[];
-  integrations: IntegrationConfig[];
-  presets: Preset[];
-  templates: Template[];
-  secrets: Record<string, string>;
-  profiles: string[];
-};
-
 export type SessionStatus =
   | 'starting' | 'idle' | 'running' | 'waiting_for_user' | 'stopped'
   | 'budget_exhausted' | 'error' | 'dead';

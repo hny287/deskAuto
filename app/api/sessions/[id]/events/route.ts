@@ -1,4 +1,5 @@
 import { getSession } from '@/lib/sessions';
+import { loadEvents, loadRun } from '@/lib/persist';
 import { HttpError, route } from '@/lib/http';
 import type { SessionEvent } from '@/lib/types';
 
@@ -8,16 +9,19 @@ type Ctx = { params: Promise<{ id: string }> };
 
 /** Server-sent events for one session. Reconnects resume after Last-Event-ID. */
 export const GET = route(async (req: Request, { params }: Ctx) => {
-  const s = getSession((await params).id);
-  if (!s) throw new HttpError(404, 'No such session.');
+  const id = (await params).id;
+  const s = getSession(id);
+  // A closed session: its stored step log, no live updates.
+  const stored = s ? null : (await loadRun(id)) ? await loadEvents(id) : null;
+  if (!s && !stored) throw new HttpError(404, 'No such session.');
   const after = Number(req.headers.get('last-event-id') ?? new URL(req.url).searchParams.get('after') ?? 0) || 0;
   const enc = new TextEncoder();
   let cleanup = () => {};
   const stream = new ReadableStream({
     start(c) {
       const send = (e: SessionEvent) => c.enqueue(enc.encode(`id: ${e.seq}\ndata: ${JSON.stringify(e)}\n\n`));
-      for (const e of s.events.since(after)) send(e);
-      const off = s.events.subscribe(send);
+      for (const e of s ? s.events.since(after) : stored!.filter((x) => x.seq > after)) send(e);
+      const off = s ? s.events.subscribe(send) : () => {};
       const beat = setInterval(() => c.enqueue(enc.encode(': keep-alive\n\n')), 15_000);
       cleanup = () => { off(); clearInterval(beat); };
       req.signal.addEventListener('abort', () => { cleanup(); try { c.close(); } catch {} });

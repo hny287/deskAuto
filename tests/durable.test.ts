@@ -119,3 +119,35 @@ describe('durable runs', () => {
     expect(again.instructions).toBe('Only accounts A to M.');
   });
 });
+
+describe('sessions in the database', () => {
+  it('saves a session when it is created and keeps it, closed, after it is closed', async () => {
+    const { listClosed } = await import('@/lib/persist');
+    const s = await createSession({ title: 'shopping', profile: 'home' });
+    expect(await loadRun(s.id)).toMatchObject({ title: 'shopping', profile: 'home', goal: null, closedAt: null });
+    await killSession(s.id);
+    expect((await loadRun(s.id))?.closedAt).toBeTruthy();
+    expect((await listClosed()).map((r) => r.sessionId)).toContain(s.id);
+  });
+
+  it('reopens a closed session with its instructions, goal and step log', async () => {
+    const { updateRun } = await import('@/lib/persist');
+    const s = await createSession({ title: 'shopping' });
+    await startRun(s.id, 'buy milk');
+    s.events.push({ type: 'text', delta: 'looking for milk' });
+    await updateRun(s.id, { instructions: 'only organic' });
+    await killSession(s.id);
+    await flushEvents(s.id);
+    const again = await createSession({ title: 'shopping' }, { id: s.id, history: await loadEvents(s.id) });
+    expect(again.instructions).toBe('only organic');
+    expect(again.events.since(0).some((e) => e.type === 'text' && e.delta === 'looking for milk')).toBe(true);
+    expect(await loadRun(s.id)).toMatchObject({ goal: 'buy milk', closedAt: null });
+  });
+
+  it('closes sessions left open by a restart that were not resumed', async () => {
+    const { closeStale } = await import('@/lib/persist');
+    await saveRun({ sessionId: 'left-open', title: 't', profile: null, presetId: null, modelConfigId: null, goal: null, status: 'idle', steps: 0 });
+    await closeStale([]);
+    expect((await loadRun('left-open'))?.closedAt).toBeTruthy();
+  });
+});

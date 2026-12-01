@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { HttpError } from './http';
 import { BASE_PROMPT } from './prompt-base';
-import { readConfig, updateConfig } from './store';
+import { db } from './db';
 import type { Preset, Template } from './types';
 
 /** The system prompt: base prompt → preset → session instructions. */
@@ -14,43 +14,53 @@ export function assemblePrompt(o: { preset?: Preset; sessionInstructions?: strin
 
 export { renderTemplate, templateVars } from './templates';
 
-// Presets and templates live in config.json.
-export const listPresets = async () => (await readConfig()).presets as Preset[];
+type PresetRow = Awaited<ReturnType<typeof presetRows>>[number];
+const presetRows = async () => (await db()).selectFrom('presets').selectAll().orderBy('created_at').execute();
+const toPreset = (r: PresetRow): Preset => ({
+  id: r.id, name: r.name, isDefault: r.is_default, instructions: r.instructions, roles: r.roles,
+  integrations: r.integrations, toolOverrides: r.tool_overrides, budgets: r.budgets ?? undefined,
+});
+export const listPresets = async () => (await presetRows()).map(toPreset);
 export const getPreset = async (id?: string) => (id ? (await listPresets()).find((p) => p.id === id) : undefined);
 export const defaultPreset = async () => (await listPresets()).find((p) => p.isDefault);
 
 export async function savePreset(i: Omit<Preset, 'id'> & { id?: string }): Promise<Preset> {
   if (!i.name?.trim()) throw new HttpError(400, 'A preset needs a name.');
   const positive = (n: unknown) => (typeof n === 'number' && n > 0 ? Math.floor(n) : undefined);
-  let saved!: Preset;
-  await updateConfig((c) => {
-    const all = c.presets as Preset[];
-    const prev = i.id ? all.find((p) => p.id === i.id) : undefined;
-    if (i.id && !prev) throw new HttpError(404, 'No such preset.');
-    saved = {
-      id: prev?.id ?? randomUUID(), name: i.name!.trim(), isDefault: !!i.isDefault, instructions: i.instructions ?? '',
-      roles: i.roles ?? {}, integrations: i.integrations ?? [], toolOverrides: i.toolOverrides ?? {},
-      budgets: i.budgets ? { steps: positive(i.budgets.steps), minutes: positive(i.budgets.minutes), tokens: positive(i.budgets.tokens) } : undefined,
-    };
-    const rest = all.filter((p) => p.id !== saved.id).map((p) => (saved.isDefault ? { ...p, isDefault: false } : p));
-    return { ...c, presets: [...rest, saved] };
+  const prev = i.id ? await getPreset(i.id) : undefined;
+  if (i.id && !prev) throw new HttpError(404, 'No such preset.');
+  const saved: Preset = {
+    id: prev?.id ?? randomUUID(), name: i.name.trim(), isDefault: !!i.isDefault, instructions: i.instructions ?? '',
+    roles: i.roles ?? {}, integrations: i.integrations ?? [], toolOverrides: i.toolOverrides ?? {},
+    budgets: i.budgets ? { steps: positive(i.budgets.steps), minutes: positive(i.budgets.minutes), tokens: positive(i.budgets.tokens) } : undefined,
+  };
+  const row = {
+    name: saved.name!, is_default: !!saved.isDefault, instructions: saved.instructions ?? '', roles: JSON.stringify(saved.roles),
+    integrations: JSON.stringify(saved.integrations), tool_overrides: JSON.stringify(saved.toolOverrides),
+    budgets: JSON.stringify(saved.budgets ?? null), updated_at: new Date().toISOString(),
+  };
+  await (await db()).transaction().execute(async (tx) => {
+    if (saved.isDefault) await tx.updateTable('presets').set({ is_default: false }).where('id', '!=', saved.id).execute(); // one default
+    await tx.insertInto('presets').values({ id: saved.id, ...row }).onConflict((oc) => oc.column('id').doUpdateSet(row)).execute();
   });
   return saved;
 }
 
 export async function deletePreset(id: string): Promise<void> {
-  await updateConfig((c) => ({ ...c, presets: (c.presets as Preset[]).filter((p) => p.id !== id) }));
+  await (await db()).deleteFrom('presets').where('id', '=', id).execute();
 }
 
-export const listTemplates = async () => (await readConfig()).templates as Template[];
+export const listTemplates = async (): Promise<Template[]> =>
+  (await db()).selectFrom('templates').select(['id', 'name', 'body']).orderBy('created_at').execute();
 
 export async function saveTemplate(i: { id?: string; name: string; body: string }): Promise<Template> {
   if (!i.name?.trim() || !i.body?.trim()) throw new HttpError(400, 'A template needs a name and text.');
   const t: Template = { id: i.id ?? randomUUID(), name: i.name.trim(), body: i.body };
-  await updateConfig((c) => ({ ...c, templates: [...(c.templates as Template[]).filter((x) => x.id !== t.id), t] }));
+  const row = { name: t.name, body: t.body, updated_at: new Date().toISOString() };
+  await (await db()).insertInto('templates').values({ id: t.id, ...row }).onConflict((oc) => oc.column('id').doUpdateSet(row)).execute();
   return t;
 }
 
 export async function deleteTemplate(id: string): Promise<void> {
-  await updateConfig((c) => ({ ...c, templates: (c.templates as Template[]).filter((x) => x.id !== id) }));
+  await (await db()).deleteFrom('templates').where('id', '=', id).execute();
 }

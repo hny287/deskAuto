@@ -2,9 +2,12 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 
+type Profile = { name: string; notes: string; createdAt: string; lastUsedAt: string | null };
+const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : 'never');
+
 export default function SettingsPage() {
   const [secrets, setSecrets] = useState<string[]>([]);
-  const [profiles, setProfiles] = useState<string[]>([]);
+  const [profiles, setProfiles] = useState<Profile[]>([]);
   const [note, setNote] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -57,11 +60,17 @@ export default function SettingsPage() {
         <h2 className="font-display text-base font-semibold">Profiles</h2>
         <p className="text-sm text-muted">A profile keeps a desktop&apos;s home folder between sessions: logins, cookies, downloads and files, plus the agent&apos;s long-term memory. Log in to a site once (take over the desktop), and every later session on that profile starts logged in.</p>
         <ul className="grid gap-1">
-          {profiles.map((n) => (
-            <li key={n} className="flex items-center gap-2 rounded-md border border-line bg-surface px-3 py-2">
-              <span className="font-mono text-sm">{n}</span>
-              <Link href="/memory" className="text-xs text-accent">memory</Link>
-              <button type="button" onClick={() => send(`/api/profiles/${encodeURIComponent(n)}`, 'DELETE')} className="ml-auto text-sm text-danger">Delete</button>
+          {profiles.map((p) => (
+            <li key={p.name} className="grid gap-1 rounded-md border border-line bg-surface px-3 py-2">
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-sm">{p.name}</span>
+                <span className="text-xs text-muted">last used {when(p.lastUsedAt)}</span>
+                <Link href="/memory" className="text-xs text-accent">memory</Link>
+                <button type="button" onClick={() => send(`/api/profiles/${encodeURIComponent(p.name)}`, 'DELETE')} className="ml-auto text-sm text-danger">Delete</button>
+              </div>
+              <input defaultValue={p.notes} placeholder="Notes (what this profile is for, which accounts are logged in)" aria-label={`Notes for ${p.name}`}
+                onBlur={(e) => { if (e.target.value !== p.notes) void send(`/api/profiles/${encodeURIComponent(p.name)}`, 'PATCH', { notes: e.target.value }); }}
+                className="rounded-md border border-line bg-bg px-2 py-1 text-sm" />
             </li>
           ))}
           {!profiles.length && <li className="text-sm text-muted">No profiles yet. Create one here, or name one when you start a session.</li>}

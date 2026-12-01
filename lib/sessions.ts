@@ -3,7 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { DockerDesktopSandbox, dockerClient } from './sandbox/docker';
 import { EventBuffer } from './events';
 import { HttpError } from './http';
-import { appendEvent, updateRun } from './persist';
+import { appendEvent, loadRun, saveRun, updateRun } from './persist';
+import { touchProfile } from './profiles';
 import { closeBrowser } from './tools/browser';
 import { WITHHELD } from './context';
 import type { SessionEvent, SessionStatus } from './types';
@@ -68,9 +69,22 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
   };
   // Screenshots withheld after type_secret stay withheld after a restart.
   for (const e of restore?.history ?? []) if (e.type === 'tool_result' && e.summary === WITHHELD) (s.withheld ??= new Set()).add(e.callId);
-  s.events.subscribe((e) => appendEvent(id, e));
   sessions.set(id, s); // reserve the slot before the slow container start
   ensureReaper();
+  try {
+    // The session is a database row from the start; reopening keeps its goal, steps and instructions.
+    const prev = restore ? await loadRun(id) : null;
+    s.instructions = prev?.instructions || undefined;
+    await saveRun({
+      sessionId: id, title: s.title, profile: s.profile ?? null, presetId: s.presetId ?? null, modelConfigId: s.modelConfigId ?? null,
+      integrationIds: s.integrationIds ?? null, instructions: s.instructions ?? '', goal: prev?.goal ?? null, status: 'starting', steps: prev?.steps ?? 0,
+    });
+    if (s.profile) await touchProfile(s.profile);
+  } catch (e) {
+    sessions.delete(id);
+    throw e;
+  }
+  s.events.subscribe((e) => appendEvent(id, e));
   try {
     await s.sandbox.start();
   } catch (e) {
@@ -89,9 +103,11 @@ export const listSessions = () => [...sessions.values()];
 export async function killSession(id: string, o: { keepRun?: boolean } = {}): Promise<boolean> {
   const s = sessions.get(id);
   if (!s) return false;
-  if (s.run && !o.keepRun) await updateRun(id, { status: 'stopped' }).catch(() => {});
+  const hadRun = !!s.run;
   s.run?.abort.abort();
   sessions.delete(id);
+  // A user close ends the session (kept in the database as closed); a shutdown leaves it open to resume.
+  if (!o.keepRun) await updateRun(id, { ...(hadRun ? { status: 'stopped' as const } : {}), closed: true }).catch(() => {});
   await closeBrowser(id);
   await s.sandbox.destroy().catch(() => {});
   return true;

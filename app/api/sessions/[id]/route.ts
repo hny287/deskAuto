@@ -1,4 +1,5 @@
 import { getSession, killSession, view } from '@/lib/sessions';
+import { updateRun } from '@/lib/persist';
 import { HttpError, route } from '@/lib/http';
 
 export const runtime = 'nodejs';
@@ -16,5 +17,6 @@ export const PATCH = route(async (req: Request, { params }: Ctx) => {
   const body = (await req.json().catch(() => null)) as { instructions?: unknown } | null;
   if (typeof body?.instructions !== 'string' || body.instructions.length > 20_000) throw new HttpError(400, 'instructions must be text (up to 20,000 characters).');
   s.instructions = body.instructions;
+  await updateRun(s.id, { instructions: body.instructions });
   return Response.json(await view(s));
 });

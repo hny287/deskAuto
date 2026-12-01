@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { EmbeddingModel, LanguageModel } from 'ai';
 import { HttpError } from '../http';
-import { readConfig, seal, unseal, updateConfig } from '../store';
+import { db } from '../db';
+import { seal, unseal } from '../store';
 import type { ModelConfig, Preset, Role } from '../types';
 import { buildEmbeddingModel, buildLanguageModel, provider, type Credentials } from './catalog';
 
@@ -12,39 +13,46 @@ export type ConfigView = Omit<ModelConfig, 'credentials'> & { credentialsSet: st
 export type Resolved = { config: ModelConfig; model: LanguageModel | EmbeddingModel };
 
 export const viewConfig = ({ credentials, ...c }: ModelConfig): ConfigView => ({ ...c, credentialsSet: Object.keys(credentials).sort() });
-export const listConfigs = async () => (await readConfig()).models as ModelConfig[];
+type Row = Awaited<ReturnType<typeof rows>>[number];
+const rows = async () => (await db()).selectFrom('model_configs').selectAll().orderBy('created_at').execute();
+const toConfig = (r: Row): ModelConfig => ({
+  id: r.id, name: r.name, provider: r.provider, model: r.model, credentials: r.credentials, params: r.params,
+  priority: r.priority, enabled: r.enabled, vision: r.vision, contextWindow: r.context_window,
+});
+export const listConfigs = async () => (await rows()).map(toConfig);
 
 /** Create or update. A blank credential in an update keeps the stored one; secrets are sealed. */
 export async function saveConfig(i: ConfigInput): Promise<ModelConfig> {
   const meta = provider(i.provider);
   if (!meta) throw new HttpError(400, `Unknown provider "${i.provider}".`);
   if (!i.model?.trim()) throw new HttpError(400, 'Model is required.');
-  let saved!: ModelConfig;
-  await updateConfig((cfg) => {
-    const models = cfg.models as ModelConfig[];
-    const prev = i.id ? models.find((m) => m.id === i.id) : undefined;
-    if (i.id && !prev) throw new HttpError(404, 'No such configuration.');
-    const credentials = { ...(prev?.credentials ?? {}) };
-    for (const [k, v] of Object.entries(i.credentials ?? {})) if (v.trim()) credentials[k] = seal(v.trim());
-    saved = {
-      id: prev?.id ?? randomUUID(),
-      name: i.name?.trim() || prev?.name || `${meta.label} ${i.model}`,
-      provider: i.provider,
-      model: i.model.trim(),
-      credentials,
-      params: i.params ?? prev?.params ?? {},
-      priority: i.priority ?? prev?.priority ?? 0,
-      enabled: i.enabled ?? prev?.enabled ?? true,
-      vision: i.vision ?? prev?.vision ?? meta.capabilities.includes('vision'),
-      contextWindow: i.contextWindow ?? prev?.contextWindow ?? meta.contextWindow[i.model.trim()] ?? meta.defaultContextWindow,
-    };
-    return { ...cfg, models: prev ? models.map((m) => (m.id === prev.id ? saved : m)) : [...models, saved] };
-  });
+  const prev = i.id ? (await listConfigs()).find((m) => m.id === i.id) : undefined;
+  if (i.id && !prev) throw new HttpError(404, 'No such configuration.');
+  const credentials = { ...(prev?.credentials ?? {}) };
+  for (const [k, v] of Object.entries(i.credentials ?? {})) if (v.trim()) credentials[k] = seal(v.trim());
+  const saved: ModelConfig = {
+    id: prev?.id ?? randomUUID(),
+    name: i.name?.trim() || prev?.name || `${meta.label} ${i.model}`,
+    provider: i.provider,
+    model: i.model.trim(),
+    credentials,
+    params: i.params ?? prev?.params ?? {},
+    priority: i.priority ?? prev?.priority ?? 0,
+    enabled: i.enabled ?? prev?.enabled ?? true,
+    vision: i.vision ?? prev?.vision ?? meta.capabilities.includes('vision'),
+    contextWindow: i.contextWindow ?? prev?.contextWindow ?? meta.contextWindow[i.model.trim()] ?? meta.defaultContextWindow,
+  };
+  const row = {
+    name: saved.name, provider: saved.provider, model: saved.model, credentials: JSON.stringify(saved.credentials),
+    params: JSON.stringify(saved.params), priority: saved.priority, enabled: saved.enabled, vision: saved.vision,
+    context_window: saved.contextWindow, updated_at: new Date().toISOString(),
+  };
+  await (await db()).insertInto('model_configs').values({ id: saved.id, ...row }).onConflict((oc) => oc.column('id').doUpdateSet(row)).execute();
   return saved;
 }
 
 export async function deleteConfig(id: string): Promise<void> {
-  await updateConfig((cfg) => ({ ...cfg, models: (cfg.models as ModelConfig[]).filter((m) => m.id !== id) }));
+  await (await db()).deleteFrom('model_configs').where('id', '=', id).execute();
 }
 
 function capable(c: ModelConfig, role: Role): boolean {

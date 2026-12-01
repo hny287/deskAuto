@@ -23,7 +23,7 @@ export function NewSessionDialog({ onCreate, disabled }: { onCreate: (i: NewSess
       fetch('/api/prompts').then((r) => r.json()).catch(() => ({ presets: [] })),
       fetch('/api/configs').then((r) => r.json()).catch(() => []),
     ]);
-    setIntegrations(i); setProfiles(Array.isArray(p) ? p : []); setPresets(pr.presets ?? []); setModels(Array.isArray(m) ? m : []);
+    setIntegrations(i); setProfiles(Array.isArray(p) ? p.map((x: { name: string }) => x.name) : []); setPresets(pr.presets ?? []); setModels(Array.isArray(m) ? m : []);
   }
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {

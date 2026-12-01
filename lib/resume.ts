@@ -1,6 +1,6 @@
-import { loadEvents, loadResumable, updateRun } from './persist';
+import { closeStale, loadEvents, loadResumable, updateRun } from './persist';
 import { startRun } from './runs';
-import { createSession, getSession, setStatus } from './sessions';
+import { createSession, getSession, listSessions, setStatus } from './sessions';
 
 export const RESUME_PROMPT = 'Resume. Read the notebook, take a screenshot, continue.';
 
@@ -19,7 +19,7 @@ export async function resumeRuns(): Promise<string[]> {
         { id: r.sessionId, history: await loadEvents(r.sessionId) },
       );
       if (r.instructions) s.instructions = r.instructions;
-      await startRun(r.sessionId, `${r.goal}\n\n${RESUME_PROMPT}`, { goal: r.goal });
+      await startRun(r.sessionId, `${r.goal ?? ''}\n\n${RESUME_PROMPT}`, { goal: r.goal ?? '' });
       resumed.push(r.sessionId);
     } catch (e) {
       if ((e as { status?: number }).status === 409) continue; // the user started a run meanwhile: that run stands
@@ -34,5 +34,7 @@ export async function resumeRuns(): Promise<string[]> {
       }
     }
   }
+  // Desktops don't survive a restart: every other session still marked open is now closed (reopen it from the sidebar).
+  await closeStale(listSessions().map((s) => s.id));
   return resumed;
 }

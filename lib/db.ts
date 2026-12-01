@@ -2,22 +2,42 @@
  * The app's Postgres database through Kysely. Mastra's memory lives in the same database
  * (lib/storage.ts). DATABASE_URL picks the database; PG_SCHEMA (default public) the schema.
  */
-import { Kysely, PostgresDialect, type ColumnType } from 'kysely';
+import { Kysely, PostgresDialect, sql, type ColumnType } from 'kysely';
 import { Pool } from 'pg';
-import type { SessionEvent, SessionStatus } from './types';
+import type { Budgets, SessionEvent, SessionStatus } from './types';
 
 /** jsonb columns: written as JSON text, read back parsed. */
 type Json<T> = ColumnType<T, string, string>;
 type Stamp = ColumnType<Date, string | undefined, string>;
 
+type Created = ColumnType<Date, string | undefined, never>;
+type Json0<T> = ColumnType<T, string | undefined, string>; // jsonb with a default
+
 export interface DB {
-  settings: { id: number; data: Json<unknown> };
-  notebooks: { session_id: string; markdown: string; updated_at: Stamp };
-  runs: {
-    session_id: string; title: string; profile: string | null; preset_id: string | null; model_config_id: string | null;
-    goal: string; status: SessionStatus; steps: number; updated_at: Stamp;
-    integration_ids: Json<string[] | null>; instructions: string | null;
+  model_configs: {
+    id: string; name: string; provider: string; model: string;
+    credentials: Json0<Record<string, string>>; params: Json0<Record<string, number>>;
+    priority: number; enabled: boolean; vision: boolean; context_window: number; created_at: Created; updated_at: Stamp;
   };
+  integrations: {
+    id: string; kind: string; name: string; slug: string; enabled: boolean; config: Json<unknown>; secrets: string;
+    disabled_tools: Json0<string[]>; approval: Json0<Record<string, string>>; created_at: Created; updated_at: Stamp;
+  };
+  presets: {
+    id: string; name: string; is_default: boolean; instructions: string;
+    roles: Json0<Record<string, string>>; integrations: Json0<string[]>;
+    tool_overrides: Json0<Record<string, { enabled?: boolean; requireApproval?: boolean }>>;
+    budgets: Json<Budgets | null>; created_at: Created; updated_at: Stamp;
+  };
+  templates: { id: string; name: string; body: string; created_at: Created; updated_at: Stamp };
+  secrets: { name: string; value: string; created_at: Created; updated_at: Stamp };
+  profiles: { name: string; notes: ColumnType<string, string | undefined, string>; created_at: Created; last_used_at: ColumnType<Date | null, string | null | undefined, string | null> };
+  sessions: {
+    id: string; title: string; profile: string | null; preset_id: string | null; model_config_id: string | null;
+    integration_ids: Json<string[] | null>; instructions: string; goal: string | null; status: SessionStatus; steps: number;
+    created_at: Created; updated_at: Stamp; closed_at: ColumnType<Date | null, string | null | undefined, string | null>;
+  };
+  notebooks: { session_id: string; markdown: string; updated_at: Stamp };
   events: { session_id: string; seq: number; data: Json<SessionEvent> };
 }
 
@@ -33,30 +53,73 @@ export const dbSchema = () => {
   return s;
 };
 
+const now = sql`now()`;
+
 async function migrate(db: Kysely<DB>, schema: string) {
   await db.schema.createSchema(schema).ifNotExists().execute();
   const s = db.schema.withSchema(schema);
-  await s.createTable('settings').ifNotExists()
-    .addColumn('id', 'integer', (c) => c.primaryKey())
-    .addColumn('data', 'jsonb', (c) => c.notNull())
+  const ts = (t: ReturnType<typeof s.createTable>) => t
+    .addColumn('created_at', 'timestamptz', (c) => c.notNull().defaultTo(now))
+    .addColumn('updated_at', 'timestamptz', (c) => c.notNull().defaultTo(now));
+  await ts(s.createTable('model_configs').ifNotExists()
+    .addColumn('id', 'text', (c) => c.primaryKey())
+    .addColumn('name', 'text', (c) => c.notNull())
+    .addColumn('provider', 'text', (c) => c.notNull())
+    .addColumn('model', 'text', (c) => c.notNull())
+    .addColumn('credentials', 'jsonb', (c) => c.notNull().defaultTo(sql`'{}'`))
+    .addColumn('params', 'jsonb', (c) => c.notNull().defaultTo(sql`'{}'`))
+    .addColumn('priority', 'integer', (c) => c.notNull().defaultTo(0))
+    .addColumn('enabled', 'boolean', (c) => c.notNull().defaultTo(true))
+    .addColumn('vision', 'boolean', (c) => c.notNull().defaultTo(false))
+    .addColumn('context_window', 'integer', (c) => c.notNull())).execute();
+  await ts(s.createTable('integrations').ifNotExists()
+    .addColumn('id', 'text', (c) => c.primaryKey())
+    .addColumn('kind', 'text', (c) => c.notNull())
+    .addColumn('name', 'text', (c) => c.notNull())
+    .addColumn('slug', 'text', (c) => c.notNull().unique())
+    .addColumn('enabled', 'boolean', (c) => c.notNull().defaultTo(true))
+    .addColumn('config', 'jsonb', (c) => c.notNull())
+    .addColumn('secrets', 'text', (c) => c.notNull().defaultTo(''))
+    .addColumn('disabled_tools', 'jsonb', (c) => c.notNull().defaultTo(sql`'[]'`))
+    .addColumn('approval', 'jsonb', (c) => c.notNull().defaultTo(sql`'{}'`))).execute();
+  await ts(s.createTable('presets').ifNotExists()
+    .addColumn('id', 'text', (c) => c.primaryKey())
+    .addColumn('name', 'text', (c) => c.notNull())
+    .addColumn('is_default', 'boolean', (c) => c.notNull().defaultTo(false))
+    .addColumn('instructions', 'text', (c) => c.notNull().defaultTo(''))
+    .addColumn('roles', 'jsonb', (c) => c.notNull().defaultTo(sql`'{}'`))
+    .addColumn('integrations', 'jsonb', (c) => c.notNull().defaultTo(sql`'[]'`))
+    .addColumn('tool_overrides', 'jsonb', (c) => c.notNull().defaultTo(sql`'{}'`))
+    .addColumn('budgets', 'jsonb')).execute();
+  await ts(s.createTable('templates').ifNotExists()
+    .addColumn('id', 'text', (c) => c.primaryKey())
+    .addColumn('name', 'text', (c) => c.notNull())
+    .addColumn('body', 'text', (c) => c.notNull())).execute();
+  await ts(s.createTable('secrets').ifNotExists()
+    .addColumn('name', 'text', (c) => c.primaryKey())
+    .addColumn('value', 'text', (c) => c.notNull())).execute();
+  await s.createTable('profiles').ifNotExists()
+    .addColumn('name', 'text', (c) => c.primaryKey())
+    .addColumn('notes', 'text', (c) => c.notNull().defaultTo(''))
+    .addColumn('created_at', 'timestamptz', (c) => c.notNull().defaultTo(now))
+    .addColumn('last_used_at', 'timestamptz')
     .execute();
-  await s.createTable('notebooks').ifNotExists()
-    .addColumn('session_id', 'text', (c) => c.primaryKey())
-    .addColumn('markdown', 'text', (c) => c.notNull())
-    .addColumn('updated_at', 'timestamptz', (c) => c.notNull())
-    .execute();
-  await s.createTable('runs').ifNotExists()
-    .addColumn('session_id', 'text', (c) => c.primaryKey())
+  await ts(s.createTable('sessions').ifNotExists()
+    .addColumn('id', 'text', (c) => c.primaryKey())
     .addColumn('title', 'text', (c) => c.notNull())
     .addColumn('profile', 'text')
     .addColumn('preset_id', 'text')
     .addColumn('model_config_id', 'text')
-    .addColumn('goal', 'text', (c) => c.notNull())
+    .addColumn('integration_ids', 'jsonb')
+    .addColumn('instructions', 'text', (c) => c.notNull().defaultTo(''))
+    .addColumn('goal', 'text')
     .addColumn('status', 'text', (c) => c.notNull())
     .addColumn('steps', 'integer', (c) => c.notNull().defaultTo(0))
+    .addColumn('closed_at', 'timestamptz')).execute();
+  await s.createTable('notebooks').ifNotExists()
+    .addColumn('session_id', 'text', (c) => c.primaryKey())
+    .addColumn('markdown', 'text', (c) => c.notNull())
     .addColumn('updated_at', 'timestamptz', (c) => c.notNull())
-    .addColumn('integration_ids', 'jsonb')
-    .addColumn('instructions', 'text')
     .execute();
   await s.createTable('events').ifNotExists()
     .addColumn('session_id', 'text', (c) => c.notNull())
@@ -64,6 +127,44 @@ async function migrate(db: Kysely<DB>, schema: string) {
     .addColumn('data', 'jsonb', (c) => c.notNull())
     .addPrimaryKeyConstraint('events_pk', ['session_id', 'seq'])
     .execute();
+  await importOldLayout(db.withSchema(schema), schema);
+}
+
+/** One time: copy the first release's settings blob and runs table into the tables above, then drop them. */
+async function importOldLayout(db: Kysely<DB>, schema: string) {
+  const has = async (t: string) => !!(await sql<{ r: string | null }>`select to_regclass(${`"${schema}".${t}`}) as r`.execute(db)).rows[0]?.r;
+  await db.transaction().execute(async (tx) => {
+    if (await has('settings')) {
+      type Old = { models?: Record<string, unknown>[]; integrations?: Record<string, unknown>[]; presets?: Record<string, unknown>[];
+        templates?: { id: string; name: string; body: string }[]; secrets?: Record<string, string> };
+      const row = (await sql<{ data: Old }>`select data from settings where id = 1`.execute(tx)).rows[0];
+      const o = row?.data ?? {};
+      const j = (v: unknown) => JSON.stringify(v);
+      for (const m of o.models ?? []) await tx.insertInto('model_configs').values({
+        id: String(m.id), name: String(m.name), provider: String(m.provider), model: String(m.model),
+        credentials: j(m.credentials ?? {}), params: j(m.params ?? {}), priority: Number(m.priority ?? 0),
+        enabled: m.enabled !== false, vision: !!m.vision, context_window: Number(m.contextWindow ?? 128_000),
+      }).onConflict((oc) => oc.doNothing()).execute();
+      for (const x of o.integrations ?? []) await tx.insertInto('integrations').values({
+        id: String(x.id), kind: String(x.kind), name: String(x.name), slug: String(x.slug), enabled: x.enabled !== false,
+        config: j(x.config), secrets: String(x.secrets ?? ''), disabled_tools: j(x.disabledTools ?? []), approval: j(x.approval ?? {}),
+      }).onConflict((oc) => oc.doNothing()).execute();
+      for (const p of o.presets ?? []) await tx.insertInto('presets').values({
+        id: String(p.id), name: String(p.name ?? 'Preset'), is_default: !!p.isDefault, instructions: String(p.instructions ?? ''),
+        roles: j(p.roles ?? {}), integrations: j(p.integrations ?? []), tool_overrides: j(p.toolOverrides ?? {}), budgets: j(p.budgets ?? null),
+      }).onConflict((oc) => oc.doNothing()).execute();
+      for (const t of o.templates ?? []) await tx.insertInto('templates').values({ id: t.id, name: t.name, body: t.body }).onConflict((oc) => oc.doNothing()).execute();
+      for (const [name, value] of Object.entries(o.secrets ?? {})) await tx.insertInto('secrets').values({ name, value }).onConflict((oc) => oc.doNothing()).execute();
+      await sql`drop table settings`.execute(tx);
+    }
+    if (await has('runs')) {
+      await sql`insert into sessions (id, title, profile, preset_id, model_config_id, integration_ids, instructions, goal, status, steps, updated_at, closed_at)
+        select session_id, title, profile, preset_id, model_config_id, integration_ids, coalesce(instructions, ''), goal, status, steps, updated_at,
+          case when status in ('running', 'waiting_for_user') then null else updated_at end
+        from runs on conflict do nothing`.execute(tx);
+      await sql`drop table runs`.execute(tx);
+    }
+  });
 }
 
 const g = globalThis as typeof globalThis & { __cuaDb?: Map<string, Promise<Kysely<DB>>> };

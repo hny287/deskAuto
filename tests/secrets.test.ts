@@ -59,11 +59,13 @@ describe('type_secret', () => {
 
 describe('profiles', () => {
   it('lists, creates and deletes desktop profiles (named volumes)', async () => {
-    expect(await listProfiles()).toEqual(['sales']);
-    await createProfile('finance');
-    expect((await listProfiles()).sort()).toEqual(['finance', 'sales']);
+    const names = async () => (await listProfiles()).map((p) => p.name);
+    expect(await names()).toEqual(['sales']); // an existing volume is picked up into the table
+    await createProfile('finance', 'company card');
+    expect(await names()).toEqual(['finance', 'sales']);
+    expect((await listProfiles())[0]).toMatchObject({ name: 'finance', notes: 'company card', lastUsedAt: null });
     await deleteProfile('finance');
-    expect(await listProfiles()).toEqual(['sales']);
+    expect(await names()).toEqual(['sales']);
   });
   it('refuses to delete a profile a desktop is using', async () => {
     await createSession({ profile: 'sales' });

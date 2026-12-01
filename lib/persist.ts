@@ -1,46 +1,66 @@
 import { db } from './db';
 import type { SessionEvent, SessionStatus } from './types';
 
+/** A session as stored: kept after the desktop closes (closedAt set), so it can be looked at and reopened. */
 export type RunRow = {
   sessionId: string; title: string; profile: string | null; presetId: string | null; modelConfigId: string | null;
-  goal: string; status: SessionStatus; steps: number;
+  goal: string | null; status: SessionStatus; steps: number;
   integrationIds?: string[] | null; instructions?: string | null;
+  createdAt?: string; updatedAt?: string; closedAt?: string | null;
 };
 
+/** Create or replace a session's row (an open session: closed_at is cleared). */
 export async function saveRun(r: RunRow): Promise<void> {
   const row = {
-    session_id: r.sessionId, title: r.title, profile: r.profile, preset_id: r.presetId, model_config_id: r.modelConfigId,
-    goal: r.goal, status: r.status, steps: r.steps, updated_at: new Date().toISOString(),
-    integration_ids: JSON.stringify(r.integrationIds ?? null), instructions: r.instructions ?? null,
+    title: r.title, profile: r.profile, preset_id: r.presetId, model_config_id: r.modelConfigId,
+    goal: r.goal, status: r.status, steps: r.steps, updated_at: new Date().toISOString(), closed_at: null,
+    integration_ids: JSON.stringify(r.integrationIds ?? null), instructions: r.instructions ?? '',
   };
-  const { session_id: _id, ...rest } = row;
-  void _id;
-  await (await db()).insertInto('runs').values(row).onConflict((oc) => oc.column('session_id').doUpdateSet(rest)).execute();
+  await (await db()).insertInto('sessions').values({ id: r.sessionId, ...row }).onConflict((oc) => oc.column('id').doUpdateSet(row)).execute();
 }
 
-export async function updateRun(sessionId: string, patch: { status?: SessionStatus; steps?: number }): Promise<void> {
-  const set = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
+type Patch = { status?: SessionStatus; steps?: number; goal?: string; title?: string; instructions?: string; closed?: boolean };
+
+export async function updateRun(sessionId: string, patch: Patch): Promise<void> {
+  const { closed, ...rest } = patch;
+  const set: Record<string, unknown> = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
+  if (closed !== undefined) set.closed_at = closed ? new Date().toISOString() : null;
   if (!Object.keys(set).length) return;
-  await (await db()).updateTable('runs').set({ ...set, updated_at: new Date().toISOString() }).where('session_id', '=', sessionId).execute();
+  await (await db()).updateTable('sessions').set({ ...set, updated_at: new Date().toISOString() }).where('id', '=', sessionId).execute();
 }
 
-type Row = { session_id: string; title: string; profile: string | null; preset_id: string | null; model_config_id: string | null;
-  goal: string; status: SessionStatus; steps: number; integration_ids: string[] | null; instructions: string | null };
+const COLUMNS = ['id', 'title', 'profile', 'preset_id', 'model_config_id', 'goal', 'status', 'steps', 'integration_ids', 'instructions', 'created_at', 'updated_at', 'closed_at'] as const;
+type Row = { id: string; title: string; profile: string | null; preset_id: string | null; model_config_id: string | null; goal: string | null;
+  status: SessionStatus; steps: number; integration_ids: string[] | null; instructions: string; created_at: Date; updated_at: Date; closed_at: Date | null };
 const toRun = (r: Row): RunRow => ({
-  sessionId: r.session_id, title: r.title, profile: r.profile, presetId: r.preset_id, modelConfigId: r.model_config_id,
+  sessionId: r.id, title: r.title, profile: r.profile, presetId: r.preset_id, modelConfigId: r.model_config_id,
   goal: r.goal, status: r.status, steps: r.steps, integrationIds: r.integration_ids, instructions: r.instructions,
+  createdAt: r.created_at.toISOString(), updatedAt: r.updated_at.toISOString(), closedAt: r.closed_at?.toISOString() ?? null,
 });
-const RUN_COLUMNS = ['session_id', 'title', 'profile', 'preset_id', 'model_config_id', 'goal', 'status', 'steps', 'integration_ids', 'instructions'] as const;
+const select = async () => (await db()).selectFrom('sessions').select(COLUMNS);
 
 export async function loadRun(sessionId: string): Promise<RunRow | null> {
-  const r = await (await db()).selectFrom('runs').select(RUN_COLUMNS).where('session_id', '=', sessionId).executeTakeFirst();
+  const r = await (await select()).where('id', '=', sessionId).executeTakeFirst();
   return r ? toRun(r as Row) : null;
 }
 
 /** Runs that were in progress when the app stopped. */
 export async function loadResumable(): Promise<RunRow[]> {
-  const rows = await (await db()).selectFrom('runs').select(RUN_COLUMNS).where('status', 'in', ['running', 'waiting_for_user']).orderBy('updated_at').execute();
+  const rows = await (await select()).where('status', 'in', ['running', 'waiting_for_user']).where('closed_at', 'is', null).orderBy('updated_at').execute();
   return rows.map((r) => toRun(r as Row));
+}
+
+/** Closed sessions, newest first. */
+export async function listClosed(limit = 200): Promise<RunRow[]> {
+  const rows = await (await select()).where('closed_at', 'is not', null).orderBy('closed_at', 'desc').limit(limit).execute();
+  return rows.map((r) => toRun(r as Row));
+}
+
+/** After a restart: sessions still marked open whose desktop is gone (and that were not resumed) are closed. */
+export async function closeStale(keep: string[]): Promise<void> {
+  let q = (await db()).updateTable('sessions').set({ closed_at: new Date().toISOString() }).where('closed_at', 'is', null);
+  if (keep.length) q = q.where('id', 'not in', keep);
+  await q.execute();
 }
 
 // One write queue per session keeps events in order without blocking the run.
