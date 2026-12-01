@@ -83,7 +83,12 @@ describe('integration store and tools', () => {
     const tools = await integrationTools([ro.id, rw.id], owner());
     expect(Object.keys(tools).sort()).toEqual(['http_orders_request', 'http_status_request']);
     const o = owner();
-    const gated = (await integrationTools([rw.id], o)).http_orders_request;
+    // A fully autonomous session runs it without asking; one that asks before irreversible actions waits.
+    const free = owner();
+    void (await integrationTools([rw.id], free, 'blocked')).http_orders_request.execute!({ method: 'GET', path: 'x' }, ctx('h0')).catch(() => {});
+    await tick();
+    expect(free.events.since(0).some((e) => e.type === 'approval')).toBe(false);
+    const gated = (await integrationTools([rw.id], o, 'irreversible')).http_orders_request;
     void gated.execute!({ method: 'GET', path: 'x' }, ctx('h1'));
     await tick();
     expect(o.events.since(0).some((e) => e.type === 'approval')).toBe(true);
@@ -96,7 +101,7 @@ describe('integration store and tools', () => {
     expect(p.error).toBeUndefined();
     expect(p.tools.map((t) => [t.name, t.write]).sort()).toEqual([['mcp_demo_create_note', true], ['mcp_demo_get_greeting', false]]);
     const o = owner();
-    const tools = await integrationTools([c.id], o);
+    const tools = await integrationTools([c.id], o, 'irreversible');
     expect(JSON.stringify(await tools.mcp_demo_get_greeting.execute!({ name: 'Ana' }, ctx('m1')))).toContain('hello Ana');
     const write = tools.mcp_demo_create_note.execute!({ text: 'hi' }, ctx('m2'));
     await tick();

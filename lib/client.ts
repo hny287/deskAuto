@@ -1,6 +1,7 @@
 'use client';
 import type { Pending } from './steps';
 import type { SessionStatus } from './types';
+import type { Autonomy } from './autonomy';
 
 /** JSON fetch for the app's own API; throws the server's error message. */
 export async function api<T = unknown>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
@@ -18,7 +19,7 @@ export async function api<T = unknown>(path: string, init?: RequestInit & { json
 /** An open desktop, as GET /api/sessions returns it. */
 export type SessionView = {
   id: string; title: string; status: SessionStatus; profile: string | null; presetId: string | null; modelConfigId: string | null;
-  integrationIds: string[] | null; streamUrl: string; lastActiveAt: number; instructions: string; runStartedAt: number | null;
+  integrationIds: string[] | null; streamUrl: string; lastActiveAt: number; instructions: string; runStartedAt: number | null; autonomy: Autonomy | null;
   steps: number; tokens: number; current: string | null; pending: Pending[];
 };
 

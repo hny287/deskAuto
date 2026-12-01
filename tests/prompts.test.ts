@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { assemblePrompt, renderTemplate, templateVars, savePreset, listPresets, defaultPreset } from '@/lib/prompts';
+import { AUTONOMY_PROMPT } from '@/lib/autonomy';
 import { BASE_PROMPT } from '@/lib/prompt-base';
 
 describe('prompt assembly', () => {
@@ -9,8 +10,8 @@ describe('prompt assembly', () => {
     expect(p.indexOf('## Preset: Careful\nGo slow.')).toBeGreaterThan(BASE_PROMPT.length - 1);
     expect(p.indexOf('## Instructions for this session\nUse profile sales.')).toBeGreaterThan(p.indexOf('Go slow.'));
   });
-  it('is just the base prompt with nothing else set', () => {
-    expect(assemblePrompt({})).toBe(BASE_PROMPT);
+  it('is the base prompt plus the default autonomy with nothing else set', () => {
+    expect(assemblePrompt({})).toBe(`${BASE_PROMPT}\n\n${AUTONOMY_PROMPT.blocked}`);
   });
 });
 

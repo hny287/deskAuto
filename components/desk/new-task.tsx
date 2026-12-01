@@ -12,13 +12,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { api, type SessionView } from '@/lib/client';
+import { AUTONOMY, type Autonomy } from '@/lib/autonomy';
 
-export type Autonomy = 'blocked' | 'irreversible' | 'often';
-export const AUTONOMY: { value: Autonomy; label: string; hint: string }[] = [
-  { value: 'blocked', label: 'Only when truly blocked', hint: '2FA codes, CAPTCHAs, information only you have. It decides everything else.' },
-  { value: 'irreversible', label: 'Also before irreversible actions', hint: 'Sending, paying, deleting, posting.' },
-  { value: 'often', label: 'Check in often', hint: 'Confirms its plan and each milestone.' },
-];
+export { AUTONOMY, type Autonomy } from '@/lib/autonomy';
 
 type Option = { id: string; name: string };
 type Lists = { profiles: { name: string; notes: string }[]; presets: (Option & { isDefault?: boolean })[]; models: (Option & { vision: boolean; enabled: boolean })[]; integrations: (Option & { enabled: boolean })[]; templates: (Option & { body: string })[] };

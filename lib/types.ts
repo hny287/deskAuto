@@ -27,6 +27,8 @@ export type Preset = {
   /** per tool name: turn off, or require approval */
   toolOverrides?: Record<string, { enabled?: boolean; requireApproval?: boolean }>;
   budgets?: Budgets;
+  /** when the agent involves the user; sessions default to the preset's, else 'blocked' */
+  autonomy?: import('./autonomy').Autonomy;
 };
 export type Template = { id: string; name: string; body: string };
 

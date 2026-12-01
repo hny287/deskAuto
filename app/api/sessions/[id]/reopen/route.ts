@@ -13,7 +13,7 @@ export const POST = route(async (_req: Request, { params }: Ctx) => {
   if (!r) throw new HttpError(404, 'No such session.');
   const s = await createSession(
     { title: r.title, profile: r.profile ?? undefined, presetId: r.presetId ?? undefined, modelConfigId: r.modelConfigId ?? undefined,
-      integrationIds: r.integrationIds ?? undefined },
+      integrationIds: r.integrationIds ?? undefined, autonomy: r.autonomy ?? undefined },
     { id, history: await loadEvents(id) },
   );
   return Response.json(await view(s), { status: 201 });

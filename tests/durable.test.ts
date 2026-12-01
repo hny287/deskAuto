@@ -151,3 +151,13 @@ describe('sessions in the database', () => {
     expect((await loadRun('left-open'))?.closedAt).toBeTruthy();
   });
 });
+
+describe('autonomy', () => {
+  it('is saved with the session and kept when it is reopened', async () => {
+    const s = await createSession({ title: 'auto', autonomy: 'irreversible' });
+    expect((await loadRun(s.id))?.autonomy).toBe('irreversible');
+    await killSession(s.id);
+    const again = await createSession({ title: 'auto' }, { id: s.id, history: [] });
+    expect(again.autonomy).toBe('irreversible');
+  });
+});

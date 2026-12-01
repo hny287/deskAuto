@@ -54,7 +54,8 @@ export async function buildAgent(session: Session, preset?: Preset): Promise<Age
   const memory = await buildMemory({ contextWindow: config.contextWindow, agentModel: model as LanguageModel, preset });
   const offloaded = new Set<string>();
   const integrationIds = session.integrationIds ?? (preset?.integrations?.length ? preset.integrations : undefined);
-  const integrations = await integrationTools(integrationIds, session);
+  const autonomy = session.autonomy ?? preset?.autonomy ?? 'blocked';
+  const integrations = await integrationTools(integrationIds, session, autonomy);
   const overrides = preset?.toolOverrides ?? {};
   // Preset tool rules: turn tools off, or make them ask first. Mastra's own desktop/shell tools can only be turned off.
   type AnyTool = Parameters<typeof gate>[0];
@@ -71,7 +72,7 @@ export async function buildAgent(session: Session, preset?: Preset): Promise<Age
     id: `cua-${session.id}`,
     name: 'desk-agent',
     // re-read each step, so the notebook and edited session instructions are always current
-    instructions: () => instructionsFor(session.id, assemblePrompt({ preset, sessionInstructions: session.instructions })),
+    instructions: () => instructionsFor(session.id, assemblePrompt({ preset, sessionInstructions: session.instructions, autonomy })),
     model: model as never, // AI SDK model; Mastra bundles its own copy of the provider types
     workspace: new Workspace({
       sandbox: session.sandbox,

@@ -8,6 +8,7 @@ import { touchProfile } from './profiles';
 import { closeBrowser } from './tools/browser';
 import { WITHHELD } from './context';
 import { summarize } from './steps';
+import type { Autonomy } from './autonomy';
 import type { SessionEvent, SessionStatus } from './types';
 
 export type Session = {
@@ -26,13 +27,15 @@ export type Session = {
   run?: { abort: AbortController; startedAt: number };
   /** extra instructions for this session, editable between runs */
   instructions?: string;
+  /** when the agent involves the user */
+  autonomy?: Autonomy;
   /** set by type_secret: the next screenshot is kept out of the log, storage and the model's view */
   withholdNextScreenshot?: boolean;
   /** tool call ids whose screenshots were withheld */
   withheld?: Set<string>;
 };
 
-export type NewSession = { title?: string; profile?: string; presetId?: string; modelConfigId?: string; integrationIds?: string[] };
+export type NewSession = { title?: string; profile?: string; presetId?: string; modelConfigId?: string; integrationIds?: string[]; autonomy?: Autonomy };
 
 // The map lives on globalThis so dev hot reload keeps live desktops attached.
 type State = { sessions: Map<string, Session>; reaper?: ReturnType<typeof setInterval> };
@@ -76,9 +79,11 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
     // The session is a database row from the start; reopening keeps its goal, steps and instructions.
     const prev = restore ? await loadRun(id) : null;
     s.instructions = prev?.instructions || undefined;
+    s.autonomy = i.autonomy ?? prev?.autonomy ?? undefined;
     await saveRun({
       sessionId: id, title: s.title, profile: s.profile ?? null, presetId: s.presetId ?? null, modelConfigId: s.modelConfigId ?? null,
       integrationIds: s.integrationIds ?? null, instructions: s.instructions ?? '', goal: prev?.goal ?? null, status: 'starting', steps: prev?.steps ?? 0,
+      autonomy: s.autonomy ?? null,
     });
     if (s.profile) await touchProfile(s.profile);
   } catch (e) {
@@ -162,7 +167,7 @@ export async function view(s: Session) {
     id: s.id, title: s.title, status: s.status, profile: s.profile ?? null,
     presetId: s.presetId ?? null, modelConfigId: s.modelConfigId ?? null, integrationIds: s.integrationIds ?? null,
     streamUrl: await viewerUrl(s), lastActiveAt: s.lastActiveAt, instructions: s.instructions ?? '',
-    runStartedAt: s.run?.startedAt ?? null, ...summarize(s.events.since(0)),
+    autonomy: s.autonomy ?? null, runStartedAt: s.run?.startedAt ?? null, ...summarize(s.events.since(0)),
   };
 }
 

@@ -1,11 +1,12 @@
 import { db } from './db';
 import type { SessionEvent, SessionStatus } from './types';
+import { isAutonomy, type Autonomy } from './autonomy';
 
 /** A session as stored: kept after the desktop closes (closedAt set), so it can be looked at and reopened. */
 export type RunRow = {
   sessionId: string; title: string; profile: string | null; presetId: string | null; modelConfigId: string | null;
   goal: string | null; status: SessionStatus; steps: number;
-  integrationIds?: string[] | null; instructions?: string | null;
+  integrationIds?: string[] | null; instructions?: string | null; autonomy?: Autonomy | null;
   createdAt?: string; updatedAt?: string; closedAt?: string | null;
 };
 
@@ -14,12 +15,12 @@ export async function saveRun(r: RunRow): Promise<void> {
   const row = {
     title: r.title, profile: r.profile, preset_id: r.presetId, model_config_id: r.modelConfigId,
     goal: r.goal, status: r.status, steps: r.steps, updated_at: new Date().toISOString(), closed_at: null,
-    integration_ids: JSON.stringify(r.integrationIds ?? null), instructions: r.instructions ?? '',
+    integration_ids: JSON.stringify(r.integrationIds ?? null), instructions: r.instructions ?? '', autonomy: r.autonomy ?? null,
   };
   await (await db()).insertInto('sessions').values({ id: r.sessionId, ...row }).onConflict((oc) => oc.column('id').doUpdateSet(row)).execute();
 }
 
-type Patch = { status?: SessionStatus; steps?: number; goal?: string; title?: string; instructions?: string; closed?: boolean };
+type Patch = { status?: SessionStatus; steps?: number; goal?: string; title?: string; instructions?: string; autonomy?: Autonomy; closed?: boolean };
 
 export async function updateRun(sessionId: string, patch: Patch): Promise<void> {
   const { closed, ...rest } = patch;
@@ -29,12 +30,13 @@ export async function updateRun(sessionId: string, patch: Patch): Promise<void> 
   await (await db()).updateTable('sessions').set({ ...set, updated_at: new Date().toISOString() }).where('id', '=', sessionId).execute();
 }
 
-const COLUMNS = ['id', 'title', 'profile', 'preset_id', 'model_config_id', 'goal', 'status', 'steps', 'integration_ids', 'instructions', 'created_at', 'updated_at', 'closed_at'] as const;
+const COLUMNS = ['id', 'title', 'profile', 'preset_id', 'model_config_id', 'goal', 'status', 'steps', 'integration_ids', 'instructions', 'autonomy', 'created_at', 'updated_at', 'closed_at'] as const;
 type Row = { id: string; title: string; profile: string | null; preset_id: string | null; model_config_id: string | null; goal: string | null;
-  status: SessionStatus; steps: number; integration_ids: string[] | null; instructions: string; created_at: Date; updated_at: Date; closed_at: Date | null };
+  status: SessionStatus; steps: number; integration_ids: string[] | null; instructions: string; autonomy: string | null; created_at: Date; updated_at: Date; closed_at: Date | null };
 const toRun = (r: Row): RunRow => ({
   sessionId: r.id, title: r.title, profile: r.profile, presetId: r.preset_id, modelConfigId: r.model_config_id,
   goal: r.goal, status: r.status, steps: r.steps, integrationIds: r.integration_ids, instructions: r.instructions,
+  autonomy: isAutonomy(r.autonomy) ? r.autonomy : null,
   createdAt: r.created_at.toISOString(), updatedAt: r.updated_at.toISOString(), closedAt: r.closed_at?.toISOString() ?? null,
 });
 const select = async () => (await db()).selectFrom('sessions').select(COLUMNS);

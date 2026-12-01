@@ -1,5 +1,6 @@
 import { getSession, killSession, view } from '@/lib/sessions';
 import { loadRun, updateRun } from '@/lib/persist';
+import { isAutonomy } from '@/lib/autonomy';
 import { HttpError, route } from '@/lib/http';
 
 export const runtime = 'nodejs';
@@ -20,13 +21,20 @@ export const DELETE = route(async (_req: Request, { params }: Ctx) => {
   return new Response(null, { status: 204 });
 });
 
-/** Edit a session: its extra instructions (used from the next step on). */
+/** Edit a session: its extra instructions and its autonomy (used from the next run on). */
 export const PATCH = route(async (req: Request, { params }: Ctx) => {
   const s = getSession((await params).id);
   if (!s) throw new HttpError(404, 'No such session.');
-  const body = (await req.json().catch(() => null)) as { instructions?: unknown } | null;
-  if (typeof body?.instructions !== 'string' || body.instructions.length > 20_000) throw new HttpError(400, 'instructions must be text (up to 20,000 characters).');
-  s.instructions = body.instructions;
-  await updateRun(s.id, { instructions: body.instructions });
+  const body = (await req.json().catch(() => null)) as { instructions?: unknown; autonomy?: unknown } | null;
+  if (body?.autonomy !== undefined) {
+    if (!isAutonomy(body.autonomy)) throw new HttpError(400, 'autonomy must be blocked, irreversible or often.');
+    s.autonomy = body.autonomy;
+    await updateRun(s.id, { autonomy: body.autonomy });
+  }
+  if (body?.instructions !== undefined) {
+    if (typeof body.instructions !== 'string' || body.instructions.length > 20_000) throw new HttpError(400, 'instructions must be text (up to 20,000 characters).');
+    s.instructions = body.instructions;
+    await updateRun(s.id, { instructions: body.instructions });
+  }
   return Response.json(await view(s));
 });

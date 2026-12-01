@@ -15,6 +15,7 @@ import { gate, type ApprovalMode } from './gate';
 import { httpTool } from './http';
 import { readWebpage, webSearch, type SearchProvider } from './web';
 import { isWriteTool } from './write-tools';
+import { defaultApproval, type Autonomy } from '../autonomy';
 
 export type IntegrationKind = 'mcp' | 'search' | 'http';
 export type McpSettings = { transport: 'http'; url: string } | { transport: 'stdio'; command: string; args: string[] };
@@ -141,14 +142,14 @@ async function toolsOf(c: IntegrationConfig): Promise<{ name: string; tool: AnyT
 }
 
 /** Tools for a session: the chosen integrations (all enabled ones when none were chosen), gated where they change things. */
-export async function integrationTools(ids: string[] | undefined, owner: Owner): Promise<Record<string, AnyTool>> {
+export async function integrationTools(ids: string[] | undefined, owner: Owner, autonomy: Autonomy = 'blocked'): Promise<Record<string, AnyTool>> {
   const all = (await listIntegrations()).filter((c) => c.enabled && (!ids || ids.includes(c.id)));
   const out: Record<string, AnyTool> = {};
   for (const c of all) {
     try {
       for (const t of await toolsOf(c)) {
         if (c.disabledTools.includes(t.name)) continue;
-        out[t.name] = gate(t.tool, c.approval[t.name] ?? (t.write ? 'ask' : 'auto'), owner);
+        out[t.name] = gate(t.tool, c.approval[t.name] ?? defaultApproval(t.write, autonomy), owner);
       }
     } catch (e) {
       owner.events.push({ type: 'error', message: `Integration "${c.name}" is unavailable this run: ${(e as Error).message}` });

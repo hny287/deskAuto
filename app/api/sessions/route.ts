@@ -1,5 +1,6 @@
 import { createSession, listSessions, view, type NewSession } from '@/lib/sessions';
 import { listClosed } from '@/lib/persist';
+import { isAutonomy } from '@/lib/autonomy';
 import { route } from '@/lib/http';
 
 export const runtime = 'nodejs';
@@ -18,6 +19,7 @@ export const POST = route(async (req: Request) => {
     presetId: typeof body.presetId === 'string' ? body.presetId : undefined,
     modelConfigId: typeof body.modelConfigId === 'string' ? body.modelConfigId : undefined,
     integrationIds: Array.isArray(body.integrationIds) ? body.integrationIds.filter((x): x is string => typeof x === 'string') : undefined,
+    autonomy: isAutonomy(body.autonomy) ? body.autonomy : undefined,
   });
   return Response.json(await view(s), { status: 201 });
 });

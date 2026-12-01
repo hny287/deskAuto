@@ -12,7 +12,7 @@ export const GET = route(async (_req: Request, { params }: Ctx) => {
   const s = getSession((await params).id);
   if (!s) throw new HttpError(404, 'No such session.');
   const preset = (await getPreset(s.presetId)) ?? (await defaultPreset());
-  const system = await instructionsFor(s.id, assemblePrompt({ preset, sessionInstructions: s.instructions }));
+  const system = await instructionsFor(s.id, assemblePrompt({ preset, sessionInstructions: s.instructions, autonomy: s.autonomy }));
   let tools: string[] = [];
   let note: string | undefined;
   try {

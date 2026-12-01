@@ -9,6 +9,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { AUTONOMY } from '@/lib/autonomy';
 import { Desktop } from '@/components/desk/desktop';
 import { StatusBadge } from '@/components/desk/status';
 import { StepFeed } from '@/components/desk/steps';
@@ -91,7 +93,13 @@ function OpenSession({ s }: { s: SessionView }) {
         <div className="flex flex-wrap items-center gap-2">
           <Button variant={control ? 'default' : 'secondary'} onClick={() => setControl((c) => !c)}><Hand />{control ? 'Give control back' : 'Take over the desktop'}</Button>
           {running && <Button variant="destructive" onClick={() => api(`/api/sessions/${s.id}/stop`, { method: 'POST' }).catch((e) => toast.error(e.message))}><Square />Stop</Button>}
-          <Button variant="ghost" className="ml-auto" onClick={async () => {
+          <label className="ml-auto flex items-center gap-2 text-sm text-muted-foreground">Involve me
+            <Select defaultValue={s.autonomy ?? 'blocked'} onValueChange={(v) => api(`/api/sessions/${s.id}`, { method: 'PATCH', json: { autonomy: v } }).then(() => toast.success('Applies from the next task'), (e) => toast.error(e.message))}>
+              <SelectTrigger className="w-60"><SelectValue /></SelectTrigger>
+              <SelectContent>{AUTONOMY.map((a) => <SelectItem key={a.value} value={a.value}>{a.label}</SelectItem>)}</SelectContent>
+            </Select>
+          </label>
+          <Button variant="ghost" onClick={async () => {
             await api(`/api/sessions/${s.id}`, { method: 'DELETE' }).catch((e) => toast.error(e.message));
             toast('Desktop closed', { description: 'The session is kept under Sessions.' });
             router.push('/');
