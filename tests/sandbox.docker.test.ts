@@ -10,6 +10,17 @@ describe.skipIf(!process.env.DOCKER_TESTS)('DockerDesktopSandbox', () => {
   }, 120_000);
   afterAll(async () => { await sb?.destroy(); }, 60_000);
 
+  it('is reachable as soon as start() resolves: noVNC page and Chrome DevTools answer', async () => {
+    const fresh = new DockerDesktopSandbox({ sessionId: `r${Date.now()}` });
+    await fresh.start();
+    try {
+      const vnc = await fetch((await fresh.streamUrl()).split('?')[0]);
+      expect(vnc.status).toBe(200);
+      const cdp = await fetch(`http://127.0.0.1:${fresh.info().cdpPort}/json/version`);
+      expect(cdp.status).toBe(200);
+    } finally { await fresh.destroy(); }
+  }, 120_000);
+
   it('exposes the computer capability with a 1280x800 PNG screen', async () => {
     expect(supportsComputer(sb)).toBe(true);
     const shot = await sb.computer.screenshot();

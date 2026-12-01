@@ -18,7 +18,8 @@ export type DockerSandboxOptions = { sessionId: string; profile?: string; width?
 export type SandboxPorts = { containerId: string; novncPort: number; cdpPort: number };
 
 let docker: Docker | undefined;
-const client = () => (docker ??= new Docker());
+export const dockerClient = () => (docker ??= new Docker());
+const client = dockerClient;
 
 class DockerProcessHandle extends ProcessHandle {
   readonly pid: string;
@@ -191,11 +192,16 @@ export class DockerDesktopSandbox extends MastraSandbox {
     return r.stdout.toString('utf8').trim();
   }
 
+  /** Ready = display answers xdotool, and noVNC and Chrome DevTools answer on their published ports. */
   private async waitForDisplay(): Promise<void> {
-    for (let i = 0; i < 100; i++) {
-      if ((await this.run(['xdotool', 'getdisplaygeometry'])).exitCode === 0) return;
+    const ok = (url: string) => fetch(url, { signal: AbortSignal.timeout(1000) }).then((r) => r.ok, () => false);
+    const { novncPort, cdpPort } = this.info();
+    for (let i = 0; i < 150; i++) {
+      if ((await this.run(['xdotool', 'getdisplaygeometry'])).exitCode === 0
+        && await ok(`http://127.0.0.1:${novncPort}/vnc.html`)
+        && await ok(`http://127.0.0.1:${cdpPort}/json/version`)) return;
       await new Promise((r) => setTimeout(r, 200));
     }
-    throw new Error('desktop display did not start within 20 s');
+    throw new Error('desktop did not become ready within 30 s (display, noVNC or Chrome)');
   }
 }
