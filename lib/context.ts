@@ -87,7 +87,8 @@ export function stripModelOutputCopies<P extends Prompt>(prompt: P): P {
       const po = p.providerOptions as { mastra?: Record<string, unknown> } | undefined;
       if (!po?.mastra || !('modelOutput' in po.mastra)) return p;
       changed = true;
-      const { modelOutput: _drop, ...mastra } = po.mastra;
+      const mastra = { ...po.mastra };
+      delete mastra.modelOutput;
       return { ...p, providerOptions: { ...po, mastra } };
     });
     return changed ? { ...m, content } : m;
