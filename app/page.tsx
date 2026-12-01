@@ -3,6 +3,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { DesktopView } from '@/components/DesktopView';
 import { SessionSidebar, type SessionRow } from '@/components/SessionSidebar';
 import { StatusPill } from '@/components/StatusPill';
+import { StepLog } from '@/components/StepLog';
+import { Composer } from '@/components/Composer';
 import { useSessionEvents } from '@/components/useSessionEvents';
 import type { NewSessionInput } from '@/components/NewSessionDialog';
 
@@ -65,17 +67,12 @@ export default function Workspace() {
           )}
         </div>
         <DesktopView sessions={sessions} selected={selected} takeOver={takeOver} />
+        {current && <Composer sessionId={current.id} running={live === 'running' || live === 'waiting_for_user'} onError={setNotice} />}
         {notice && <p role="alert" className="text-sm text-danger">{notice} <button className="underline" onClick={() => setNotice(null)}>Dismiss</button></p>}
       </main>
 
-      <section aria-label="Step log" className="flex min-h-0 flex-col gap-2 border-l border-line bg-surface p-3">
-        <h2 className="font-display text-sm font-semibold">Step log</h2>
-        <ol className="grid gap-1 overflow-y-auto font-mono text-xs text-muted">
-          {events.map((e) => (
-            <li key={e.seq}>{new Date(e.at).toLocaleTimeString()} · {e.type === 'status' ? `status ${e.status}` : e.type}</li>
-          ))}
-          {!events.length && <li>The agent&apos;s steps will appear here.</li>}
-        </ol>
+      <section aria-label="Step log" className="flex min-h-0 flex-col border-l border-line bg-surface p-3">
+        <StepLog sessionId={selected} events={events} />
       </section>
     </div>
   );
