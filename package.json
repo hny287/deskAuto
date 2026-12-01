@@ -8,7 +8,8 @@
     "start": "NODE_ENV=production node server.mjs",
     "lint": "eslint",
     "test": "vitest run",
-    "image": "docker build -t cua-desktop:latest docker/desktop"
+    "image": "docker build -t cua-desktop:latest docker/desktop",
+    "eval": "tsx --env-file-if-exists=.env scripts/eval.mts"
   },
   "dependencies": {
     "@ai-sdk/amazon-bedrock": "^5.0.151",
@@ -44,6 +45,7 @@
     "eslint": "^9",
     "eslint-config-next": "15.5.29",
     "tailwindcss": "^4",
+    "tsx": "^4.23.15",
     "typescript": "^5",
     "vitest": "^5.1.2"
   }

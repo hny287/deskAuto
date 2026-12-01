@@ -1,0 +1,45 @@
+[
+  {
+    "id": "terminal-file",
+    "title": "Create a file from a terminal",
+    "layer": "shell",
+    "prompt": "Create the file /home/user/eval/hello.txt containing exactly this line: hello from the agent",
+    "check": "grep -qx 'hello from the agent' /home/user/eval/hello.txt",
+    "timeoutMinutes": 5
+  },
+  {
+    "id": "browser-title",
+    "title": "Read a page title in Chrome and save it",
+    "layer": "browser",
+    "setup": "mkdir -p /home/user/eval && printf '<title>Desk eval 42</title><h1>Hello</h1>' > /home/user/eval/page.html",
+    "prompt": "Open file:///home/user/eval/page.html in Chrome, then save the page's title to /home/user/eval/title.txt",
+    "check": "grep -q 'Desk eval 42' /home/user/eval/title.txt",
+    "timeoutMinutes": 5
+  },
+  {
+    "id": "web-form",
+    "title": "Fill and submit a web form",
+    "layer": "browser",
+    "setup": "mkdir -p /home/user/eval && printf '<title>Signup</title><form onsubmit=\"document.title=&quot;Submitted: &quot;+this.n.value;return false\"><label>Full name <input name=n></label><button>Submit</button></form>' > /home/user/eval/form.html",
+    "prompt": "Open file:///home/user/eval/form.html in Chrome, enter the full name Ada Lovelace and submit the form.",
+    "check": "curl -s localhost:9221/json | grep -q 'Submitted: Ada Lovelace'",
+    "timeoutMinutes": 5
+  },
+  {
+    "id": "desktop-terminal",
+    "title": "Use the desktop itself (not the shell tool)",
+    "layer": "screen",
+    "prompt": "Using only the screen tools (screenshot, click, type, press_key), open a terminal window on the desktop from the Applications menu and run: date > /home/user/eval/desktop.txt",
+    "check": "test -s /home/user/eval/desktop.txt",
+    "timeoutMinutes": 10
+  },
+  {
+    "id": "soak",
+    "title": "Two-hour run with continuous compaction",
+    "layer": "memory",
+    "soak": true,
+    "prompt": "For the next two hours, once a minute: take a screenshot, then append the current time to /home/user/eval/soak.txt. Keep your notebook current with how many lines you have written. Stop after 120 lines.",
+    "check": "test $(wc -l < /home/user/eval/soak.txt) -ge 100",
+    "timeoutMinutes": 135
+  }
+]
