@@ -1,0 +1,966 @@
+<title>Computer-Use Agent Visual Spec</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+/* Layout: sticky section index on the left, one reading column of figures with short captions beside them. */
+:root{
+  --bg:#f4f6f8; --surface:#ffffff; --sunk:#eaeef2; --ink:#16202a; --muted:#5a6676; --line:#d3dae2;
+  --accent:#0a6b73; --accent-soft:#d9eff0;
+  --shell:#2e7d32; --browser:#1f5fbf; --screen:#8a3fb0; --human:#a85a00; --danger:#b3261e; --ok:#2e7d32;
+  --shell-soft:#e3f1e3; --browser-soft:#e2ebf9; --screen-soft:#f1e5f7; --human-soft:#fbeedb;
+  --f-display:"Space Grotesk","IBM Plex Sans",system-ui,sans-serif;
+  --f-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0e1217; --surface:#151b22; --sunk:#1b232c; --ink:#e4e9ef; --muted:#97a3b3; --line:#2a3440;
+  --accent:#4fc0c6; --accent-soft:#143236;
+  --shell:#71c275; --browser:#79a9ff; --screen:#c990f0; --human:#f1a646; --danger:#ff7b70; --ok:#71c275;
+  --shell-soft:#17301a; --browser-soft:#162540; --screen-soft:#2c1a38; --human-soft:#3a2a12;
+  color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0e1217; --surface:#151b22; --sunk:#1b232c; --ink:#e4e9ef; --muted:#97a3b3; --line:#2a3440;
+  --accent:#4fc0c6; --accent-soft:#143236;
+  --shell:#71c275; --browser:#79a9ff; --screen:#c990f0; --human:#f1a646; --danger:#ff7b70; --ok:#71c275;
+  --shell-soft:#17301a; --browser-soft:#162540; --screen-soft:#2c1a38; --human-soft:#3a2a12;
+  color-scheme:dark}
+
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:15px/1.55 var(--f-body);
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.shell{max-width:1240px;margin:0 auto;display:grid;grid-template-columns:200px minmax(0,1fr);gap:40px;padding-block:32px 80px}
+nav.toc{position:sticky;top:calc(env(safe-area-inset-top,0px) + 24px);align-self:start;font-size:13px}
+nav.toc .k{font:600 11px/1 var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:10px}
+nav.toc ol{list-style:none;margin:0;padding:0;display:grid;gap:2px;counter-reset:t}
+nav.toc a{display:flex;gap:8px;padding:5px 8px;border-radius:4px;color:var(--ink);text-decoration:none}
+nav.toc a span{font-family:var(--f-mono);color:var(--muted);min-width:1.4em}
+nav.toc a:hover,nav.toc a:focus-visible{background:var(--sunk);outline:none}
+main{min-width:0}
+h1,h2,h3{font-family:var(--f-display);text-wrap:balance;line-height:1.2;margin:0}
+h1{font-size:34px;font-weight:700;letter-spacing:-.01em}
+h2{font-size:24px;font-weight:600}
+h3{font-size:16px;font-weight:600}
+p{margin:0;max-width:68ch}
+a{color:var(--accent)}
+code,.mono{font-family:var(--f-mono);font-size:.88em}
+section{padding-block:40px;border-top:1px solid var(--line);display:grid;gap:20px;scroll-margin-top:16px}
+section:first-of-type{border-top:0;padding-top:0}
+.eyebrow{font:500 11px/1 var(--f-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
+.sec-head{display:grid;gap:6px}
+.lede{color:var(--muted)}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+
+/* hero */
+.hero{display:grid;gap:14px}
+.thesis{font-size:18px;max-width:62ch}
+.meta{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:inline-flex;align-items:center;gap:6px;font:500 12px/1 var(--f-mono);padding:6px 8px;border:1px solid var(--line);border-radius:4px;background:var(--surface);color:var(--ink);white-space:nowrap}
+.chip.a{border-color:var(--accent);color:var(--accent)}
+
+/* grids and panels */
+.grid{display:grid;gap:12px}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.g5{grid-template-columns:repeat(5,minmax(0,1fr))}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:14px 16px;display:grid;gap:6px;align-content:start;min-width:0}
+.panel h3{font-size:15px}
+.panel p{font-size:13.5px;color:var(--muted)}
+.tag{font:600 10.5px/1 var(--f-mono);letter-spacing:.06em;text-transform:uppercase;padding:4px 6px;border-radius:3px;display:inline-block;width:max-content}
+.t-shell{color:var(--shell);background:var(--shell-soft)}
+.t-browser{color:var(--browser);background:var(--browser-soft)}
+.t-screen{color:var(--screen);background:var(--screen-soft)}
+.t-human{color:var(--human);background:var(--human-soft)}
+.t-accent{color:var(--accent);background:var(--accent-soft)}
+.t-muted{color:var(--muted);background:var(--sunk)}
+.stripe-shell{border-top:3px solid var(--shell)}
+.stripe-browser{border-top:3px solid var(--browser)}
+.stripe-screen{border-top:3px solid var(--screen)}
+.stripe-human{border-top:3px solid var(--human)}
+.stripe-accent{border-top:3px solid var(--accent)}
+
+/* figures */
+figure{margin:0;display:grid;gap:10px;min-width:0}
+.fig{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:12px;overflow-x:auto}
+.fig svg{display:block;width:100%;height:auto;min-width:720px;color:var(--ink)}
+figcaption{font-size:13px;color:var(--muted);max-width:80ch}
+pre.mermaid{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:12px;margin:0;overflow-x:auto;text-align:center}
+
+/* svg classes */
+.s-box{fill:var(--surface);stroke:var(--line);stroke-width:1.2}
+.s-sunk{fill:var(--sunk);stroke:var(--line);stroke-width:1}
+.s-frame{fill:none;stroke:var(--muted);stroke-width:1.2;stroke-dasharray:5 4}
+.s-acc{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.4}
+.s-shell{fill:var(--shell-soft);stroke:var(--shell);stroke-width:1.3}
+.s-browser{fill:var(--browser-soft);stroke:var(--browser);stroke-width:1.3}
+.s-screen{fill:var(--screen-soft);stroke:var(--screen);stroke-width:1.3}
+.s-human{fill:var(--human-soft);stroke:var(--human);stroke-width:1.3}
+.s-line{fill:none;stroke:var(--muted);stroke-width:1.4}
+.s-line-acc{fill:none;stroke:var(--accent);stroke-width:1.6}
+.s-line-human{fill:none;stroke:var(--human);stroke-width:1.6;stroke-dasharray:5 4}
+.s-fill-acc{fill:var(--accent)}
+.s-fill-muted{fill:var(--muted)}
+.s-fill-human{fill:var(--human)}
+.s-track{fill:var(--sunk);stroke:var(--line)}
+svg text{font-family:var(--f-body);font-size:12px;fill:var(--ink)}
+svg text.t-h{font-family:var(--f-display);font-weight:600;font-size:13px}
+svg text.t-m{font-family:var(--f-mono);font-size:11px;fill:var(--muted)}
+svg text.t-s{font-size:11px;fill:var(--muted)}
+svg text.t-acc{fill:var(--accent)}
+svg text.t-hum{fill:var(--human)}
+svg text.t-shell{fill:var(--shell)} svg text.t-browser{fill:var(--browser)} svg text.t-screen{fill:var(--screen)}
+
+/* tables */
+.tbl{overflow-x:auto;border:1px solid var(--line);border-radius:6px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font:600 11px/1.3 var(--f-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);background:var(--sunk)}
+tr:last-child td{border-bottom:0}
+td code{white-space:nowrap}
+.num{font-variant-numeric:tabular-nums}
+
+/* lifecycle strip */
+.strip{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0;border:1px solid var(--line);border-radius:6px;background:var(--surface);overflow:hidden}
+.strip>div{padding:12px 14px;border-right:1px solid var(--line);display:grid;gap:4px;align-content:start;min-width:0}
+.strip>div:last-child{border-right:0}
+.strip b{font:600 13px/1.3 var(--f-display)}
+.strip span{font-size:12.5px;color:var(--muted)}
+.strip i{font:500 10.5px/1 var(--f-mono);font-style:normal;color:var(--accent)}
+
+/* status pills */
+.pills{display:flex;flex-wrap:wrap;gap:6px}
+.pill{font:500 12px/1 var(--f-mono);padding:5px 8px;border-radius:999px;border:1px solid currentColor}
+.p-idle{color:var(--muted)} .p-run{color:var(--accent)} .p-wait{color:var(--human)} .p-stop{color:var(--muted)}
+.p-err{color:var(--danger)} .p-dead{color:var(--danger)} .p-bud{color:var(--human)} .p-start{color:var(--browser)}
+
+/* wireframes */
+.wf{--wf-line:var(--muted);background:var(--bg);border:1.5px dashed var(--wf-line);border-radius:6px;padding:10px;font-size:11.5px;color:var(--ink);display:grid;gap:8px;min-width:0}
+.wf-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-bottom:1px dashed var(--line);padding-bottom:8px}
+.wf-bar b{font:600 12px var(--f-display)}
+.wf-nav{display:flex;gap:4px;flex-wrap:wrap;margin-left:auto}
+.wf-nav span{padding:2px 6px;border:1px solid var(--line);border-radius:3px;font-family:var(--f-mono);font-size:10.5px;color:var(--muted)}
+.wf-nav span.on{color:var(--accent);border-color:var(--accent)}
+.wf-box{border:1px solid var(--line);background:var(--surface);border-radius:4px;padding:8px;display:grid;gap:5px;align-content:start;min-width:0}
+.wf-lbl{font:600 10px/1 var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.wf-row{display:flex;gap:6px;align-items:center;min-width:0}
+.wf-row>*{min-width:0}
+.wf-btn{display:inline-block;padding:3px 8px;border:1px solid var(--ink);border-radius:3px;font-size:11px;white-space:nowrap}
+.wf-btn.pri{background:var(--ink);color:var(--bg)}
+.wf-btn.warn{border-color:var(--danger);color:var(--danger)}
+.wf-input{border:1px solid var(--line);border-radius:3px;padding:4px 6px;color:var(--muted);background:var(--bg);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wf-line{height:6px;border-radius:2px;background:var(--line)}
+.wf-thumb{width:34px;height:22px;flex:none;border:1px solid var(--line);border-radius:2px;background:repeating-linear-gradient(135deg,var(--sunk) 0 4px,var(--surface) 4px 8px)}
+.wf-desk{aspect-ratio:16/10;max-width:100%;border:1px solid var(--line);border-radius:4px;background:repeating-linear-gradient(135deg,var(--sunk) 0 10px,var(--surface) 10px 20px);position:relative;display:grid;place-items:center;color:var(--muted);font-family:var(--f-mono);font-size:11px;text-align:center}
+.wf-desk .ov{position:absolute;top:6px;right:6px;display:flex;gap:4px}
+.wf-card{border:1.5px solid var(--human);background:var(--human-soft);border-radius:4px;padding:6px 8px;display:grid;gap:4px}
+.wf-main{display:grid;grid-template-columns:150px minmax(0,1.6fr) minmax(0,1fr);gap:8px}
+.wf-sess{display:grid;gap:4px}
+.wf-sess div{border:1px solid var(--line);border-radius:3px;padding:4px 6px;display:grid;gap:2px;background:var(--surface)}
+.wf-sess div.on{border-color:var(--accent)}
+.ann{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 20px;font-size:12.5px;color:var(--muted);counter-reset:a}
+.ann div{display:flex;gap:8px}
+.ann b{font:600 11px/1.6 var(--f-mono);color:var(--accent);flex:none}
+
+/* timeline legend */
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12.5px;color:var(--muted)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+
+pre.code{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:14px 16px;margin:0;overflow-x:auto;font:12.5px/1.6 var(--f-mono)}
+pre.code .c{color:var(--muted)}
+pre.code .k{color:var(--accent)}
+
+@media (max-width:980px){
+  .shell{grid-template-columns:minmax(0,1fr);gap:0}
+  nav.toc{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding-block:8px;margin-bottom:24px;overflow-x:auto}
+  nav.toc .k{display:none}
+  nav.toc ol{display:flex;gap:2px;width:max-content}
+  nav.toc a{white-space:nowrap}
+  body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
+  .g4,.g5{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .wf-main{grid-template-columns:minmax(0,1fr)}
+  .strip{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .strip>div:nth-child(3n){border-right:0}
+  .strip>div:nth-child(-n+3){border-bottom:1px solid var(--line)}
+}
+@media (max-width:640px){
+  h1{font-size:27px}
+  .g2,.g3,.g4,.g5,.ann{grid-template-columns:minmax(0,1fr)}
+  .strip{grid-template-columns:minmax(0,1fr)}
+  .strip>div{border-right:0;border-bottom:1px solid var(--line)}
+}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+html{scroll-behavior:smooth}
+</style>
+
+<div class="shell">
+<nav class="toc" aria-label="Sections">
+  <div class="k">Sections</div>
+  <ol>
+    <li><a href="#glance"><span>1</span>At a glance</a></li>
+    <li><a href="#architecture"><span>2</span>Architecture</a></li>
+    <li><a href="#lifecycle"><span>3</span>Session lifecycle</a></li>
+    <li><a href="#loop"><span>4</span>Agent loop &amp; tools</a></li>
+    <li><a href="#memory"><span>5</span>Memory</a></li>
+    <li><a href="#screens"><span>6</span>UI screens</a></li>
+    <li><a href="#data"><span>7</span>Data &amp; interfaces</a></li>
+    <li><a href="#providers"><span>8</span>Providers &amp; models</a></li>
+    <li><a href="#security"><span>9</span>Security</a></li>
+    <li><a href="#delivery"><span>10</span>Delivery</a></li>
+  </ol>
+</nav>
+
+<main>
+
+<!-- 1 -->
+<section id="glance">
+  <div class="hero">
+    <div class="eyebrow">Visual spec · Phase 1 · 1 Dec 2026</div>
+    <h1>Computer-Use Agent</h1>
+    <p class="thesis">A single-user Next.js app that drives Linux desktops in local Docker containers with seven AI provider types, built on Mastra. A person types a task, an agent drives a real desktop to do it, and the person watches every step live and can stop or take over.</p>
+    <div class="meta">
+      <span class="chip a">1 user · 127.0.0.1</span>
+      <span class="chip">MAX_SESSIONS 3</span>
+      <span class="chip">1.5 GB · 2 CPU per desktop</span>
+      <span class="chip">1280×800 screen</span>
+      <span class="chip">no default run limit</span>
+      <span class="chip">7 provider types</span>
+      <span class="chip">cloud models only</span>
+    </div>
+  </div>
+
+  <div class="grid g3">
+    <div class="panel stripe-accent"><span class="tag t-accent">Who</span><h3>One person, own machine</h3><p>No login, tenants, quotas or billing. One optional APP_PASSWORD gate. Several desktop sessions run in parallel.</p></div>
+    <div class="panel stripe-accent"><span class="tag t-accent">What</span><h3>Open-ended desktop work</h3><p>Runs last until the goal is met or the user presses Stop, for hours or days. Presets and prompts carry the specifics; the agent is generic.</p></div>
+    <div class="panel stripe-accent"><span class="tag t-accent">How</span><h3>Shell, browser, screen on one desktop</h3><p>The agent picks the cheapest tool layer per step, remembers across sessions per profile, and survives app restarts.</p></div>
+  </div>
+
+  <h3>Example use cases</h3>
+  <div class="grid g5">
+    <div class="panel"><span class="tag t-muted">Prospecting</span><p>Log into LinkedIn, research ICPs, enrich leads, send and follow up on outreach emails.</p></div>
+    <div class="panel"><span class="tag t-muted">Back-office</span><p>Reconcile invoices across a web portal and a spreadsheet, file the mismatches.</p></div>
+    <div class="panel"><span class="tag t-muted">Research</span><p>Read 200 web pages, extract data with scripts, write a report.</p></div>
+    <div class="panel"><span class="tag t-muted">Ops</span><p>Watch a dashboard, react to alerts, run fixes in the terminal.</p></div>
+    <div class="panel"><span class="tag t-muted">QA</span><p>Click through a web app's flows, record bugs with screenshots.</p></div>
+  </div>
+
+  <div class="grid g2">
+    <div class="panel"><h3>Success criteria</h3>
+      <p>1. Fresh clone to a running task in under 5 minutes of setup: <code>cp .env.example .env</code>, build the image, add one key, <code>pnpm dev</code>.<br>
+      2. Three sessions at once, each with its own desktop, model and live view.<br>
+      3. The same task succeeds on two providers (Anthropic and OpenAI) without code changes.<br>
+      4. Stop takes effect within one step; no sandbox outlives the 15-minute idle timeout.</p></div>
+    <div class="panel"><h3>Out of scope</h3>
+      <p>Multi-tenancy, login, quotas, billing. Cloud desktops (E2B, Daytona). Serverless deploy. Recording or replaying runs as video. Scheduled or triggered runs. Local model inference.</p></div>
+  </div>
+</section>
+
+<!-- 2 -->
+<section id="architecture">
+  <div class="sec-head"><div class="eyebrow">2 · System</div><h2>Architecture</h2>
+  <p class="lede">Everything runs inside one Next.js process except the desktop containers, the models and the external tools. The browser loads each live desktop straight from the container's noVNC port; everything else goes through the app.</p></div>
+  <figure>
+    <div class="fig">
+    <svg viewBox="0 0 1000 620" role="img" aria-label="Browser talks REST and SSE to one Next.js process; the process drives Docker desktop containers over docker exec and CDP, calls model providers and external tools; the browser views each desktop directly over noVNC.">
+      <defs>
+        <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="s-fill-muted"/></marker>
+        <marker id="ara" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="s-fill-acc"/></marker>
+      </defs>
+      <!-- noVNC lane -->
+      <polyline points="105,80 105,22 855,22 855,50" class="s-line-acc" marker-end="url(#ara)"/>
+      <text x="480" y="16" text-anchor="middle" class="t-acc">noVNC websocket, direct to 127.0.0.1:&lt;random&gt; → :6080 · view_only unless take-over</text>
+
+      <!-- browser -->
+      <rect x="20" y="80" width="170" height="300" rx="6" class="s-box"/>
+      <text x="35" y="104" class="t-h">Browser</text>
+      <text x="35" y="121" class="t-m">127.0.0.1:3000</text>
+      <rect x="35" y="140" width="140" height="40" rx="4" class="s-sunk"/><text x="105" y="164" text-anchor="middle">React UI pages</text>
+      <rect x="35" y="192" width="140" height="40" rx="4" class="s-sunk"/><text x="105" y="210" text-anchor="middle">EventSource</text><text x="105" y="224" text-anchor="middle" class="t-m">Last-Event-ID</text>
+      <rect x="35" y="244" width="140" height="56" rx="4" class="s-acc"/><text x="105" y="266" text-anchor="middle">noVNC iframes</text><text x="105" y="282" text-anchor="middle" class="t-m">one per session,</text><text x="105" y="294" text-anchor="middle" class="t-m">kept mounted</text>
+      <text x="35" y="330" class="t-s">Notifications on</text><text x="35" y="344" class="t-s">ask_user</text>
+
+      <!-- browser -> app -->
+      <line x1="190" y1="115" x2="258" y2="115" class="s-line" marker-end="url(#ar)" marker-start="url(#ar)"/>
+      <text x="224" y="106" text-anchor="middle" class="t-m">REST</text>
+      <text x="224" y="132" text-anchor="middle" class="t-m">SSE</text>
+
+      <!-- app -->
+      <rect x="240" y="50" width="440" height="420" rx="8" class="s-frame"/>
+      <text x="252" y="70" class="t-h">Next.js app · one Node 22 process</text>
+      <text x="668" y="70" text-anchor="end" class="t-m">runtime = 'nodejs'</text>
+
+      <rect x="260" y="90" width="190" height="50" rx="4" class="s-box"/><text x="355" y="112" text-anchor="middle">middleware.ts</text><text x="355" y="128" text-anchor="middle" class="t-m">optional APP_PASSWORD</text>
+      <rect x="470" y="90" width="190" height="50" rx="4" class="s-box"/><text x="565" y="112" text-anchor="middle">API routes /api/*</text><text x="565" y="128" text-anchor="middle" class="t-m">commands are POSTs</text>
+      <line x1="450" y1="115" x2="468" y2="115" class="s-line" marker-end="url(#ar)"/>
+
+      <rect x="260" y="155" width="190" height="50" rx="4" class="s-box"/><text x="355" y="177" text-anchor="middle">sessions.ts</text><text x="355" y="193" text-anchor="middle" class="t-m">map · EventBuffer · reaper</text>
+      <rect x="470" y="155" width="190" height="50" rx="4" class="s-box"/><text x="565" y="177" text-anchor="middle">runs.ts</text><text x="565" y="193" text-anchor="middle" class="t-m">detached from requests</text>
+      <line x1="565" y1="140" x2="565" y2="153" class="s-line" marker-end="url(#ar)"/>
+      <line x1="470" y1="180" x2="452" y2="180" class="s-line" marker-end="url(#ar)"/>
+
+      <rect x="260" y="220" width="400" height="62" rx="4" class="s-acc"/>
+      <text x="275" y="242" class="t-h">Mastra Agent + Workspace</text>
+      <text x="275" y="260" class="t-m">run_command · browser_* · computer_* · notebook · ask_user</text>
+      <text x="275" y="274" class="t-m">type_secret · integration tools · Mastra Memory</text>
+      <line x1="565" y1="205" x2="565" y2="218" class="s-line" marker-end="url(#ar)"/>
+
+      <rect x="260" y="300" width="190" height="50" rx="4" class="s-box"/><text x="355" y="322" text-anchor="middle">Storage</text><text x="355" y="338" text-anchor="middle" class="t-m">app.db · vectors · config.json</text>
+      <rect x="470" y="300" width="190" height="50" rx="4" class="s-box"/><text x="565" y="320" text-anchor="middle">DockerDesktopSandbox</text><text x="565" y="338" text-anchor="middle" class="t-m">extends MastraSandbox</text>
+      <line x1="355" y1="282" x2="355" y2="298" class="s-line" marker-end="url(#ar)"/>
+      <line x1="565" y1="282" x2="565" y2="298" class="s-line" marker-end="url(#ar)"/>
+
+      <rect x="260" y="365" width="190" height="50" rx="4" class="s-box"/><text x="355" y="387" text-anchor="middle">Provider catalogue</text><text x="355" y="403" text-anchor="middle" class="t-m">resolveModel(role)</text>
+      <rect x="470" y="365" width="190" height="50" rx="4" class="s-box"/><text x="565" y="387" text-anchor="middle">Integrations</text><text x="565" y="403" text-anchor="middle" class="t-m">MCP · web · HTTP · approvals</text>
+      <text x="252" y="452" class="t-s">instrumentation.ts: cleanup · resume · reaper 60 s · SIGTERM</text>
+
+      <!-- docker -->
+      <rect x="730" y="50" width="250" height="420" rx="8" class="s-frame"/>
+      <text x="742" y="70" class="t-h">Docker Engine</text>
+      <text x="968" y="70" text-anchor="end" class="t-m">cua-desktop image</text>
+      <rect x="745" y="85" width="220" height="150" rx="5" class="s-box"/>
+      <text x="757" y="105" class="t-h">session A</text><text x="953" y="105" text-anchor="end" class="t-m">cua.session=&lt;id&gt;</text>
+      <text x="757" y="124" class="t-s">Ubuntu 22.04 · Xvfb :1 · xfce4</text>
+      <text x="757" y="139" class="t-s">x11vnc :5900 → websockify</text>
+      <text x="757" y="154" class="t-s">Chrome · Firefox · terminal</text>
+      <rect x="757" y="164" width="90" height="22" rx="3" class="s-acc"/><text x="802" y="179" text-anchor="middle" class="t-m">6080 noVNC</text>
+      <rect x="857" y="164" width="96" height="22" rx="3" class="s-browser"/><text x="905" y="179" text-anchor="middle" class="t-m">9222 CDP</text>
+      <text x="757" y="206" class="t-m">/home/user ← volume</text>
+      <text x="757" y="222" class="t-m">cua-profile-&lt;name&gt;</text>
+      <rect x="745" y="250" width="220" height="80" rx="5" class="s-box"/><text x="757" y="272" class="t-h">session B</text><text x="757" y="292" class="t-s">same image, own profile,</text><text x="757" y="307" class="t-s">own ports</text>
+      <rect x="745" y="345" width="220" height="80" rx="5" class="s-box"/><text x="757" y="367" class="t-h">session C</text><text x="757" y="387" class="t-s">up to MAX_SESSIONS = 3</text>
+      <text x="745" y="450" class="t-m">1536m · 2 CPU · 512 pids · shm 1g</text>
+
+      <!-- app -> docker -->
+      <line x1="660" y1="250" x2="743" y2="250" class="s-line" marker-end="url(#ar)"/>
+      <text x="700" y="243" text-anchor="middle" class="t-m">CDP</text>
+      <line x1="660" y1="325" x2="743" y2="325" class="s-line" marker-end="url(#ar)"/>
+      <text x="700" y="318" text-anchor="middle" class="t-m">docker</text><text x="700" y="342" text-anchor="middle" class="t-m">exec</text>
+
+      <!-- providers / external -->
+      <rect x="240" y="520" width="440" height="80" rx="6" class="s-box"/>
+      <text x="255" y="543" class="t-h">Model providers (cloud)</text>
+      <text x="255" y="563" class="t-s">Anthropic · OpenAI · Azure OpenAI · Gemini · Bedrock</text>
+      <text x="255" y="580" class="t-s">Ollama Cloud · OpenAI-compatible</text>
+      <line x1="355" y1="415" x2="355" y2="518" class="s-line" marker-end="url(#ar)"/>
+      <text x="365" y="497" class="t-m">AI SDK calls</text>
+
+      <rect x="730" y="520" width="250" height="80" rx="6" class="s-box"/>
+      <text x="745" y="543" class="t-h">External tools</text>
+      <text x="745" y="563" class="t-s">MCP servers (HTTP, SSE, stdio)</text>
+      <text x="745" y="580" class="t-s">web search · HTTP APIs</text>
+      <polyline points="660,390 705,390 705,560 728,560" class="s-line" marker-end="url(#ar)"/>
+      <text x="698" y="505" text-anchor="end" class="t-m">public URLs</text>
+    </svg>
+    </div>
+    <figcaption>One process owns sessions, runs, the agent, storage and model calls. Runs never live inside a request: <code>runs.ts</code> starts the agent in the background and pushes events into the session's buffer, which <code>/events</code> streams and replays. The live desktop bypasses the app: each iframe connects to its container's noVNC port on 127.0.0.1.</figcaption>
+  </figure>
+
+  <div class="grid g3">
+    <div class="panel"><span class="tag t-accent">DockerDesktopSandbox</span><p>Implements Mastra's <code>SandboxComputer</code> (every method is one <code>xdotool</code> call; screenshot is <code>scrot</code>) and <code>executeCommand</code> (<code>bash -lc</code> as <code>user</code>). Mastra then registers its 11 computer tools and shell tools automatically.</p></div>
+    <div class="panel"><span class="tag t-browser">Browser over CDP</span><p><code>playwright-core connectOverCDP</code> to the container's Chrome on 9222, the same window the live view shows. Connection cached per session.</p></div>
+    <div class="panel"><span class="tag t-muted">Live channel</span><p>Server-sent events per session, <code>id: &lt;seq&gt;</code> on each event, heartbeat every 15 s. Buffer keeps the last 2,000 events; older ones are in LibSQL.</p></div>
+  </div>
+</section>
+
+<!-- 3 -->
+<section id="lifecycle">
+  <div class="sec-head"><div class="eyebrow">3 · Sessions</div><h2>Session lifecycle</h2>
+  <p class="lede">A session is one desktop container plus one Mastra thread. It is created with a profile, a preset and a model configuration, runs any number of tasks, and ends when killed or reaped. Runs written as <code>running</code> resume after a restart.</p></div>
+
+  <div class="strip">
+    <div><i>create</i><b>New session</b><span>Title, profile (or throwaway), preset, model configuration, integrations. 429 at MAX_SESSIONS.</span></div>
+    <div><i>start</i><b>Container up</b><span>Volume mounted, ports published to 127.0.0.1, VNC password per session. 201 {id, streamUrl}.</span></div>
+    <div><i>view</i><b>Live desktop</b><span>noVNC iframe, view-only. Take over flips it interactive.</span></div>
+    <div><i>run</i><b>Runs</b><span>POST /messages starts one; a second one gets 409. Follow-ups reuse the thread.</span></div>
+    <div><i>end</i><b>Reap or kill</b><span>Idle 15 min with no active or paused run, DELETE, or SIGTERM. Transcript kept.</span></div>
+    <div><i>restart</i><b>Resume</b><span>Boot: running rows restart on the same profile with goal + notebook + fresh screenshot.</span></div>
+  </div>
+
+  <figure>
+<pre class="mermaid">
+stateDiagram-v2
+  direction LR
+  [*] --> starting: POST /api/sessions
+  starting --> idle: container ready
+  idle --> running: POST /messages
+  running --> idle: reply without tool call
+  running --> waiting_for_user: ask_user or approval
+  waiting_for_user --> running: answer
+  running --> stopped: Stop
+  waiting_for_user --> stopped: Stop
+  running --> error: provider error
+  running --> budget_exhausted: budget hit (only if set)
+  stopped --> running: follow-up
+  error --> running: follow-up
+  budget_exhausted --> running: Continue
+  running --> dead: sandbox dies
+  idle --> dead: sandbox dies
+  dead --> starting: Recreate
+  idle --> [*]: reaped after 15 min, or killed
+  stopped --> [*]: reaped or killed
+</pre>
+    <figcaption>Statuses as the plan defines them. The idle reaper skips any session with an active run or status <code>waiting_for_user</code>. On boot, rows with status <code>running</code> or <code>waiting_for_user</code> are recreated on the same profile and resumed with <em>“Resume. Read the notebook, take a screenshot, continue.”</em>; every other <code>cua.session</code> container is removed as an orphan.</figcaption>
+  </figure>
+  <div class="pills">
+    <span class="pill p-start">starting</span><span class="pill p-idle">idle</span><span class="pill p-run">running</span><span class="pill p-wait">waiting_for_user</span><span class="pill p-stop">stopped</span><span class="pill p-err">error</span><span class="pill p-dead">dead</span><span class="pill p-bud">budget_exhausted</span>
+  </div>
+</section>
+
+<!-- 4 -->
+<section id="loop">
+  <div class="sec-head"><div class="eyebrow">4 · Agent</div><h2>Agent loop and the three tool layers</h2>
+  <p class="lede">Single-model mode: one vision model sees the screen, decides, and picks coordinates. Each step is one tool call. The loop ends when the model replies without a tool call, the user presses Stop, an error occurs, or an optional budget is hit.</p></div>
+  <figure>
+    <div class="fig">
+    <svg viewBox="0 0 1000 470" role="img" aria-label="The assembled prompt goes to the agent model, which emits one tool call per step; the call is routed to shell, browser, screen, integrations, or the human gate; the result and a fresh screenshot return to the model until it replies without a tool call.">
+      <defs>
+        <marker id="br" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="s-fill-muted"/></marker>
+        <marker id="bra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="s-fill-acc"/></marker>
+        <marker id="brh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="s-fill-human"/></marker>
+      </defs>
+      <!-- prompt stack -->
+      <text x="20" y="128" class="t-h">Assembled prompt</text>
+      <rect x="20" y="140" width="200" height="28" rx="3" class="s-sunk"/><text x="30" y="158">1 Base prompt (read-only)</text>
+      <rect x="20" y="172" width="200" height="28" rx="3" class="s-sunk"/><text x="30" y="190">2 Preset instructions</text>
+      <rect x="20" y="204" width="200" height="28" rx="3" class="s-sunk"/><text x="30" y="222">3 Session instructions</text>
+      <rect x="20" y="236" width="200" height="28" rx="3" class="s-acc"/><text x="30" y="254">Notebook, injected each step</text>
+      <rect x="20" y="268" width="200" height="28" rx="3" class="s-box"/><text x="30" y="286">4 Task (may use a template)</text>
+      <line x1="220" y1="215" x2="268" y2="215" class="s-line" marker-end="url(#br)"/>
+
+      <!-- model -->
+      <rect x="270" y="180" width="170" height="70" rx="6" class="s-acc"/>
+      <text x="355" y="208" text-anchor="middle" class="t-h">Agent model</text>
+      <text x="355" y="226" text-anchor="middle" class="t-m">role: agent · vision</text>
+      <text x="355" y="240" text-anchor="middle" class="t-m">default azure gpt-4.1</text>
+
+      <polyline points="355,180 355,60" class="s-line-acc" marker-end="url(#bra)"/>
+      <text x="365" y="56" class="t-acc">reply without a tool call → status idle (goal met)</text>
+      <text x="365" y="74" class="t-s">Stop aborts within one step → stopped</text>
+
+      <line x1="440" y1="215" x2="488" y2="215" class="s-line" marker-end="url(#br)"/>
+      <text x="464" y="206" text-anchor="middle" class="t-m">1 call</text>
+
+      <!-- router -->
+      <rect x="490" y="180" width="150" height="70" rx="6" class="s-box"/>
+      <text x="565" y="208" text-anchor="middle" class="t-h">Mastra tool call</text>
+      <text x="565" y="226" text-anchor="middle" class="t-m">tool event →</text>
+      <text x="565" y="240" text-anchor="middle" class="t-m">step log</text>
+
+      <!-- layers -->
+      <rect x="700" y="30" width="280" height="58" rx="5" class="s-shell"/>
+      <text x="712" y="50" class="t-h t-shell">Shell · text only, fastest</text>
+      <text x="712" y="67" class="t-m">run_command · run_background_command</text>
+      <text x="712" y="80" class="t-m">get_process_output · kill_process</text>
+
+      <rect x="700" y="100" width="280" height="58" rx="5" class="s-browser"/>
+      <text x="712" y="120" class="t-h t-browser">Browser DOM · text only, cheap</text>
+      <text x="712" y="137" class="t-m">browser_open · browser_read (refs e1…eN)</text>
+      <text x="712" y="150" class="t-m">browser_click · browser_fill · browser_tabs</text>
+
+      <rect x="700" y="170" width="280" height="58" rx="5" class="s-screen"/>
+      <text x="712" y="190" class="t-h t-screen">Screen · one image per step</text>
+      <text x="712" y="207" class="t-m">11 computer tools: screenshot, click,</text>
+      <text x="712" y="220" class="t-m">type, press_key, scroll, drag, wait …</text>
+
+      <rect x="700" y="240" width="280" height="58" rx="5" class="s-box"/>
+      <text x="712" y="260" class="t-h">Integrations &amp; memory</text>
+      <text x="712" y="277" class="t-m">mcp_&lt;slug&gt;_* · web_search · http_*</text>
+      <text x="712" y="290" class="t-m">notebook_update · working memory · recall</text>
+
+      <rect x="700" y="318" width="280" height="62" rx="5" class="s-human"/>
+      <text x="712" y="338" class="t-h t-hum">Human gate · run pauses</text>
+      <text x="712" y="355" class="t-m">ask_user → waiting_for_user</text>
+      <text x="712" y="369" class="t-m">write tool (ask) → approval card</text>
+
+      <line x1="640" y1="200" x2="698" y2="60" class="s-line" marker-end="url(#br)"/>
+      <line x1="640" y1="207" x2="698" y2="130" class="s-line" marker-end="url(#br)"/>
+      <line x1="640" y1="215" x2="698" y2="199" class="s-line" marker-end="url(#br)"/>
+      <line x1="640" y1="225" x2="698" y2="269" class="s-line" marker-end="url(#br)"/>
+      <line x1="640" y1="238" x2="698" y2="348" class="s-line-human" marker-end="url(#brh)"/>
+      <text x="520" y="290" class="t-s t-hum">answer / Allow / Deny</text>
+
+      <!-- return lane -->
+      <polyline points="840,380 840,430 355,430 355,252" class="s-line-acc" marker-end="url(#bra)"/>
+      <text x="600" y="424" text-anchor="middle" class="t-acc">tool result → model (tool_result event)</text>
+      <text x="600" y="452" text-anchor="middle" class="t-s">fresh screenshot after 500 ms · results over 4 KB offloaded · last 3 screenshots kept</text>
+    </svg>
+    </div>
+    <figcaption>The base prompt states the layer rule: shell first for anything non-visual, browser tools for web pages, screen tools when the other two fail or the task is visual. All three act on the same machine and profile, so the agent can log in visually, scrape with <code>browser_read</code>, save with <code>run_command</code>, and send from the shell or an integration. The step log tags each row <code>shell | browser | screen | other</code>.</figcaption>
+  </figure>
+
+  <div class="grid g3">
+    <div class="panel stripe-shell"><span class="tag t-shell">shell</span><h3>Files, scripts, installs</h3><p><code>run_command { command, cwd?, timeoutSec? }</code> as the desktop user, cwd <code>/home/user</code>, timeout 60 s (max 300 s), stdout and stderr each cut to the last 10 KB. Long-running programs start with <code>run_background_command</code> (<code>docker exec -d</code>); output is read by process id.</p></div>
+    <div class="panel stripe-browser"><span class="tag t-browser">browser</span><h3>Web apps, exact</h3><p>Five deterministic tools on playwright-core. <code>browser_read</code> returns page text and interactive elements with refs (stored as <code>data-cua-ref</code>), so clicks and fills target elements, not pixels. Mastra's Stagehand browser was rejected because it makes hidden model calls.</p></div>
+    <div class="panel stripe-screen"><span class="tag t-screen">screen</span><h3>Anything the DOM can't reach</h3><p>Canvas apps, native dialogs, file pickers, desktop apps, checking how a page looks. 1280×800 so providers don't downscale and model x, y map 1:1 to pixels. Screenshot after each action, 500 ms delay.</p></div>
+  </div>
+  <div class="grid g3">
+    <div class="panel stripe-human"><span class="tag t-human">ask_user</span><p><code>ask_user({ question, choices? }) → { answer }</code>. Status <code>waiting_for_user</code>, a card in the step log and a browser notification. The base prompt reserves it for CAPTCHAs, 2FA codes and irreversible bulk actions not pre-approved in the task.</p></div>
+    <div class="panel stripe-human"><span class="tag t-human">approvals</span><p>Integration tools that change something (memlane's <code>isWriteTool</code>: server annotations, then verb heuristics) wait for Allow or Deny unless set to <code>auto</code>. Deny returns <code>{ ok:false, error:'denied by user' }</code>. Both share <code>waitFor</code> / <code>answer</code>.</p></div>
+    <div class="panel stripe-human"><span class="tag t-human">take over</span><p>Stop the run, switch the view from view-only to interactive, fix things by hand (for example log in with 2FA), then send a follow-up. The agent's next screenshot shows the changes.</p></div>
+  </div>
+</section>
+
+<!-- 5 -->
+<section id="memory">
+  <div class="sec-head"><div class="eyebrow">5 · Memory</div><h2>Memory: Mastra Memory, four layers</h2>
+  <p class="lede">All memory lives in the same LibSQL file, with LibSQLVector for search. Thread = session id; resource = the session's profile (or <code>default</code>), so the agent remembers across every session on the same profile. Full raw history always stays in LibSQL.</p></div>
+
+  <div class="grid g4">
+    <div class="panel stripe-accent"><span class="tag t-accent">thread</span><h3>Session context</h3><p>Message history + Observational Memory. Recent steps verbatim; older steps become observations by the observer model, then compressed by the reflector. Continuous for the life of the session.</p></div>
+    <div class="panel stripe-accent"><span class="tag t-accent">thread</span><h3>Task notebook</h3><p><code>notebook_update</code> / <code>notebook_read</code>, table <code>notebooks</code>. Goal, done, next, lists such as people contacted. Injected into the system prompt every step, never compacted, shown live and editable.</p></div>
+    <div class="panel stripe-browser"><span class="tag t-browser">resource · profile</span><h3>Long-term memory</h3><p>Mastra working memory. Facts that outlive one task: preferences, ICP definitions, site quirks, which login works where. Template: About the user · Preferences · Sites and logins (names only, never secrets) · Reusable know-how.</p></div>
+    <div class="panel stripe-browser"><span class="tag t-browser">resource · profile</span><h3>Recall</h3><p>Observational Memory recall with vector search plus semantic recall (topK 5, messageRange 2). Searches past sessions and returns the raw messages behind an observation.</p></div>
+  </div>
+
+  <figure>
+    <div class="fig">
+    <svg viewBox="0 0 1000 300" role="img" aria-label="Compaction thresholds drawn to scale for a 200k-token window: the observer runs when recent messages exceed 30 percent (60k tokens) and the reflector runs when observations exceed 20 percent (40k tokens).">
+      <defs><marker id="cr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="s-fill-muted"/></marker></defs>
+      <text x="40" y="34" class="t-h">Recent messages (verbatim)</text>
+      <rect x="40" y="44" width="920" height="28" rx="3" class="s-track"/>
+      <rect x="40" y="44" width="276" height="28" rx="3" class="s-acc"/>
+      <line x1="316" y1="36" x2="316" y2="80" stroke="var(--accent)" stroke-width="2"/>
+      <text x="326" y="63" class="t-acc">30% → observer (gpt-4.1-mini) turns the oldest messages into observations</text>
+
+      <path d="M178 76 C178 110 132 110 132 140" class="s-line" marker-end="url(#cr)"/>
+      <text x="190" y="112" class="t-s">folded into</text>
+
+      <text x="40" y="134" class="t-h">Observations</text>
+      <rect x="40" y="144" width="920" height="28" rx="3" class="s-track"/>
+      <rect x="40" y="144" width="184" height="28" rx="3" class="s-browser"/>
+      <line x1="224" y1="136" x2="224" y2="180" stroke="var(--browser)" stroke-width="2"/>
+      <text x="234" y="163" class="t-browser">20% → reflector compresses observations</text>
+
+      <line x1="40" y1="215" x2="960" y2="215" class="s-line"/>
+      <g class="t-m">
+        <line x1="40" y1="210" x2="40" y2="220" class="s-line"/><text x="40" y="236" text-anchor="middle" class="t-m">0</text>
+        <line x1="224" y1="210" x2="224" y2="220" class="s-line"/><text x="224" y="236" text-anchor="middle" class="t-m">40k</text>
+        <line x1="316" y1="210" x2="316" y2="220" class="s-line"/><text x="316" y="236" text-anchor="middle" class="t-m">60k</text>
+        <line x1="500" y1="210" x2="500" y2="220" class="s-line"/><text x="500" y="236" text-anchor="middle" class="t-m">100k</text>
+        <line x1="730" y1="210" x2="730" y2="220" class="s-line"/><text x="730" y="236" text-anchor="middle" class="t-m">150k</text>
+        <line x1="960" y1="210" x2="960" y2="220" class="s-line"/><text x="960" y="236" text-anchor="middle" class="t-m">200k</text>
+      </g>
+      <text x="500" y="270" text-anchor="middle" class="t-s">context window of the active model (example: 200,000 tokens, the plan's test case) · window sizes come from the provider catalogue</text>
+    </svg>
+    </div>
+    <figcaption>Thresholds scale with the model: <code>observation.messageTokens = 0.3 × window</code>, <code>reflection.observationTokens = 0.2 × window</code>. Both thresholds are drawn to scale. The step log shows a <code>compaction</code> event (before, after, folded) whenever observation or reflection runs.</figcaption>
+  </figure>
+
+  <div class="grid g2">
+    <div class="panel"><h3>Screenshot pruning: last 3 as images</h3>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center" aria-label="Five screenshots: the two oldest become captions, the three newest stay images">
+        <span class="chip" style="color:var(--muted)">[screenshot s1: caption]</span>
+        <span class="chip" style="color:var(--muted)">[screenshot s2: caption]</span>
+        <span class="wf-thumb" style="width:48px;height:30px;border-color:var(--screen)"></span>
+        <span class="wf-thumb" style="width:48px;height:30px;border-color:var(--screen)"></span>
+        <span class="wf-thumb" style="width:48px;height:30px;border-color:var(--screen)"></span>
+      </div>
+      <p>Observational Memory works on text, so one <code>processInputStep</code> processor keeps the newest 3 screenshots as images and turns older ones into one-line captions. The UI keeps the last 50 as JPEG thumbnails, served by id and never inlined in SSE.</p></div>
+    <div class="panel"><h3>Big outputs go to disk: over 4 KB</h3>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        <span class="chip">tool result 5 MB</span><span class="muted">→</span>
+        <span class="chip a">/home/user/.agent/out/&lt;step&gt;.txt</span><span class="muted">+</span><span class="chip">1 KB preview</span>
+      </div>
+      <p>Any tool result over 4,096 bytes is written inside the desktop; the model gets the path plus the first 1 KB and can read more with <code>run_command</code>. The full dump never reaches model messages or the SSE buffer.</p></div>
+  </div>
+</section>
+
+<!-- 6 -->
+<section id="screens">
+  <div class="sec-head"><div class="eyebrow">6 · UI</div><h2>Screens (wireframes)</h2>
+  <p class="lede">Low-fidelity layouts for the six screens. Sample content is illustrative.</p></div>
+
+  <figure>
+    <div class="wf" aria-label="Wireframe of the main workspace">
+      <div class="wf-bar"><b>Workspace</b><span class="muted">cua · 127.0.0.1:3000</span>
+        <div class="wf-nav"><span class="on">Sessions</span><span>Providers</span><span>Integrations</span><span>Prompts</span><span>Memory</span><span>Settings</span></div></div>
+      <div class="wf-main">
+        <div class="wf-box">
+          <div class="wf-lbl">Sessions 2 / 3</div>
+          <div class="wf-sess">
+            <div class="on"><b>Lead research</b><span class="pill p-run" style="width:max-content;font-size:10px">running</span><span class="muted">profile sales · azure gpt-4.1</span></div>
+            <div><b>Invoice check</b><span class="pill p-wait" style="width:max-content;font-size:10px">waiting_for_user</span><span class="muted">profile finance</span></div>
+          </div>
+          <span class="wf-btn pri">+ New session</span>
+          <span class="muted">Dialog: title, profile (or new), preset, model configuration, integrations</span>
+        </div>
+        <div class="wf-box">
+          <div class="wf-row"><div class="wf-lbl">Live desktop · 1280×800</div><span style="margin-left:auto" class="wf-btn">Take over</span><span class="wf-btn warn">Kill</span></div>
+          <div class="wf-desk">noVNC iframe<br>view_only=1<div class="ov"><span class="tag t-accent">live</span></div></div>
+          <div class="wf-row"><span class="muted">status running · step 42 · 118k in / 6k out tokens</span><span style="margin-left:auto" class="wf-btn">Prompt preview</span></div>
+          <div class="wf-box" style="background:var(--bg)">
+            <div class="wf-lbl">Composer</div>
+            <div class="wf-row"><span class="wf-input">Find 20 fintech CFOs in Berlin and add them to leads.csv</span></div>
+            <div class="wf-row"><span class="wf-btn">Template ▾</span><span style="margin-left:auto" class="wf-btn warn">Stop</span><span class="wf-btn pri">Send</span></div>
+          </div>
+        </div>
+        <div class="wf-box">
+          <div class="wf-lbl">Step log</div>
+          <div class="wf-row"><span class="tag t-shell">shell</span><span>run_command ls ~/Downloads</span></div>
+          <div class="wf-row"><span class="tag t-browser">browser</span><span>browser_read</span><span class="wf-thumb" style="margin-left:auto"></span></div>
+          <div class="wf-row"><span class="tag t-screen">screen</span><span>click 512, 300</span><span class="wf-thumb" style="margin-left:auto"></span></div>
+          <div class="wf-row"><span class="tag t-muted">memory</span><span class="muted">compaction 61k → 9k</span></div>
+          <div class="wf-card"><b>Agent asks</b><span>Enter the 2FA code sent to your phone</span><div class="wf-row"><span class="wf-input">code</span><span class="wf-btn pri">Answer</span></div></div>
+          <div class="wf-card"><b>Approve mcp_crm_create_contact?</b><span class="mono muted">{ name: "…" }</span><div class="wf-row"><span class="wf-btn pri">Allow</span><span class="wf-btn">Deny</span></div></div>
+          <div class="wf-lbl" style="margin-top:4px">Notebook</div>
+          <div class="wf-box" style="background:var(--bg)"><span><b>Goal</b> 20 CFO leads</span><span><b>Done</b> 12 found</span><span><b>Next</b> page 3 of search</span></div>
+        </div>
+      </div>
+    </div>
+    <figcaption>Main workspace. One noVNC iframe per session stays mounted (hidden when not selected) so switching never reconnects. Take over toggles <code>view_only</code> in the iframe URL (reload on toggle if noVNC needs it). Step-log rows carry a layer tag and a screenshot thumbnail; <code>ask_user</code> and approval cards render inline.</figcaption>
+  </figure>
+  <div class="ann">
+    <div><b>A</b>Sessions sidebar: list, switch, kill; status pill per session; cap shown.</div>
+    <div><b>B</b>Live desktop with take-over, status bar with step count and tokens.</div>
+    <div><b>C</b>Step log with layer tags, thumbnails, compaction rows, cards, notebook.</div>
+  </div>
+
+  <div class="grid g2">
+    <figure>
+      <div class="wf" aria-label="Wireframe of the Providers page">
+        <div class="wf-bar"><b>Providers</b><div class="wf-nav"><span class="on">Providers</span></div></div>
+        <div class="grid g4" style="gap:6px">
+          <div class="wf-box"><b>Anthropic</b><span class="tag t-accent">Recommended</span></div>
+          <div class="wf-box"><b>OpenAI</b><span class="tag t-accent">Recommended</span></div>
+          <div class="wf-box" style="border-color:var(--accent)"><b>Azure OpenAI</b><span class="tag t-accent">Recommended</span></div>
+          <div class="wf-box"><b>Ollama Cloud</b><span class="tag t-human">Experimental</span></div>
+        </div>
+        <div class="wf-box">
+          <div class="wf-lbl">Configuration · Azure gpt-4.1</div>
+          <div class="wf-row"><span class="wf-input">Endpoint https://….openai.azure.com</span></div>
+          <div class="wf-row"><span class="wf-input">API key ••••• (set)</span><span class="wf-input">API version</span></div>
+          <div class="wf-row"><span class="muted">priority 1 · vision ✓</span></div>
+          <div class="wf-row"><span class="wf-btn">Test connection</span><span class="ok" style="color:var(--ok)">ok · {ok, ms}</span><span style="margin-left:auto" class="wf-btn pri">Save</span></div>
+        </div>
+      </div>
+      <figcaption>Providers: catalogue grid with Desktop-control badges, then a configuration form. Credentials are write-only; Test sends one 64×64 PNG asking for its colour, proving key and vision.</figcaption>
+    </figure>
+
+    <figure>
+      <div class="wf" aria-label="Wireframe of the Integrations page">
+        <div class="wf-bar"><b>Integrations</b><span class="wf-btn" style="margin-left:auto">+ MCP</span><span class="wf-btn">+ Search</span><span class="wf-btn">+ HTTP</span></div>
+        <div class="wf-box">
+          <div class="wf-row"><b>crm</b><span class="tag t-muted">mcp · http</span><span style="margin-left:auto" class="wf-btn">Test</span></div>
+          <div class="wf-row"><span>☑ list_contacts</span><span class="muted" style="margin-left:auto">read · auto</span></div>
+          <div class="wf-row"><span>☑ create_contact</span><span class="tag t-human" style="margin-left:auto">write · ask</span></div>
+          <div class="wf-row"><span>☐ delete_contact</span><span class="muted" style="margin-left:auto">disabled</span></div>
+        </div>
+        <div class="wf-box">
+          <div class="wf-row"><b>search</b><span class="tag t-muted">web</span><span class="muted" style="margin-left:auto">Tavily · Brave · Serper · Exa · DuckDuckGo</span></div>
+        </div>
+        <div class="wf-box">
+          <div class="wf-row"><b>billing-api</b><span class="tag t-muted">http</span><span class="muted" style="margin-left:auto">base URL · GET, POST</span></div>
+        </div>
+      </div>
+      <figcaption>Integrations: Test connects and lists tools before saving; each tool has an on/off toggle and an approval mode (ask or auto). Sessions choose enabled integrations at creation.</figcaption>
+    </figure>
+
+    <figure>
+      <div class="wf" aria-label="Wireframe of the Prompts page">
+        <div class="wf-bar"><b>Prompts</b><div class="wf-nav"><span class="on">Presets</span><span>Templates</span></div></div>
+        <div style="display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:6px">
+          <div class="wf-box"><div class="wf-lbl">Presets</div><span><b>Careful browser</b> · default</span><span>Spreadsheet worker</span><span>Research then act</span><span class="wf-btn">Duplicate</span></div>
+          <div class="wf-box"><div class="wf-lbl">Preset editor</div>
+            <div class="wf-line" style="width:90%"></div><div class="wf-line" style="width:70%"></div>
+            <span class="muted">Roles: agent · observer · embedder</span>
+            <span class="muted">Budgets: steps — minutes — tokens (off)</span>
+            <span class="muted">Integrations · tool overrides · resolution</span></div>
+        </div>
+        <div class="wf-box"><div class="wf-lbl">Template</div><span class="mono">Find {{count}} {{role}} in {{city}}</span><span class="muted">Sending opens a form for count, role, city</span></div>
+        <div class="wf-box" style="background:var(--bg)"><div class="wf-lbl">Preview drawer · selected session</div><span class="mono muted">## Base … ## Preset … ## Session …</span><span class="mono muted">tools: run_command, browser_open, …</span></div>
+      </div>
+      <figcaption>Prompts: preset library (create, duplicate, edit, delete, one default), templates with <code>{{variables}}</code>, and a preview of the exact system prompt and tool list (<code>GET /api/sessions/:id/prompt</code>).</figcaption>
+    </figure>
+
+    <figure>
+      <div class="wf" aria-label="Wireframe of the Memory page">
+        <div class="wf-bar"><b>Memory</b><span class="wf-input" style="flex:0 1 140px">profile: sales ▾</span><span class="wf-btn warn" style="margin-left:auto">Forget profile</span></div>
+        <div class="wf-box"><div class="wf-lbl">Long-term memory (editable)</div><span class="mono"># About the user</span><span class="mono"># Preferences</span><span class="mono"># Sites and logins (names only)</span><span class="mono"># Reusable know-how</span></div>
+        <div class="wf-box"><div class="wf-lbl">Observations</div><div class="wf-line"></div><div class="wf-line" style="width:80%"></div><div class="wf-line" style="width:65%"></div></div>
+        <div class="wf-box"><div class="wf-lbl">Recall search</div><div class="wf-row"><span class="wf-input">how did I export the CSV from that portal?</span><span class="wf-btn">Search</span></div></div>
+      </div>
+      <figcaption>Memory, per profile: edit working memory, browse observations, search with recall (<code>?q=</code>), and Forget, which deletes the profile's threads, observations and vectors after a confirm step.</figcaption>
+    </figure>
+
+    <figure>
+      <div class="wf" aria-label="Wireframe of the Settings page">
+        <div class="wf-bar"><b>Settings</b></div>
+        <div class="wf-box"><div class="wf-lbl">Secrets vault</div>
+          <div class="wf-row"><span class="mono">linkedin_pw</span><span class="muted" style="margin-left:auto">sealed</span><span class="wf-btn">Replace</span><span class="wf-btn warn">Delete</span></div>
+          <div class="wf-row"><span class="mono">portal_pw</span><span class="muted" style="margin-left:auto">sealed</span><span class="wf-btn">Replace</span><span class="wf-btn warn">Delete</span></div>
+          <div class="wf-row"><span class="wf-input">name</span><span class="wf-input">value</span><span class="wf-btn pri">Add</span></div></div>
+        <div class="wf-box"><div class="wf-lbl">Profiles (Docker volumes)</div>
+          <div class="wf-row"><span class="mono">cua-profile-sales</span><span class="tag t-accent" style="margin-left:auto">in use</span></div>
+          <div class="wf-row"><span class="mono">cua-profile-finance</span><span class="wf-btn warn" style="margin-left:auto">Delete</span></div>
+          <div class="wf-row"><span class="wf-input">new profile name</span><span class="wf-btn pri">Create</span></div></div>
+      </div>
+      <figcaption>Settings: the vault lists names only; values never return to the browser. Profiles are named volumes; delete is refused while a session uses one.</figcaption>
+    </figure>
+
+    <figure>
+      <div class="wf" aria-label="Wireframe of the new session dialog">
+        <div class="wf-bar"><b>New session</b></div>
+        <div class="wf-box">
+          <div class="wf-row"><span class="wf-lbl" style="width:70px">Title</span><span class="wf-input">Lead research</span></div>
+          <div class="wf-row"><span class="wf-lbl" style="width:70px">Profile</span><span class="wf-input">sales ▾ (or new, or throwaway)</span></div>
+          <div class="wf-row"><span class="wf-lbl" style="width:70px">Preset</span><span class="wf-input">Careful browser ▾</span></div>
+          <div class="wf-row"><span class="wf-lbl" style="width:70px">Model</span><span class="wf-input">Azure gpt-4.1 ▾ (vision only)</span></div>
+          <div class="wf-row"><span class="wf-lbl" style="width:70px">Tools</span><span class="wf-input">☑ crm ☑ search ☐ billing-api</span></div>
+          <div class="wf-row"><span style="margin-left:auto" class="wf-btn">Cancel</span><span class="wf-btn pri">Start desktop</span></div>
+        </div>
+      </div>
+      <figcaption>New-session dialog. A configuration without vision cannot start a desktop session. At the cap the toast names MAX_SESSIONS (429).</figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- 7 -->
+<section id="data">
+  <div class="sec-head"><div class="eyebrow">7 · Interfaces</div><h2>Data and interfaces</h2>
+  <p class="lede">The UI only reads a stream of <code>SessionEvent</code>s and sends plain POSTs. Every event carries <code>seq</code> and <code>at</code>; reconnect replays from <code>Last-Event-ID</code>.</p></div>
+
+  <div class="tbl"><table>
+    <thead><tr><th>type</th><th>fields</th><th>shown as</th></tr></thead>
+    <tbody>
+      <tr><td><code>status</code></td><td><code>status</code>: starting · idle · running · waiting_for_user · stopped · error · dead · budget_exhausted</td><td>Status pill in sidebar and status bar</td></tr>
+      <tr><td><code>text</code></td><td><code>delta</code></td><td>Streamed model prose</td></tr>
+      <tr><td><code>tool</code></td><td><code>callId, name, args</code></td><td>Step-log row with layer tag</td></tr>
+      <tr><td><code>tool_result</code></td><td><code>callId, ok, summary, screenshotId?</code></td><td>Result block + thumbnail via <code>/screenshots/:sid</code></td></tr>
+      <tr><td><code>approval</code></td><td><code>callId, name, args</code></td><td>Allow / Deny card</td></tr>
+      <tr><td><code>ask_user</code></td><td><code>callId, question, choices?</code></td><td>Question card + browser notification</td></tr>
+      <tr><td><code>notebook</code></td><td><code>markdown</code></td><td>Notebook panel</td></tr>
+      <tr><td><code>compaction</code></td><td><code>before, after, folded</code></td><td>Memory row in the step log</td></tr>
+      <tr><td><code>usage</code></td><td><code>inputTokens, outputTokens, step</code></td><td>Token counter</td></tr>
+      <tr><td><code>error</code></td><td><code>message</code></td><td>Error row; status error, desktop stays alive</td></tr>
+    </tbody></table></div>
+
+  <h3>API routes</h3>
+  <div class="tbl"><table>
+    <thead><tr><th>method</th><th>path</th><th>does</th><th>returns</th></tr></thead>
+    <tbody>
+      <tr><td>GET</td><td><code>/api/sessions</code></td><td>List sessions</td><td>Session[]</td></tr>
+      <tr><td>POST</td><td><code>/api/sessions</code></td><td>Create sandbox (title, profile, preset, model configuration)</td><td>201 {id, streamUrl} · 429 at cap · 502 Docker error</td></tr>
+      <tr><td>DELETE</td><td><code>/api/sessions/:id</code></td><td>Kill sandbox, keep transcript</td><td>204</td></tr>
+      <tr><td>POST</td><td><code>/api/sessions/:id/messages</code></td><td>Start a run; body {text}</td><td>202 · 409 if a run is active</td></tr>
+      <tr><td>POST</td><td><code>/api/sessions/:id/stop</code></td><td>Abort the active run</td><td>204</td></tr>
+      <tr><td>GET</td><td><code>/api/sessions/:id/events</code></td><td>SSE; Last-Event-ID replays the buffer</td><td>text/event-stream</td></tr>
+      <tr><td>GET</td><td><code>/api/sessions/:id/screenshots/:sid</code></td><td>One stored screenshot</td><td>image</td></tr>
+      <tr><td>GET</td><td><code>/api/sessions/:id/prompt</code></td><td>Assembled prompt for the preview drawer</td><td>{system, tools[]}</td></tr>
+      <tr><td>CRUD</td><td><code>/api/configs[/:id]</code></td><td>Model configurations (secrets write-only)</td><td>Config[] with credentialsSet</td></tr>
+      <tr><td>POST</td><td><code>/api/configs/:id/test</code></td><td>One tiny vision call</td><td>{ok, ms, error?}</td></tr>
+      <tr><td>CRUD</td><td><code>/api/integrations[/:id]</code></td><td>MCP, search and HTTP integrations</td><td>Integration[]</td></tr>
+      <tr><td>POST</td><td><code>/api/integrations/:id/test</code></td><td>Connect and list tools</td><td>{ok, tools[], error?}</td></tr>
+      <tr><td>CRUD</td><td><code>/api/prompts[/:id]</code></td><td>Presets and templates</td><td>Preset[]</td></tr>
+      <tr><td>POST</td><td><code>/api/approvals/:id</code></td><td>Answer an approval or ask_user; body {allow?, answer?}</td><td>204</td></tr>
+      <tr><td>GET/PUT/DELETE</td><td><code>/api/memory/:profile</code></td><td>Working memory, observations, <code>?q=</code> recall, forget</td><td>JSON</td></tr>
+      <tr><td>PUT/DELETE</td><td><code>/api/secrets[/:name]</code></td><td>Vault; list returns names only</td><td>names[]</td></tr>
+      <tr><td>GET/POST/DELETE</td><td><code>/api/profiles</code></td><td>Named volumes; delete refused while in use</td><td>names[]</td></tr>
+    </tbody></table></div>
+
+  <h3>Storage</h3>
+  <div class="grid g3">
+    <div class="panel"><span class="tag t-accent">data/app.db · LibSQL</span>
+      <p><b>Mastra Memory</b>: threads (= sessions), messages, observations, working memory per resource (= profile), vectors via LibSQLVector.</p>
+      <p><code>runs(session_id PK, status, profile, preset_id, model_config_id, goal, steps, updated_at)</code></p>
+      <p><code>events(session_id, seq, json)</code></p>
+      <p><code>notebooks(session_id PK, markdown, updated_at)</code></p>
+      <p>Written every step.</p></div>
+    <div class="panel"><span class="tag t-accent">data/config.json</span>
+      <pre class="code" style="padding:10px;font-size:11.5px">{
+  models:       ModelConfig[],
+  integrations: IntegrationConfig[],
+  presets:      Preset[],
+  templates:    Template[],
+  secrets:      { name: "enc:v1:…" },
+  profiles:     string[]
+}</pre>
+      <p>Atomic write (tmp + rename), serialized through one in-process promise chain. Secrets sealed AES-256-GCM.</p></div>
+    <div class="panel"><span class="tag t-accent">Docker volumes</span>
+      <p><code>cua-profile-&lt;name&gt;</code> mounted at <code>/home/user</code>: Chrome user data, cookies, downloads, files, <code>.agent/out/</code> offloads, <code>.agent/proc/</code> logs.</p>
+      <p>No profile = anonymous volume, thrown away with the container.</p>
+      <p>Every later session on a profile starts logged in.</p></div>
+  </div>
+</section>
+
+<!-- 8 -->
+<section id="providers">
+  <div class="sec-head"><div class="eyebrow">8 · Models</div><h2>Providers and models</h2>
+  <p class="lede">Seven provider types from a catalogue lifted from memlane and trimmed from 17. Cloud-hosted only; nothing needs a GPU or a local inference server. Each saved configuration = provider + model + sealed credentials + params + priority.</p></div>
+
+  <div class="tbl"><table>
+    <thead><tr><th>provider</th><th>id</th><th>SDK</th><th>credentials</th><th>desktop control</th><th>suggested model</th></tr></thead>
+    <tbody>
+      <tr><td>Anthropic</td><td><code>anthropic</code></td><td><code>@ai-sdk/anthropic</code></td><td>API key, base URL</td><td><span class="tag t-accent">Recommended</span></td><td>claude-sonnet-5-5</td></tr>
+      <tr><td>OpenAI</td><td><code>openai</code></td><td><code>@ai-sdk/openai</code></td><td>API key, base URL, org, project</td><td><span class="tag t-accent">Recommended</span></td><td>gpt-4.1 / o4-mini</td></tr>
+      <tr><td><b>Azure OpenAI</b> · default</td><td><code>azure</code></td><td><code>@ai-sdk/azure</code></td><td>Endpoint, key, API version</td><td><span class="tag t-accent">Recommended</span></td><td>your gpt-4.1 deployment</td></tr>
+      <tr><td>Google Gemini</td><td><code>google</code></td><td><code>@ai-sdk/google</code></td><td>API key</td><td><span class="tag t-accent">Recommended</span></td><td>gemini-2.5-pro</td></tr>
+      <tr><td>Amazon Bedrock</td><td><code>bedrock</code></td><td><code>@ai-sdk/amazon-bedrock</code></td><td>Region + API key or access key pair</td><td><span class="tag t-accent">Recommended</span> Claude models</td><td>anthropic.claude-sonnet</td></tr>
+      <tr><td>Ollama Cloud</td><td><code>ollama</code></td><td><code>ollama-ai-provider-v2</code></td><td><code>https://ollama.com/api</code> + API key (Bearer)</td><td><span class="tag t-human">Experimental</span></td><td>a vision-capable *-cloud model</td></tr>
+      <tr><td>OpenAI-compatible</td><td><code>compatible</code></td><td><code>@ai-sdk/openai-compatible</code></td><td>Base URL, optional key, coordinate format</td><td><span class="tag t-muted">Depends</span> grounding</td><td>UI-TARS or Qwen2.5-VL on vLLM / LM Studio</td></tr>
+    </tbody></table></div>
+  <p class="small muted">Desktop-control ratings are a starting assumption; the Phase 1 eval (P1.7 / Task 14) confirms or changes them.</p>
+
+  <div class="grid g2">
+    <div class="panel"><h3>Roles</h3>
+      <div class="tbl" style="border:0"><table>
+        <thead><tr><th>role</th><th>does</th><th>default (Azure)</th><th>phase</th></tr></thead>
+        <tbody>
+          <tr><td><code>agent</code></td><td>Sees, decides, clicks; vision required</td><td><code>gpt-4.1</code></td><td>1</td></tr>
+          <tr><td><code>observer</code></td><td>Observer + reflector for compaction</td><td><code>gpt-4.1-mini</code></td><td>1</td></tr>
+          <tr><td><code>embedder</code></td><td>Vectors for recall; needs <code>embed</code></td><td><code>text-embedding-3-small</code></td><td>1</td></tr>
+          <tr><td><code>planner</code></td><td>Decides the next step</td><td class="muted">—</td><td>2</td></tr>
+          <tr><td><code>grounder</code></td><td>Finds x, y for <code>click_element</code></td><td class="muted">undecided</td><td>2</td></tr>
+          <tr><td><code>describer</code></td><td>Screenshot → text when planner lacks vision</td><td class="muted">—</td><td>2</td></tr>
+        </tbody></table></div></div>
+    <div class="panel"><h3>Model resolution, per role</h3>
+      <svg viewBox="0 0 440 250" role="img" aria-label="Resolution order: explicit configuration, then preset role assignment, then highest-priority enabled configuration, then environment variables, else a 400 error." style="width:100%;height:auto;color:var(--ink)">
+        <defs><marker id="mr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="s-fill-muted"/></marker></defs>
+        <rect x="10" y="8" width="300" height="34" rx="4" class="s-acc"/><text x="22" y="30">1 Configuration picked for the session</text>
+        <rect x="10" y="58" width="300" height="34" rx="4" class="s-box"/><text x="22" y="80">2 Preset role assignment</text>
+        <rect x="10" y="108" width="300" height="34" rx="4" class="s-box"/><text x="22" y="130">3 Highest-priority enabled config</text>
+        <rect x="10" y="158" width="300" height="34" rx="4" class="s-box"/><text x="22" y="180">4 Env: AGENT_MODEL=azure:gpt-4.1 …</text>
+        <rect x="10" y="208" width="300" height="34" rx="4" class="s-human"/><text x="22" y="230">400 no model configured for &lt;role&gt;</text>
+        <line x1="160" y1="42" x2="160" y2="56" class="s-line" marker-end="url(#mr)"/>
+        <line x1="160" y1="92" x2="160" y2="106" class="s-line" marker-end="url(#mr)"/>
+        <line x1="160" y1="142" x2="160" y2="156" class="s-line" marker-end="url(#mr)"/>
+        <line x1="160" y1="192" x2="160" y2="206" class="s-line" marker-end="url(#mr)"/>
+        <text x="322" y="122" class="t-s">vision gate</text><text x="322" y="137" class="t-s">for agent</text>
+        <text x="322" y="172" class="t-s">AZURE_OPENAI_*</text><text x="322" y="187" class="t-s">credentials</text>
+      </svg></div>
+  </div>
+
+  <div class="grid g2">
+    <div class="panel stripe-accent"><span class="tag t-accent">Phase 1</span><h3>Single model</h3><p>The agent model sees the screen, decides, and finds x, y via <code>click(x, y)</code>. One model call per step. Best for Claude, GPT-4.1, Gemini.</p></div>
+    <div class="panel"><span class="tag t-muted">Phase 2</span><h3>Decoupled: planner + grounder</h3><p>The planner decides; a grounding model resolves <code>click_element("the Save button")</code> to pixels via a per-configuration adapter (pixels, norm1000, norm1); a describer turns screenshots into text when the planner can't see. 2–3 calls per step; raw click tools hidden. Default grounder still open: Azure gpt-4.1, an Ollama Cloud Qwen-VL model, or a hosted UI-TARS.</p></div>
+  </div>
+</section>
+
+<!-- 9 -->
+<section id="security">
+  <div class="sec-head"><div class="eyebrow">9 · Security</div><h2>Security model</h2>
+  <p class="lede">The largest risks are container isolation, now ours to own, and secrets leaking into prompts or logs. Each boundary below has one owner.</p></div>
+  <figure>
+    <div class="fig">
+    <svg viewBox="0 0 1000 300" role="img" aria-label="Nested trust boundaries: the host exposes only 127.0.0.1; the app gates requests with an optional password and holds sealed secrets; each container runs non-root with dropped capabilities and no Docker socket; outbound fetches refuse private addresses.">
+      <rect x="10" y="10" width="980" height="280" rx="8" class="s-frame"/>
+      <text x="26" y="34" class="t-h">Host machine</text><text x="26" y="52" class="t-m">only 127.0.0.1 is listened on: app :3000, noVNC and CDP on random ports</text>
+
+      <rect x="30" y="70" width="430" height="200" rx="6" class="s-box"/>
+      <text x="46" y="94" class="t-h">Next.js app</text>
+      <text x="46" y="118">• APP_PASSWORD → Basic auth on every route</text>
+      <text x="46" y="140">• Secrets sealed AES-256-GCM, prefix enc:v1:</text>
+      <text x="46" y="162">  key = sha256('cua/' + APP_SECRET)</text>
+      <text x="46" y="184">• Credentials never returned to the browser</text>
+      <text x="46" y="206">• Write tools wait for approval</text>
+      <text x="46" y="228">• assertPublicUrl on every hop for read_webpage</text>
+      <text x="46" y="250">  and http_request (ALLOW_PRIVATE_NETWORK=true to bypass)</text>
+
+      <rect x="490" y="70" width="480" height="200" rx="6" class="s-acc"/>
+      <text x="506" y="94" class="t-h">cua-desktop container (disposable)</text>
+      <text x="506" y="118">• non-root user, no sudo</text>
+      <text x="506" y="140">• --security-opt no-new-privileges · --cap-drop ALL</text>
+      <text x="506" y="162">• --memory 1536m · --cpus 2 · --pids-limit 512 · --shm-size 1g</text>
+      <text x="506" y="184">• Docker socket never mounted</text>
+      <text x="506" y="206">• per-session VNC password</text>
+      <text x="506" y="228">• type_secret: model sees only the name; the next</text>
+      <text x="506" y="250">  screenshot is withheld from storage and history</text>
+    </svg>
+    </div>
+    <figcaption>Review focus 5 is the test: after <code>type_secret({name:'pw'})</code> the secret value appears in no event buffer, stored event or model message, and the next screenshot becomes <code>[screenshot withheld after type_secret]</code>.</figcaption>
+  </figure>
+  <div class="grid g3">
+    <div class="panel"><h3>Prompt injection</h3><p>Web pages or MCP results could steer the desktop. Mitigation: write-tool approvals, a disposable desktop, secrets never in context.</p></div>
+    <div class="panel"><h3>Leaked containers</h3><p>Boot removes every <code>cua.session</code> container not resumed; idle reaper and SIGTERM remove the rest. No failure leaks a sandbox.</p></div>
+    <div class="panel"><h3>Account restrictions</h3><p>Sites may restrict automated activity (LinkedIn terms, CAN-SPAM / GDPR for bulk email). User's own accounts; human-like pacing; <code>ask_user</code> before bulk sends.</p></div>
+  </div>
+</section>
+
+<!-- 10 -->
+<section id="delivery">
+  <div class="sec-head"><div class="eyebrow">10 · Delivery</div><h2>Phase 1 delivery</h2>
+  <p class="lede">Seven spec steps, built as 14 plan tasks, about 21 working days for one developer. Steps 4–6 only need the agent loop from step 3, so a second developer brings it to about 17 days.</p></div>
+  <figure>
+    <div class="fig">
+    <svg viewBox="0 0 1000 330" role="img" aria-label="Schedule with two developers: P1.1 day 0 to 1, P1.2 days 1 to 5, P1.3 days 5 to 11, then P1.4, P1.5 and P1.6 in parallel from day 11, and P1.7 from day 15 to 17.">
+      <g>
+        <line x1="120" y1="20" x2="120" y2="280" class="s-line" stroke-dasharray="2 4"/>
+        <line x1="663.5" y1="20" x2="663.5" y2="280" stroke="var(--accent)" stroke-width="1.4" stroke-dasharray="4 4"/>
+        <text x="669" y="30" class="t-s t-acc">agent loop ready → 3 parallel tracks</text>
+      </g>
+      <text x="10" y="62" class="t-h">P1.1</text><rect x="120" y="45" width="49.4" height="26" rx="3" class="s-box"/><text x="178" y="63">Foundation · T1</text>
+      <text x="10" y="98" class="t-h">P1.2</text><rect x="169.4" y="81" width="197.6" height="26" rx="3" class="s-box"/><text x="179" y="99">Desktop sessions · T2–T5</text>
+      <text x="10" y="134" class="t-h">P1.3</text><rect x="367" y="117" width="296.5" height="26" rx="3" class="s-acc"/><text x="379" y="135">Agent runs + memory · T7–T10</text>
+      <text x="10" y="170" class="t-h">P1.4</text><rect x="663.5" y="153" width="98.8" height="26" rx="3" class="s-box"/><text x="772" y="171">AI providers · T6</text>
+      <text x="10" y="206" class="t-h">P1.5</text><rect x="663.5" y="189" width="197.6" height="26" rx="3" class="s-box"/><text x="673" y="207">Integrations · T11–12</text>
+      <text x="10" y="242" class="t-h">P1.6</text><rect x="663.5" y="225" width="98.8" height="26" rx="3" class="s-box"/><text x="772" y="243">Prompting · T13</text>
+      <text x="10" y="278" class="t-h">P1.7</text><rect x="861.2" y="261" width="98.8" height="26" rx="3" class="s-box"/><text x="851" y="279" text-anchor="end">Eval + polish · T14</text>
+      <line x1="120" y1="300" x2="960" y2="300" class="s-line"/>
+      <g>
+        <line x1="120" y1="296" x2="120" y2="304" class="s-line"/><text x="120" y="320" text-anchor="middle" class="t-m">day 0</text>
+        <line x1="169.4" y1="296" x2="169.4" y2="304" class="s-line"/><text x="169.4" y="320" text-anchor="middle" class="t-m">1</text>
+        <line x1="367" y1="296" x2="367" y2="304" class="s-line"/><text x="367" y="320" text-anchor="middle" class="t-m">5</text>
+        <line x1="663.5" y1="296" x2="663.5" y2="304" class="s-line"/><text x="663.5" y="320" text-anchor="middle" class="t-m">11</text>
+        <line x1="762.3" y1="296" x2="762.3" y2="304" class="s-line"/><text x="762.3" y="320" text-anchor="middle" class="t-m">13</text>
+        <line x1="861.2" y1="296" x2="861.2" y2="304" class="s-line"/><text x="861.2" y="320" text-anchor="middle" class="t-m">15</text>
+        <line x1="960" y1="296" x2="960" y2="304" class="s-line"/><text x="960" y="320" text-anchor="middle" class="t-m">17</text>
+      </g>
+    </svg>
+    </div>
+    <figcaption>Two-developer schedule drawn to scale (spec estimates: 1 + 4 + 6 days, then 2, 4 and 2 in parallel, then 2). The plan builds tasks in order 1–14, so T6 (provider catalogue, <code>resolveModel</code>) lands before T7, which consumes it.</figcaption>
+  </figure>
+
+  <div class="tbl"><table>
+    <thead><tr><th>task</th><th>builds</th><th>proves</th></tr></thead>
+    <tbody>
+      <tr><td class="num">T1</td><td>Scaffold, sealed config store, password gate</td><td>seal round-trip; 20 concurrent writers</td></tr>
+      <tr><td class="num">T2</td><td><code>cua-desktop</code> image</td><td>noVNC 200, CDP reports Chrome, 1280×800</td></tr>
+      <tr><td class="num">T3</td><td><code>DockerDesktopSandbox</code></td><td>Mastra lists computer + shell tools; profile volume persists</td></tr>
+      <tr><td class="num">T4</td><td>Sessions, event buffer, reaper, routes</td><td>replay by seq; 429 at cap; orphan cleanup</td></tr>
+      <tr><td class="num">T5</td><td>Session UI</td><td>3 sessions switch without VNC reconnect; take-over</td></tr>
+      <tr><td class="num">T6</td><td>Provider catalogue, configurations, Providers page</td><td>resolution order, vision gate, no key leaks</td></tr>
+      <tr><td class="num">T7</td><td>Agent and runs (single-model)</td><td>second run → 409; Stop within a tick; Azure smoke</td></tr>
+      <tr><td class="num">T8</td><td>Memory: observational, long-term, recall, notebook, offload</td><td>60k / 40k thresholds; 5 MB result offloaded</td></tr>
+      <tr><td class="num">T9</td><td>Durable runs, resume, ask_user, approvals</td><td><code>kill -9</code> mid-run → resumes on same profile</td></tr>
+      <tr><td class="num">T10</td><td>Browser DOM tools over CDP</td><td>read → refs; fill shows value; same Chrome as live view</td></tr>
+      <tr><td class="num">T11</td><td>Integrations: MCP, web search, HTTP, write approvals</td><td>isWriteTool; private-address guard; deny path</td></tr>
+      <tr><td class="num">T12</td><td>Secrets vault, type_secret, profiles</td><td>secret appears nowhere; screenshot withheld</td></tr>
+      <tr><td class="num">T13</td><td>Prompting space</td><td>assembly order; templates; budgets only when set</td></tr>
+      <tr><td class="num">T14</td><td>Eval harness and polish</td><td>5 tasks incl. a 2-hour soak; ratings; README</td></tr>
+    </tbody></table></div>
+
+  <h3>Key decisions</h3>
+  <div class="tbl"><table>
+    <thead><tr><th>#</th><th>decision</th><th>choice</th><th>rejected</th></tr></thead>
+    <tbody>
+      <tr><td>D1</td><td>Framework</td><td>Next.js App Router, one app, one process</td><td>Vite SPA + Hono</td></tr>
+      <tr><td>D2</td><td>Agent runtime</td><td>Mastra Agent</td><td>Hand-written screenshot→action loop</td></tr>
+      <tr><td>D3</td><td>Desktop sandbox</td><td>Own Docker image + DockerDesktopSandbox extends MastraSandbox</td><td>E2B Desktop, self-hosted E2B, Daytona</td></tr>
+      <tr><td>D4</td><td>Model access</td><td>memlane catalogue trimmed to 7 via AI SDK factories</td><td>Mastra provider/model strings only</td></tr>
+      <tr><td>D5</td><td>Users</td><td>Single user, many concurrent sessions</td><td>Multi-user hosted</td></tr>
+      <tr><td>D6</td><td>Access</td><td>Bind 127.0.0.1; optional APP_PASSWORD</td><td>Full login</td></tr>
+      <tr><td>D7</td><td>Live channel</td><td>SSE per session; commands as POSTs</td><td>WebSocket</td></tr>
+      <tr><td>D8</td><td>Run lifecycle</td><td>Runs detached from requests; per-session buffer</td><td>Run inside the request handler</td></tr>
+      <tr><td>D9</td><td>Storage</td><td>LibSQL file + config.json with sealed secrets</td><td>Postgres</td></tr>
+      <tr><td>D10</td><td>Layout</td><td>pnpm, single package: app/ + lib/ + docker/desktop/</td><td>Monorepo</td></tr>
+      <tr><td>D11</td><td>Where models run</td><td>Cloud-hosted only (dev machine: 4 cores, 15 GB, no GPU)</td><td>Local Ollama</td></tr>
+      <tr><td>D12</td><td>Agent memory</td><td>Mastra Memory: Observational, working memory, recall on LibSQL</td><td>Own compaction processor</td></tr>
+    </tbody></table></div>
+
+  <div class="grid g2">
+    <div class="panel"><h3>Phase 2</h3>
+      <p>• Decoupled mode: planner, grounder, describer roles, <code>click_element</code>, coordinate adapters (F21).<br>
+      • Postgres / MySQL read-only connectors: list_tables, describe_table, query (F19).<br>
+      • Run the same task across several models side by side (F20).<br>
+      • Prompt versioning and A/B comparison (candidate).<br>
+      • Possibly a cloud desktop backend (E2B, Daytona), one file behind the same sandbox interface.</p></div>
+    <div class="panel"><h3>Open questions</h3>
+      <p>• Does noVNC's <code>view_only</code> toggle without a reconnect? Else reload the iframe. Checked in P1.2.<br>
+      • Ollama Cloud's current vision + tool-calling models; does <code>ollama-ai-provider-v2</code> send the key? Checked in P1.4.<br>
+      • Default grounder for decoupled mode (no Gemini access): Azure gpt-4.1, Ollama Cloud Qwen-VL, or hosted UI-TARS.<br>
+      • Is a cloud desktop backend worth adding in Phase 2?<br>
+      • If Mastra rejects <code>lastMessages: false</code> with Observational Memory, use its default and log it in DEVIATIONS.md.</p></div>
+  </div>
+</section>
+
+</main>
+</div>
