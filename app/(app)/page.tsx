@@ -1,7 +1,8 @@
 'use client';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Monitor, Plus } from 'lucide-react';
+import { Monitor, Plus, Square } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
@@ -40,7 +41,12 @@ function Tile({ s, onAnswered }: { s: SessionView; onAnswered: () => void }) {
         <span>{s.steps} steps</span>
         {s.runStartedAt && <span>{ago(s.runStartedAt)}</span>}
         <span>{s.profile ?? 'throwaway'}</span>
-        {s.tokens > 0 && <span className="ml-auto">{(s.tokens / 1000).toFixed(s.tokens < 10_000 ? 1 : 0)}k tokens</span>}
+        {s.tokens > 0 && <span>{(s.tokens / 1000).toFixed(s.tokens < 10_000 ? 1 : 0)}k tokens</span>}
+        {(s.status === 'running' || s.status === 'waiting_for_user') && (
+          <Button size="xs" variant="outline" className="ml-auto font-sans text-destructive" onClick={() => api(`/api/sessions/${s.id}/stop`, { method: 'POST' }).then(onAnswered, (e) => toast.error(e.message))}>
+            <Square />Stop
+          </Button>
+        )}
       </div>
     </article>
   );

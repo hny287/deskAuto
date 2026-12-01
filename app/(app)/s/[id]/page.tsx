@@ -85,29 +85,32 @@ function OpenSession({ s }: { s: SessionView }) {
   return (
     <div className="flex flex-wrap gap-6 px-4 py-5 md:px-7">
       <main className="flex min-w-0 flex-[999_1_640px] flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-3">
+        {/* Controls sit above the desktop so they are always on screen. */}
+        <div className="flex flex-wrap items-center gap-2">
           <Button variant="ghost" size="sm" asChild><Link href="/"><ArrowLeft />Mission</Link></Button>
           <h1 className="text-[22px] font-bold">{s.title}</h1>
           <StatusBadge status={sum.pending.length ? 'waiting_for_user' : live} />
-          <span className="ml-auto font-mono text-xs text-muted-foreground">
-            {sum.steps} steps{s.runStartedAt ? ` · ${ago(s.runStartedAt)}` : ''} · {(sum.tokens / 1000).toFixed(1)}k tokens · {s.profile ?? 'throwaway'}
+          <span className="ml-auto flex flex-wrap gap-2">
+            {running && <Button className="bg-destructive text-white hover:bg-destructive/85" onClick={() => api(`/api/sessions/${s.id}/stop`, { method: 'POST' }).then(() => toast('Stopped', { description: 'The desktop stays open. Give it a new task, or close it.' }), (e) => toast.error(e.message))}><Square />Stop</Button>}
+            <Button variant="outline" onClick={() => setControl((c) => !c)}><Hand />{control ? 'Give control back' : 'Take over'}</Button>
+            <Button variant="outline" onClick={async () => {
+              await api(`/api/sessions/${s.id}`, { method: 'DELETE' }).catch((e) => toast.error(e.message));
+              toast('Desktop closed', { description: 'The session is kept under Sessions.' });
+              router.push('/');
+            }}><X />Close desktop</Button>
           </span>
         </div>
-        <Desktop url={s.streamUrl} title={s.title} control={control} />
+        <Desktop url={s.streamUrl} title={s.title} control={control} fit />
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant={control ? 'default' : 'secondary'} onClick={() => setControl((c) => !c)}><Hand />{control ? 'Give control back' : 'Take over the desktop'}</Button>
-          {running && <Button variant="destructive" onClick={() => api(`/api/sessions/${s.id}/stop`, { method: 'POST' }).catch((e) => toast.error(e.message))}><Square />Stop</Button>}
+          <span className="font-mono text-xs text-muted-foreground">
+            {sum.steps} steps{s.runStartedAt ? ` · ${ago(s.runStartedAt)}` : ''} · {(sum.tokens / 1000).toFixed(1)}k tokens · {s.profile ?? 'throwaway'}
+          </span>
           <label className="ml-auto flex items-center gap-2 text-sm text-muted-foreground">Involve me
             <Select defaultValue={s.autonomy ?? 'blocked'} onValueChange={(v) => api(`/api/sessions/${s.id}`, { method: 'PATCH', json: { autonomy: v } }).then(() => toast.success('Applies from the next task'), (e) => toast.error(e.message))}>
               <SelectTrigger className="w-60"><SelectValue /></SelectTrigger>
               <SelectContent>{AUTONOMY.map((a) => <SelectItem key={a.value} value={a.value}>{a.label}</SelectItem>)}</SelectContent>
             </Select>
           </label>
-          <Button variant="ghost" onClick={async () => {
-            await api(`/api/sessions/${s.id}`, { method: 'DELETE' }).catch((e) => toast.error(e.message));
-            toast('Desktop closed', { description: 'The session is kept under Sessions.' });
-            router.push('/');
-          }}><X />Close desktop</Button>
         </div>
         {!running && (
           <div className="flex flex-wrap gap-1.5" aria-label="Quick replies">
