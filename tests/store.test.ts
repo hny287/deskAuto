@@ -37,7 +37,7 @@ test('unseal returns null for unprefixed values', () => {
 test('failed write leaves no tmp file', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'cua-'));
   process.env.DATA_DIR = dir;
-  mkdirSync(join(dir, 'config.json')); // rename onto a directory fails
-  await expect(updateConfig((c) => c)).rejects.toThrow();
+  // fn runs after the read: make the target a directory so rename (after the tmp write) fails
+  await expect(updateConfig((c) => { mkdirSync(join(dir, 'config.json')); return c; })).rejects.toThrow();
   expect(readdirSync(dir).filter((f) => f.endsWith('.tmp'))).toEqual([]);
 });

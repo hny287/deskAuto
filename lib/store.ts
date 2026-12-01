@@ -51,8 +51,13 @@ export function updateConfig(fn: (c: AppConfig) => AppConfig): Promise<AppConfig
     const f = file();
     await mkdir(dirname(f), { recursive: true });
     const tmp = `${f}.${process.pid}.tmp`;
-    await writeFile(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
-    await rename(tmp, f);
+    try {
+      await writeFile(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
+      await rename(tmp, f);
+    } catch (e) {
+      await rm(tmp, { force: true }).catch(() => {});
+      throw e;
+    }
     return next;
   };
   const p = chain.then(run, run);
