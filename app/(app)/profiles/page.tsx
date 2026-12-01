@@ -56,7 +56,7 @@ export default function ProfilesPage() {
             </div>
           </article>
         ))}
-        {!profiles.length && <p className="text-muted-foreground">No profiles yet. Create one here, or name one when you start a task.</p>}
+        {!profiles.length && <p className="rounded-2xl border bg-card p-6 text-muted-foreground">No profiles yet. Create one here, or name one when you start a task.</p>}
       </div>
       <Dialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)}>
         <DialogContent>

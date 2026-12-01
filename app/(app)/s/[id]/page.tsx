@@ -114,7 +114,7 @@ function OpenSession({ s }: { s: SessionView }) {
           <Button type="submit" disabled={busy || running || !text.trim()}>{busy ? <Spinner /> : <Send />}Send</Button>
         </form>
       </main>
-      <aside className="flex min-h-0 min-w-0 flex-[1_1_360px] flex-col lg:max-w-[440px]">
+      <aside className="flex min-h-0 min-w-0 flex-[1_1_360px] flex-col self-start rounded-2xl border bg-card p-3 lg:max-w-[440px]">
         <Tabs defaultValue="steps" className="min-h-0 flex-1">
           <TabsList className="w-full">
             <TabsTrigger value="steps">Steps</TabsTrigger>
@@ -165,7 +165,7 @@ function ClosedSession({ r, reload }: { r: PastSession; reload: () => void }) {
           <Notebook events={events} />
         </section>
       </main>
-      <aside className="flex min-w-0 flex-[1_1_520px] flex-col gap-3">
+      <aside className="flex min-w-0 flex-[1_1_520px] flex-col gap-3 self-start rounded-2xl border bg-card p-5">
         <div className="flex items-baseline gap-3">
           <h2 className="text-base font-bold">Step log</h2>
           <span className="text-sm text-muted-foreground">Screenshots are not kept after a session ends.</span>

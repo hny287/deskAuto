@@ -79,7 +79,7 @@ export default function MissionControl() {
             {shown.map((s) => <Tile key={s.id} s={s} onAnswered={refresh} />)}
           </div>
         ) : (
-          <div className="grid place-items-center gap-3 rounded-2xl border border-dashed bg-card/50 px-6 py-20 text-center">
+          <div className="grid place-items-center gap-3 rounded-2xl border border-dashed bg-card px-6 py-20 text-center">
             <Monitor className="size-8 text-muted-foreground" />
             <p className="font-display text-xl font-semibold">{list.length ? 'Nothing here with this filter' : 'No desktops running'}</p>
             <p className="max-w-md text-muted-foreground">Give the agent a task and it gets its own Linux desktop to work on, until the task is done.</p>
@@ -87,7 +87,7 @@ export default function MissionControl() {
           </div>
         )}
       </main>
-      <aside aria-label="Activity" className="flex min-w-0 flex-[1_1_300px] flex-col gap-3 lg:max-w-[360px]">
+      <aside aria-label="Activity" className="flex min-w-0 flex-[1_1_300px] flex-col gap-3 self-start rounded-2xl border bg-card p-4 lg:max-w-[360px]">
         <h2 className="text-base font-bold">Activity</h2>
         {feed.length ? (
           <ol className="grid gap-2.5">

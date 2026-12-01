@@ -63,11 +63,11 @@ export default function MemoryPage() {
               placeholder="# About this work&#10;- …&#10;# Learned&#10;- …" />
             <Button variant="destructive" className="w-fit" onClick={() => setForgetting(true)}>Forget everything on this profile…</Button>
           </section>
-          <section aria-label="Past sessions" className="flex min-w-0 flex-[1_1_460px] flex-col gap-3">
+          <section aria-label="Past sessions" className="flex min-w-0 flex-[1_1_460px] flex-col gap-3 self-start rounded-2xl border bg-card p-5">
             {data.matches.length > 0 && (<>
               <h2 className="text-lg font-bold">Matches</h2>
               {data.matches.map((m, i) => (
-                <article key={i} className="grid gap-1 rounded-xl border bg-card p-3">
+                <article key={i} className="grid gap-1 rounded-xl border bg-muted p-3">
                   <span className="text-xs text-muted-foreground"><Link href={`/s/${m.threadId}`} className="text-primary hover:underline">{data.sessions.find((s) => s.id === m.threadId)?.title ?? 'A past session'}</Link> · {new Date(m.at).toLocaleString()}</span>
                   <p className="line-clamp-3 text-sm leading-relaxed">{m.text}</p>
                 </article>
@@ -76,7 +76,7 @@ export default function MemoryPage() {
             <h2 className="text-lg font-bold">Sessions on this profile <span className="text-muted-foreground">{data.sessions.length}</span></h2>
             <ul className="grid gap-1.5">
               {data.sessions.map((t) => (
-                <li key={t.id}><Link href={`/s/${t.id}`} className="flex items-baseline gap-3 rounded-xl px-3 py-2 hover:bg-card">
+                <li key={t.id}><Link href={`/s/${t.id}`} className="flex items-baseline gap-3 rounded-xl px-3 py-2 hover:bg-muted">
                   <span className="min-w-0 flex-1 truncate font-medium">{t.title || 'Untitled session'}</span>
                   {t.updatedAt && <span className="font-mono text-xs text-muted-foreground">{new Date(t.updatedAt).toLocaleDateString()}</span>}
                 </Link></li>

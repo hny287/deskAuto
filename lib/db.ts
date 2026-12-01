@@ -16,7 +16,16 @@ type Json0<T> = ColumnType<T, string | undefined, string>; // jsonb with a defau
 /** A column with a database default: optional on insert. */
 type Def<T> = ColumnType<T, T | undefined, T>;
 
+type NullStr = ColumnType<string | null, string | null | undefined, string | null>;
+type NullDate = ColumnType<Date | null, string | null | undefined, string | null>;
+
+export type Role = 'owner' | 'admin' | 'member';
+
 export interface DB {
+  users: {
+    id: string; email: string; name: string; password_hash: NullStr; role: Role; disabled: Def<boolean>; token_version: Def<number>;
+    invite_hash: NullStr; invite_expires: NullDate; last_seen_at: NullDate; created_at: Created; updated_at: Stamp;
+  };
   model_configs: {
     id: string; name: string; provider: string; model: string;
     credentials: Json0<Record<string, string>>; params: Json0<Record<string, number>>;
@@ -33,10 +42,10 @@ export interface DB {
     budgets: Json<Budgets | null>; autonomy: ColumnType<string | null, string | null | undefined, string | null>; created_at: Created; updated_at: Stamp;
   };
   templates: { id: string; name: string; body: string; created_at: Created; updated_at: Stamp };
-  secrets: { name: string; value: string; note: Def<string>; last_used_at: ColumnType<Date | null, string | null | undefined, string | null>; created_at: Created; updated_at: Stamp };
-  profiles: { name: string; notes: ColumnType<string, string | undefined, string>; created_at: Created; last_used_at: ColumnType<Date | null, string | null | undefined, string | null> };
+  secrets: { user_id: NullStr; name: string; value: string; note: Def<string>; last_used_at: ColumnType<Date | null, string | null | undefined, string | null>; created_at: Created; updated_at: Stamp };
+  profiles: { user_id: NullStr; name: string; notes: ColumnType<string, string | undefined, string>; created_at: Created; last_used_at: ColumnType<Date | null, string | null | undefined, string | null> };
   sessions: {
-    id: string; title: string; profile: string | null; preset_id: string | null; model_config_id: string | null;
+    id: string; user_id: NullStr; title: string; profile: string | null; preset_id: string | null; model_config_id: string | null;
     integration_ids: Json<string[] | null>; instructions: string; goal: string | null; status: SessionStatus; steps: number; autonomy: ColumnType<string | null, string | null | undefined, string | null>;
     created_at: Created; updated_at: Stamp; closed_at: ColumnType<Date | null, string | null | undefined, string | null>;
   };
@@ -130,10 +139,28 @@ async function migrate(db: Kysely<DB>, schema: string) {
     .addColumn('data', 'jsonb', (c) => c.notNull())
     .addPrimaryKeyConstraint('events_pk', ['session_id', 'seq'])
     .execute();
+  await ts(s.createTable('users').ifNotExists()
+    .addColumn('id', 'text', (c) => c.primaryKey())
+    .addColumn('email', 'text', (c) => c.notNull().unique())
+    .addColumn('name', 'text', (c) => c.notNull())
+    .addColumn('password_hash', 'text')
+    .addColumn('role', 'text', (c) => c.notNull())
+    .addColumn('disabled', 'boolean', (c) => c.notNull().defaultTo(false))
+    .addColumn('token_version', 'integer', (c) => c.notNull().defaultTo(0))
+    .addColumn('invite_hash', 'text')
+    .addColumn('invite_expires', 'timestamptz')
+    .addColumn('last_seen_at', 'timestamptz')).execute();
   // Columns added after the first Postgres release.
-  for (const [table, col] of [['secrets', "note text NOT NULL DEFAULT ''"], ['secrets', 'last_used_at timestamptz'], ['presets', 'autonomy text'], ['sessions', 'autonomy text']]) {
+  for (const [table, col] of [
+    ['secrets', "note text NOT NULL DEFAULT ''"], ['secrets', 'last_used_at timestamptz'], ['presets', 'autonomy text'], ['sessions', 'autonomy text'],
+    ['sessions', 'user_id text'], ['profiles', 'user_id text'], ['secrets', 'user_id text'],
+  ]) {
     await sql.raw(`ALTER TABLE "${schema}"."${table}" ADD COLUMN IF NOT EXISTS ${col}`).execute(db);
   }
+  // Secret names are unique per person, not across the install.
+  await sql.raw(`ALTER TABLE "${schema}".secrets DROP CONSTRAINT IF EXISTS secrets_pkey`).execute(db);
+  await sql.raw(`CREATE UNIQUE INDEX IF NOT EXISTS secrets_user_name ON "${schema}".secrets (user_id, name)`).execute(db);
+  await sql.raw(`CREATE INDEX IF NOT EXISTS sessions_user ON "${schema}".sessions (user_id, closed_at)`).execute(db);
   await importOldLayout(db.withSchema(schema), schema);
   if (process.env.APP_SECRET) await upgradeSealed(db.withSchema(schema));
 }

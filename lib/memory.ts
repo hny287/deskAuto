@@ -5,6 +5,9 @@ import { resolveModel } from './providers/configs';
 import { storage, vector } from './storage';
 import type { Preset } from './types';
 
+/** Memory belongs to a profile; tasks without one share the person's own "default" memory. */
+export const resourceFor = (userId: string | undefined, profile: string | null | undefined) => profile ?? (userId ? `default:${userId}` : 'default');
+
 export const LONG_TERM_TEMPLATE = `# About the user
 # Preferences
 # Sites and logins (names only, never secrets)

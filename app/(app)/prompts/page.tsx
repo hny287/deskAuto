@@ -152,9 +152,9 @@ export default function PromptsPage() {
       <Tabs defaultValue="presets">
         <TabsList><TabsTrigger value="presets">Presets</TabsTrigger><TabsTrigger value="templates">Templates</TabsTrigger></TabsList>
         <TabsContent value="presets" className="mt-4 flex flex-wrap gap-6">
-          <nav aria-label="Presets" className="flex w-full flex-col gap-1.5 md:w-64">
+          <nav aria-label="Presets" className="flex w-full flex-col gap-1.5 self-start rounded-2xl border bg-card p-2 md:w-64">
             {presets.map((p) => (
-              <div key={p.id} className={cn('group flex items-center gap-1 rounded-xl border border-transparent pr-1', selected === p.id && 'border-border bg-card')}>
+              <div key={p.id} className={cn('group flex items-center gap-1 rounded-xl border border-transparent pr-1', selected === p.id && 'border-border bg-muted')}>
                 <button type="button" onClick={() => setSelected(p.id)} className="grid min-w-0 flex-1 gap-0.5 px-3 py-2.5 text-left">
                   <span className="flex items-center gap-2 font-semibold">{p.name}{p.isDefault && <Badge variant="secondary">default</Badge>}</span>
                   <span className="truncate text-xs text-muted-foreground">{p.instructions?.split('\n')[0] || 'No instructions'}</span>
@@ -179,7 +179,7 @@ export default function PromptsPage() {
               <Button variant="ghost" size="sm" className="ml-auto text-destructive" onClick={() => remove(`/api/prompts/${t.id}`)}>Delete</Button>
             </div>
           ))}
-          <form className="grid gap-3 rounded-xl border border-dashed p-4" onSubmit={async (e) => {
+          <form className="grid gap-3 rounded-xl border border-dashed bg-card p-4" onSubmit={async (e) => {
             e.preventDefault(); const form = e.currentTarget; const f = new FormData(form);
             try { await api('/api/prompts', { method: 'POST', json: { template: { name: String(f.get('t-name')), body: String(f.get('t-body')) } } }); form.reset(); await load(); }
             catch (err) { toast.error((err as Error).message); }

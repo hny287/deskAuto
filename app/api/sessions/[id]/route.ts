@@ -1,7 +1,8 @@
-import { getSession, killSession, view } from '@/lib/sessions';
+import { getSession, killSession, ownSession, view } from '@/lib/sessions';
 import { loadRun, updateRun } from '@/lib/persist';
 import { isAutonomy } from '@/lib/autonomy';
 import { HttpError, route } from '@/lib/http';
+import { requireUser } from '@/lib/auth';
 
 export const runtime = 'nodejs';
 type Ctx = { params: Promise<{ id: string }> };
@@ -9,22 +10,23 @@ type Ctx = { params: Promise<{ id: string }> };
 /** One session: { open } while its desktop runs, else { closed } from the database. */
 export const GET = route(async (_req: Request, { params }: Ctx) => {
   const id = (await params).id;
+  const me = await requireUser();
   const s = getSession(id);
-  if (s) return Response.json({ open: await view(s) });
+  if (s && s.userId === me.id) return Response.json({ open: await view(s) });
   const r = await loadRun(id);
-  if (!r) throw new HttpError(404, 'No such session.');
+  if (!r || r.userId !== me.id || s) throw new HttpError(404, 'No such session.');
   return Response.json({ closed: r });
 });
 
 export const DELETE = route(async (_req: Request, { params }: Ctx) => {
-  if (!(await killSession((await params).id))) throw new HttpError(404, 'No such session.');
+  const s = ownSession((await params).id, (await requireUser()).id);
+  await killSession(s.id);
   return new Response(null, { status: 204 });
 });
 
 /** Edit a session: its extra instructions and its autonomy (used from the next run on). */
 export const PATCH = route(async (req: Request, { params }: Ctx) => {
-  const s = getSession((await params).id);
-  if (!s) throw new HttpError(404, 'No such session.');
+  const s = ownSession((await params).id, (await requireUser()).id);
   const body = (await req.json().catch(() => null)) as { instructions?: unknown; autonomy?: unknown } | null;
   if (body?.autonomy !== undefined) {
     if (!isAutonomy(body.autonomy)) throw new HttpError(400, 'autonomy must be blocked, irreversible or often.');

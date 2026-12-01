@@ -1,66 +1,56 @@
-import { afterEach, expect, test } from 'vitest';
+import { beforeAll, expect, test } from 'vitest';
 import { NextRequest } from 'next/server';
 import { middleware } from '@/middleware';
+import { COOKIE, signToken } from '../server/token.mjs';
 
-const req = (auth?: string) =>
-  new NextRequest('http://127.0.0.1:3000/', { headers: auth ? { authorization: auth } : {} });
-const basic = (pw: string) => 'Basic ' + Buffer.from(`any:${pw}`).toString('base64');
 const passed = (r: Response) => r.headers.get('x-middleware-next') === '1';
+let cookie = '';
+beforeAll(async () => { cookie = `${COOKIE}=${await signToken({ u: 'u1', v: 0 }, process.env.APP_SECRET!)}`; });
+const at = (url: string, init: { method?: string; headers?: Record<string, string> } = {}, signedIn = true) =>
+  new NextRequest(url, { method: init.method, headers: { host: new URL(url).host, ...(signedIn ? { cookie } : {}), ...init.headers } });
 
-afterEach(() => { delete process.env.APP_PASSWORD; });
+test('without a sign-in cookie, pages go to /login and API calls get 401', async () => {
+  const page = await middleware(at('http://127.0.0.1:3100/sessions', {}, false));
+  expect(page.status).toBe(307);
+  expect(page.headers.get('location')).toBe('http://127.0.0.1:3100/login?next=%2Fsessions');
+  const apiCall = await middleware(at('http://127.0.0.1:3100/api/sessions', {}, false));
+  expect(apiCall.status).toBe(401);
+});
 
-test('401 without basic auth when APP_PASSWORD set', async () => {
-  process.env.APP_PASSWORD = 'pw';
-  const r = await middleware(req());
+test('sign-in, setup and invite pages and endpoints are open', async () => {
+  for (const p of ['/login', '/setup', '/invite/abc', '/api/auth/login', '/api/auth/setup', '/api/auth/invite/abc']) {
+    expect(passed(await middleware(at(`http://127.0.0.1:3100${p}`, {}, false))), p).toBe(true);
+  }
+  expect((await middleware(at('http://127.0.0.1:3100/api/auth/me', {}, false))).status).toBe(401);
+});
+
+test('a valid cookie passes; a forged or foreign-key cookie does not', async () => {
+  expect(passed(await middleware(at('http://127.0.0.1:3100/api/sessions')))).toBe(true);
+  const forged = `${COOKIE}=${await signToken({ u: 'u1', v: 0 }, 'some-other-secret-value')}`;
+  const r = await middleware(new NextRequest('http://127.0.0.1:3100/api/sessions', { headers: { cookie: forged } }));
   expect(r.status).toBe(401);
-  expect(r.headers.get('www-authenticate')).toBe('Basic realm="cua"');
-  expect((await middleware(req(basic('wrong')))).status).toBe(401);
 });
 
-test('passes with correct password', async () => {
-  process.env.APP_PASSWORD = 'pw';
-  expect(passed(await middleware(req(basic('pw'))))).toBe(true);
-});
-
-test('passes everything when APP_PASSWORD unset', async () => {
-  expect(passed(await middleware(req()))).toBe(true);
-});
-
-test('malformed base64 -> 401, scheme is case-insensitive', async () => {
-  process.env.APP_PASSWORD = 'pw';
-  expect((await middleware(req('Basic !!!not-base64'))).status).toBe(401);
-  expect(passed(await middleware(req(basic('pw').replace('Basic', 'basic'))))).toBe(true);
-});
-
-test('credential without colon -> 401', async () => {
-  process.env.APP_PASSWORD = 'pw';
-  expect((await middleware(req('Basic ' + Buffer.from('pw').toString('base64')))).status).toBe(401);
-});
-
-const at = (url: string, init: { method?: string; headers?: Record<string, string> } = {}) =>
-  new NextRequest(url, { method: init.method ?? 'GET', headers: init.headers ?? {} });
-
-test('refuses requests for a foreign Host (DNS rebinding), even GETs', async () => {
-  expect((await middleware(at('http://evil.example:3000/api/sessions'))).status).toBe(403);
+test('refuses requests for a foreign Host (DNS rebinding), even GETs and even signed in', async () => {
+  expect((await middleware(at('http://evil.example/api/sessions'))).status).toBe(403);
   expect(passed(await middleware(at('http://localhost:3100/api/sessions')))).toBe(true);
-  expect(passed(await middleware(at('http://127.0.0.1:3100/')))).toBe(true);
 });
 
 test('refuses cross-site writes (CSRF)', async () => {
-  const url = 'http://127.0.0.1:3100/api/integrations';
+  const url = 'http://127.0.0.1:3100/api/sessions';
   expect((await middleware(at(url, { method: 'POST', headers: { 'sec-fetch-site': 'cross-site' } }))).status).toBe(403);
   expect((await middleware(at(url, { method: 'POST', headers: { origin: 'https://evil.example' } }))).status).toBe(403);
   expect((await middleware(at(url, { method: 'DELETE', headers: { 'sec-fetch-site': 'same-site' } }))).status).toBe(403);
 });
 
 test('allows same-origin writes from the app and plain API clients', async () => {
-  const url = 'http://127.0.0.1:3100/api/integrations';
+  const url = 'http://127.0.0.1:3100/api/sessions';
   expect(passed(await middleware(at(url, { method: 'POST', headers: { 'sec-fetch-site': 'same-origin', origin: 'http://127.0.0.1:3100' } })))).toBe(true);
-  expect(passed(await middleware(at(url, { method: 'POST' })))).toBe(true); // curl: no Origin, no fetch metadata
+  expect(passed(await middleware(at(url, { method: 'POST' })))).toBe(true);
 });
 
 test('ALLOWED_HOSTS admits a reverse-proxy host name', async () => {
   process.env.ALLOWED_HOSTS = 'desk.example.com';
-  try { expect(passed(await middleware(at('https://desk.example.com/')))).toBe(true); }
+  try { expect(passed(await middleware(at('https://desk.example.com/api/sessions')))).toBe(true); }
   finally { delete process.env.ALLOWED_HOSTS; }
 });

@@ -32,8 +32,8 @@ afterAll(async () => { for (const s of listSessions()) await killSession(s.id); 
 
 describe.skipIf(!process.env.DOCKER_TESTS)('type_secret on a real desktop (scripted model)', () => {
   it('never lets the secret reach the log, storage or the model, and withholds the next screenshot', async () => {
-    await putSecret('pw', 'hunter2');
-    const s = await createSession({ title: 'secret smoke' });
+    await putSecret('u1', 'pw', 'hunter2');
+    const s = await createSession({ userId: 'u1', title: 'secret smoke' });
     await startRun(s.id, 'log in');
     for (let i = 0; i < 300 && s.status !== 'idle' && s.status !== 'error'; i++) await new Promise((r) => setTimeout(r, 100));
     expect(s.status).toBe('idle');

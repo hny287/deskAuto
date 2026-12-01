@@ -13,6 +13,8 @@ import type { SessionEvent, SessionStatus } from './types';
 
 export type Session = {
   id: string;
+  /** the person whose desktop this is */
+  userId?: string;
   title: string;
   status: SessionStatus;
   profile?: string;
@@ -35,7 +37,7 @@ export type Session = {
   withheld?: Set<string>;
 };
 
-export type NewSession = { title?: string; profile?: string; presetId?: string; modelConfigId?: string; integrationIds?: string[]; autonomy?: Autonomy };
+export type NewSession = { userId?: string; title?: string; profile?: string; presetId?: string; modelConfigId?: string; integrationIds?: string[]; autonomy?: Autonomy };
 
 // The map lives on globalThis so dev hot reload keeps live desktops attached.
 type State = { sessions: Map<string, Session>; reaper?: ReturnType<typeof setInterval> };
@@ -66,7 +68,7 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
   }
   const id = restore?.id ?? randomUUID();
   const s: Session = {
-    id, title: i.title?.trim() || 'Untitled session', status: 'starting',
+    id, userId: i.userId, title: i.title?.trim() || 'Untitled session', status: 'starting',
     profile: i.profile, presetId: i.presetId, modelConfigId: i.modelConfigId, integrationIds: i.integrationIds,
     sandbox: new DockerDesktopSandbox({ sessionId: id, profile: i.profile }),
     events: new EventBuffer(restore?.history), screenshots: new Map(), lastActiveAt: Date.now(),
@@ -81,11 +83,11 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
     s.instructions = prev?.instructions || undefined;
     s.autonomy = i.autonomy ?? prev?.autonomy ?? undefined;
     await saveRun({
-      sessionId: id, title: s.title, profile: s.profile ?? null, presetId: s.presetId ?? null, modelConfigId: s.modelConfigId ?? null,
+      sessionId: id, userId: s.userId ?? null, title: s.title, profile: s.profile ?? null, presetId: s.presetId ?? null, modelConfigId: s.modelConfigId ?? null,
       integrationIds: s.integrationIds ?? null, instructions: s.instructions ?? '', goal: prev?.goal ?? null, status: 'starting', steps: prev?.steps ?? 0,
       autonomy: s.autonomy ?? null,
     });
-    if (s.profile) await touchProfile(s.profile);
+    if (s.profile) await touchProfile(s.userId, s.profile);
   } catch (e) {
     sessions.delete(id);
     throw e;
@@ -103,7 +105,15 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
 }
 
 export const getSession = (id: string) => sessions.get(id);
-export const listSessions = () => [...sessions.values()];
+/** Open desktops; with userId, only that person's. */
+export const listSessions = (userId?: string) => [...sessions.values()].filter((s) => !userId || s.userId === userId);
+
+/** A person's own open session, else a 404 (other people's desktops are invisible). */
+export function ownSession(id: string, userId: string): Session {
+  const s = sessions.get(id);
+  if (!s || (s.userId && s.userId !== userId)) throw new HttpError(404, 'No such session.');
+  return s;
+}
 
 /** Close a desktop. A user close ends its run for good; a shutdown (keepRun) leaves it to resume on restart. */
 export async function killSession(id: string, o: { keepRun?: boolean } = {}): Promise<boolean> {
@@ -174,9 +184,9 @@ export async function view(s: Session) {
 export type Activity = { sessionId: string; title: string; at: string; text: string; tone: 'info' | 'needs-you' | 'error' | 'done' };
 
 /** Notable moments across open desktops, newest first: questions, finishes, errors. */
-export function activity(limit = 30): Activity[] {
+export function activity(userId: string, limit = 30): Activity[] {
   const out: Activity[] = [];
-  for (const s of listSessions()) {
+  for (const s of listSessions(userId)) {
     let worked = false;
     for (const e of s.events.since(0)) {
       if (e.type === 'status' && e.status === 'running') worked = true;

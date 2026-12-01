@@ -1,23 +1,31 @@
 'use client';
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useTheme } from 'next-themes';
-import { Bell, Moon, Plus, Sun, UserRound } from 'lucide-react';
+import { Bell, LogOut, Moon, Plus, Sun } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
+import { api } from '@/lib/client';
 import { PendingCard } from './ask';
 import { NewTaskDialog } from './new-task';
 import { pendingCount, useSessions } from './use-sessions';
 
 const NAV = [
   ['Mission', '/'], ['Sessions', '/sessions'], ['Prompts', '/prompts'], ['Models', '/models'], ['Integrations', '/integrations'],
-  ['Memory', '/memory'], ['Vault', '/vault'], ['Profiles', '/profiles'],
+  ['Memory', '/memory'], ['Vault', '/vault'], ['Profiles', '/profiles'], ['Team', '/team'],
 ] as const;
+
+export type Me = { id: string; name: string; email: string; role: 'owner' | 'admin' | 'member' };
+const MeContext = createContext<Me | null>(null);
+/** The person signed in (null while loading). */
+export const useMe = () => useContext(MeContext);
+export const isAdmin = (me: Me | null) => me?.role === 'owner' || me?.role === 'admin';
+const initials = (name: string) => name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
 
 type NewTask = (defaults?: { task?: string; profile?: string }) => void;
 const NewTaskContext = createContext<NewTask>(() => {});
@@ -26,6 +34,9 @@ export const useNewTask = () => useContext(NewTaskContext);
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
+  const router = useRouter();
+  const [me, setMe] = useState<Me | null>(null);
+  useEffect(() => { api<Me>('/api/auth/me').then(setMe, () => router.replace('/login')); }, [router]);
   const { sessions, refresh } = useSessions();
   const { theme, setTheme } = useTheme();
   const [newTask, setNewTask] = useState<{ open: boolean; defaults?: { task?: string; profile?: string } }>({ open: false });
@@ -33,9 +44,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const active = (href: string) => (href === '/' ? path === '/' || path.startsWith('/s/') : path.startsWith(href));
 
   return (
+    <MeContext.Provider value={me}>
     <NewTaskContext.Provider value={(defaults) => setNewTask({ open: true, defaults })}>
       <div className="flex min-h-full flex-col">
-        <header className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur">
+        <header className="sticky top-0 z-40 border-b bg-background">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 md:px-7">
             <Link href="/" className="font-display text-[22px] font-extrabold tracking-tight">desk<span className="text-primary">.</span></Link>
             <nav aria-label="Main" className="flex flex-wrap gap-0.5">
@@ -64,15 +76,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Button onClick={() => setNewTask({ open: true })} className="font-display font-bold"><Plus />New task</Button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="outline" size="icon" aria-label="Account and theme"><UserRound /></Button>
+                  <Button variant="outline" size="icon" aria-label="Your account" className="font-semibold">{me ? initials(me.name) : ''}</Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-52">
-                  <DropdownMenuLabel>Account</DropdownMenuLabel>
+                  <DropdownMenuLabel className="grid"><span>{me?.name}</span><span className="text-xs font-normal text-muted-foreground">{me?.email}</span></DropdownMenuLabel>
                   <DropdownMenuItem asChild><Link href="/account">Your account</Link></DropdownMenuItem>
                   <DropdownMenuItem asChild><Link href="/team">Team</Link></DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onSelect={() => setTheme(theme === 'light' ? 'dark' : 'light')}>
                     {theme === 'light' ? <Moon /> : <Sun />}{theme === 'light' ? 'Dark theme' : 'Light theme'}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={async () => { await api('/api/auth/logout', { method: 'POST' }).catch(() => {}); router.replace('/login'); router.refresh(); }}>
+                    <LogOut />Sign out
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -83,6 +99,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
       <NewTaskDialog open={newTask.open} defaults={newTask.defaults} onOpenChange={(open) => setNewTask((x) => ({ ...x, open }))} />
     </NewTaskContext.Provider>
+    </MeContext.Provider>
   );
 }
 

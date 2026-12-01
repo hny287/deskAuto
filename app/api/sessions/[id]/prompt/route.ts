@@ -3,13 +3,15 @@ import { instructionsFor } from '@/lib/notebook';
 import { assemblePrompt, defaultPreset, getPreset } from '@/lib/prompts';
 import { getSession } from '@/lib/sessions';
 import { HttpError, route } from '@/lib/http';
+import { requireUser } from '@/lib/auth';
+import { ownSession } from '@/lib/sessions';
 
 export const runtime = 'nodejs';
 type Ctx = { params: Promise<{ id: string }> };
 
 /** Exactly what the agent gets for this session: the system prompt and its tool list. */
 export const GET = route(async (_req: Request, { params }: Ctx) => {
-  const s = getSession((await params).id);
+  const s = ownSession((await params).id, (await requireUser()).id);
   if (!s) throw new HttpError(404, 'No such session.');
   const preset = (await getPreset(s.presetId)) ?? (await defaultPreset());
   const system = await instructionsFor(s.id, assemblePrompt({ preset, sessionInstructions: s.instructions, autonomy: s.autonomy }));

@@ -2,6 +2,7 @@ import { getSession } from '@/lib/sessions';
 import { loadEvents, loadRun } from '@/lib/persist';
 import { HttpError, route } from '@/lib/http';
 import type { SessionEvent } from '@/lib/types';
+import { requireUser } from '@/lib/auth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -10,9 +11,11 @@ type Ctx = { params: Promise<{ id: string }> };
 /** Server-sent events for one session. Reconnects resume after Last-Event-ID. */
 export const GET = route(async (req: Request, { params }: Ctx) => {
   const id = (await params).id;
-  const s = getSession(id);
+  const me = await requireUser();
+  const open = getSession(id);
+  const s = open?.userId === me.id ? open : undefined;
   // A closed session: its stored step log, no live updates.
-  const stored = s ? null : (await loadRun(id)) ? await loadEvents(id) : null;
+  const stored = s || open ? null : (await loadRun(id))?.userId === me.id ? await loadEvents(id) : null;
   if (!s && !stored) throw new HttpError(404, 'No such session.');
   const after = Number(req.headers.get('last-event-id') ?? new URL(req.url).searchParams.get('after') ?? 0) || 0;
   const enc = new TextEncoder();

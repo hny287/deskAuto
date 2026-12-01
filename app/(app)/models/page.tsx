@@ -119,7 +119,7 @@ export default function ModelsPage() {
               </article>
             );
           })}
-          {!configs.length && <p className="text-muted-foreground">No models yet. Add one on the right; until then the app uses the AGENT_MODEL settings from the server.</p>}
+          {!configs.length && <p className="rounded-2xl border bg-card p-6 text-muted-foreground">No models yet. Add one on the right; until then the app uses the AGENT_MODEL settings from the server.</p>}
         </div>
       </main>
       <aside aria-label="Add or edit a model" className="flex min-w-0 flex-[1_1_320px] flex-col gap-4 self-start rounded-2xl border bg-card p-5 lg:max-w-[420px]">

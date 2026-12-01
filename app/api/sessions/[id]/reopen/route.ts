@@ -1,6 +1,7 @@
 import { createSession, getSession, view } from '@/lib/sessions';
 import { loadEvents, loadRun } from '@/lib/persist';
 import { HttpError, route } from '@/lib/http';
+import { requireUser } from '@/lib/auth';
 
 export const runtime = 'nodejs';
 type Ctx = { params: Promise<{ id: string }> };
@@ -9,10 +10,11 @@ type Ctx = { params: Promise<{ id: string }> };
 export const POST = route(async (_req: Request, { params }: Ctx) => {
   const id = (await params).id;
   if (getSession(id)) throw new HttpError(409, 'This session is already open.');
+  const me = await requireUser();
   const r = await loadRun(id);
-  if (!r) throw new HttpError(404, 'No such session.');
+  if (!r || r.userId !== me.id) throw new HttpError(404, 'No such session.');
   const s = await createSession(
-    { title: r.title, profile: r.profile ?? undefined, presetId: r.presetId ?? undefined, modelConfigId: r.modelConfigId ?? undefined,
+    { userId: me.id, title: r.title, profile: r.profile ?? undefined, presetId: r.presetId ?? undefined, modelConfigId: r.modelConfigId ?? undefined,
       integrationIds: r.integrationIds ?? undefined, autonomy: r.autonomy ?? undefined },
     { id, history: await loadEvents(id) },
   );

@@ -1,31 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { crossSite, hostAllowed, writes } from './server/guard.mjs';
+import { COOKIE, verifyToken } from './server/token.mjs';
 
-const sha = async (s: string) => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
-
-async function safeEqual(a: string, b: string) {
-  const [x, y] = await Promise.all([sha(a), sha(b)]);
-  let d = 0;
-  for (let i = 0; i < x.length; i++) d |= x[i] ^ y[i];
-  return d === 0;
-}
+/** Pages and endpoints that work without signing in. */
+const PUBLIC = /^\/(login|setup|invite\/[^/]+|api\/auth\/(login|logout|setup|invite\/[^/]+))\/?$/;
 
 export async function middleware(req: NextRequest) {
   const host = req.headers.get('host') ?? req.nextUrl.host;
   if (!hostAllowed(host, process.env.ALLOWED_HOSTS)) return new NextResponse('Unknown host.', { status: 403 });
   const header = (n: string) => (n === 'host' ? host : req.headers.get(n));
   if (writes(req.method) && crossSite(req.method, header)) return new NextResponse('Cross-site request refused.', { status: 403 });
-  const pw = process.env.APP_PASSWORD;
-  if (!pw) return NextResponse.next();
-  const m = /^basic\s+(\S+)$/i.exec(req.headers.get('authorization') ?? '');
-  if (m) {
-    try {
-      const decoded = atob(m[1]);
-      const i = decoded.indexOf(':');
-      if (i >= 0 && (await safeEqual(decoded.slice(i + 1), pw))) return NextResponse.next();
-    } catch {
-      // malformed base64 falls through to 401
-    }
-  }
-  return new NextResponse('Unauthorized', { status: 401, headers: { 'WWW-Authenticate': 'Basic realm="cua"' } });
+
+  const path = req.nextUrl.pathname;
+  if (PUBLIC.test(path)) return NextResponse.next();
+  // The signature and expiry are checked here; route handlers also check the person still exists and is enabled.
+  if (await verifyToken(req.cookies.get(COOKIE)?.value, process.env.APP_SECRET)) return NextResponse.next();
+  if (path.startsWith('/api/')) return NextResponse.json({ error: 'Sign in first.' }, { status: 401 });
+  // From the Host the browser used (validated above), not req.url, which Next may report as localhost.
+  const proto = req.headers.get('x-forwarded-proto') ?? req.nextUrl.protocol.replace(':', '');
+  const login = new URL(`${proto}://${host}/login`);
+  if (path !== '/') login.searchParams.set('next', path);
+  return NextResponse.redirect(login);
 }
+
+export const config = { matcher: ['/((?!_next/|favicon.ico).*)'] };

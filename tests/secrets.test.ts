@@ -26,22 +26,24 @@ beforeEach(async () => { for (const s of listSessions()) await killSession(s.id)
 
 describe('secrets vault', () => {
   it('stores values sealed and lists names only', async () => {
-    await putSecret('linkedin_pw', 'hunter2');
-    expect(await listSecretNames()).toEqual(['linkedin_pw']);
-    const { GET } = await import('@/app/api/secrets/route');
-    expect(await (await GET()).text()).not.toContain('hunter2');
-    await deleteSecret('linkedin_pw');
-    expect(await listSecretNames()).toEqual([]);
+    await putSecret('u1', 'linkedin_pw', 'hunter2', 'LinkedIn');
+    expect(await listSecretNames('u1')).toEqual(['linkedin_pw']);
+    const { listSecrets } = await import('@/lib/secrets');
+    expect(JSON.stringify(await listSecrets('u1'))).not.toContain('hunter2');
+    expect(await listSecretNames('u2')).toEqual([]); // someone else's vault is empty
+    await deleteSecret('u1', 'linkedin_pw');
+    expect(await listSecretNames('u1')).toEqual([]);
   });
   it('rejects names that are not simple identifiers', async () => {
-    await expect(putSecret('bad name!', 'x')).rejects.toMatchObject({ status: 400 });
+    await expect(putSecret('u1', 'bad name!', 'x')).rejects.toMatchObject({ status: 400 });
   });
 });
 
 describe('type_secret', () => {
   it('types the value on the desktop while the model and the logs only see the name', async () => {
-    await putSecret('pw', 'hunter2');
-    const s = await createSession({});
+    await putSecret('u1', 'pw', 'hunter2');
+    await putSecret('u2', 'pw', 'not-yours');
+    const s = await createSession({ userId: 'u1' });
     const result = await typeSecret(s).execute!({ name: 'pw' }, { agent: { toolCallId: 't1' } } as never);
     expect(typed).toEqual(['hunter2']);
     expect(result).toEqual({ ok: true, typed: 'pw' });
@@ -51,7 +53,7 @@ describe('type_secret', () => {
     expect(JSON.stringify(await loadEvents(s.id))).not.toContain('hunter2');
   });
   it('tells the model when the secret does not exist', async () => {
-    const s = await createSession({});
+    const s = await createSession({ userId: 'u1' });
     expect(await typeSecret(s).execute!({ name: 'missing' }, {} as never)).toMatchObject({ ok: false });
     expect(typed).toEqual([]);
   });
@@ -59,17 +61,23 @@ describe('type_secret', () => {
 
 describe('profiles', () => {
   it('lists, creates and deletes desktop profiles (named volumes)', async () => {
-    const names = async () => (await listProfiles()).map((p) => p.name);
-    expect(await names()).toEqual(['sales']); // an existing volume is picked up into the table
-    await createProfile('finance', 'company card');
+    const names = async (u = 'u1') => (await listProfiles(u)).map((p) => p.name);
+    expect(await names()).toEqual([]); // an existing volume is picked up, unowned until the owner is set up
+    const { db } = await import('@/lib/db');
+    await (await db()).updateTable('profiles').set({ user_id: 'u1' }).where('user_id', 'is', null).execute();
+    expect(await names()).toEqual(['sales']);
+    await createProfile('u1', 'finance', 'company card');
     expect(await names()).toEqual(['finance', 'sales']);
-    expect((await listProfiles())[0]).toMatchObject({ name: 'finance', notes: 'company card', lastUsedAt: null });
-    await deleteProfile('finance');
+    expect((await listProfiles('u1'))[0]).toMatchObject({ name: 'finance', notes: 'company card', lastUsedAt: null });
+    expect(await names('u2')).toEqual([]);
+    await expect(createProfile('u2', 'finance')).rejects.toMatchObject({ status: 409 }); // names are unique across the install
+    await expect(deleteProfile('u2', 'finance')).rejects.toMatchObject({ status: 404 }); // not theirs
+    await deleteProfile('u1', 'finance');
     expect(await names()).toEqual(['sales']);
   });
   it('refuses to delete a profile a desktop is using', async () => {
-    await createSession({ profile: 'sales' });
-    await expect(deleteProfile('sales')).rejects.toMatchObject({ status: 409 });
+    await createSession({ userId: 'u1', profile: 'sales' });
+    await expect(deleteProfile('u1', 'sales')).rejects.toMatchObject({ status: 409 });
   });
 });
 

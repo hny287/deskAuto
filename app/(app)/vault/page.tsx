@@ -15,6 +15,9 @@ export default function VaultPage() {
   const [secrets, setSecrets] = useState<Secret[]>([]);
   const [replacing, setReplacing] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [revealing, setRevealing] = useState<string | null>(null);
+  const [shown, setShown] = useState<{ name: string; value: string } | null>(null);
+  useEffect(() => { if (!shown) return; const t = setTimeout(() => setShown(null), 30_000); return () => clearTimeout(t); }, [shown]);
   const load = useCallback(async () => setSecrets(await api<Secret[]>('/api/secrets')), []);
   useEffect(() => { load().catch((e) => toast.error(e.message)); }, [load]);
 
@@ -38,9 +41,12 @@ export default function VaultPage() {
                   onBlur={(e) => { if (e.target.value !== s.note) api(`/api/secrets/${encodeURIComponent(s.name)}`, { method: 'PATCH', json: { note: e.target.value } }).then(load, (err) => toast.error(err.message)); }}
                   className="bg-transparent text-xs text-muted-foreground outline-none placeholder:text-muted-foreground/60 focus:text-foreground" />
               </span>
-              <span className="font-mono tracking-[0.2em] text-muted-foreground">••••••••</span>
+              {shown?.name === s.name
+                ? <button type="button" onClick={() => { void navigator.clipboard?.writeText(shown.value); toast.success('Copied'); }} className="max-w-56 truncate rounded-md bg-muted px-2 py-1 font-mono text-sm" title="Click to copy">{shown.value}</button>
+                : <span className="font-mono tracking-[0.2em] text-muted-foreground">••••••••</span>}
               <span className="w-40 text-xs text-muted-foreground">{s.lastUsedAt ? `used ${ago(s.lastUsedAt)} ago` : 'never used'} · changed {ago(s.updatedAt)}</span>
               <span className="flex gap-1">
+                <Button size="sm" variant="outline" onClick={() => (shown?.name === s.name ? setShown(null) : setRevealing(s.name))}>{shown?.name === s.name ? 'Hide' : 'Reveal'}</Button>
                 <Button size="sm" variant="outline" onClick={() => setReplacing(s.name)}>Replace</Button>
                 <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setDeleting(s.name)}>Delete</Button>
               </span>
@@ -75,6 +81,17 @@ export default function VaultPage() {
             try { await put({ name: replacing!, value: v }); setReplacing(null); } catch (err) { toast.error((err as Error).message); }
           }}><Input name="value" type="password" required autoFocus autoComplete="new-password" aria-label="New value" /></form>
           <DialogFooter><Button variant="outline" onClick={() => setReplacing(null)}>Cancel</Button><Button type="submit" form="replace">Replace</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!revealing} onOpenChange={(o) => !o && setRevealing(null)}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Reveal <span className="font-mono">{revealing}</span></DialogTitle><DialogDescription>Confirm it is you. The value shows for 30 seconds.</DialogDescription></DialogHeader>
+          <form id="reveal" onSubmit={async (e) => {
+            e.preventDefault(); const password = String(new FormData(e.currentTarget).get('password'));
+            try { const r = await api<{ value: string }>(`/api/secrets/${encodeURIComponent(revealing!)}/reveal`, { method: 'POST', json: { password } }); setShown({ name: revealing!, value: r.value }); setRevealing(null); }
+            catch (err) { toast.error((err as Error).message); }
+          }}><Input name="password" type="password" required autoFocus autoComplete="current-password" aria-label="Your password" placeholder="Your password" /></form>
+          <DialogFooter><Button variant="outline" onClick={() => setRevealing(null)}>Cancel</Button><Button type="submit" form="reveal">Reveal</Button></DialogFooter>
         </DialogContent>
       </Dialog>
       <Dialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)}>

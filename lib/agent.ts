@@ -8,7 +8,7 @@ import { buildMemory } from './memory';
 import { instructionsFor, readNotebook, writeNotebook } from './notebook';
 import { assemblePrompt } from './prompts';
 import { gate } from './integrations/gate';
-import { redact, secretValues } from './secrets';
+import { listSecrets, redact, secretValues } from './secrets';
 import { resolveModel } from './providers/configs';
 import { askUser } from './tools/ask-user';
 import { browserTools } from './tools/browser';
@@ -60,7 +60,7 @@ export async function buildAgent(session: Session, preset?: Preset): Promise<Age
   // Preset tool rules: turn tools off, or make them ask first. Mastra's own desktop/shell tools can only be turned off.
   type AnyTool = Parameters<typeof gate>[0];
   const own: Record<string, AnyTool> = {
-    ...integrations, ...notebookTools(session), ...browserTools(session), ask_user: askUser(session), type_secret: typeSecret(session),
+    ...integrations, ...notebookTools(session), ...browserTools(session), ask_user: askUser(session), type_secret: typeSecret(session, session.userId ? await listSecrets(session.userId).catch(() => []) : []),
   } as Record<string, AnyTool>;
   const tools = Object.fromEntries(Object.entries(own)
     .filter(([name]) => overrides[name]?.enabled !== false)
@@ -85,7 +85,7 @@ export async function buildAgent(session: Session, preset?: Preset): Promise<Age
       // On the final prompt of every model call: newest 3 screenshots as images, big outputs as a file path + preview.
       // Stored secret values are replaced with [secret] wherever they appear (e.g. a field value from browser_read).
       processLLMRequest: async ({ prompt }: { prompt: Prompt }) => ({
-        prompt: redact(await offloadLarge(pruneScreenshots(withheldResults(stripModelOutputCopies(dropEarlierReasoning(prompt)), session.withheld ?? new Set())), (p, t) => writeIntoDesktop(session, p, t), offloaded), await secretValues()),
+        prompt: redact(await offloadLarge(pruneScreenshots(withheldResults(stripModelOutputCopies(dropEarlierReasoning(prompt)), session.withheld ?? new Set())), (p, t) => writeIntoDesktop(session, p, t), offloaded), await secretValues(session.userId)),
       }),
     } as never],
   });

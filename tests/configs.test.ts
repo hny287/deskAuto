@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+vi.mock('@/lib/auth', () => ({ requireUser: async () => ({ id: 'u1', role: 'member' }), requireAdmin: async () => ({ id: 'u1', role: 'owner' }) }));
 import { resolveModel, saveConfig, listConfigs, viewConfig } from '@/lib/providers/configs';
 import { db } from '@/lib/db';
 
@@ -81,7 +82,7 @@ describe('GET /api/configs', () => {
     const { GET } = await import('@/app/api/configs/route');
     const text = await (await GET()).text();
     expect(text).toContain('"credentialsSet":["apiKey"]');
-    expect(text).not.toContain('enc:v1:');
+    expect(text).not.toContain('enc:v');
     expect(text).not.toContain('sk-secret-123');
   });
 });

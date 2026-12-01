@@ -1,7 +1,6 @@
 import http from 'node:http';
 import net from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-// @ts-expect-error plain JS module used by server.mjs
 import { createVncProxy } from '../server/vnc-proxy.mjs';
 
 let upstream: http.Server; let front: http.Server; let up = 0; let port = 0;

@@ -5,6 +5,7 @@ import { getSession, setStatus, type Session } from './sessions';
 import { saveRun, updateRun } from './persist';
 import { WITHHELD } from './context';
 import { redact, secretValues } from './secrets';
+import { resourceFor } from './memory';
 import { defaultPreset, getPreset } from './prompts';
 import type { Budgets } from './types';
 import type { NewEvent } from './types';
@@ -79,7 +80,7 @@ export async function startRun(sessionId: string, text: string, o: { goal?: stri
     if (abort.signal.aborted || getSession(s.id) !== s) throw new HttpError(409, 'The desktop was closed before the run started.');
     const maxSteps = budgets.steps ?? Number.MAX_SAFE_INTEGER; // no limit unless a budget is set
     const out = await agent.stream(text, {
-      memory: { thread: s.id, resource: s.profile ?? 'default' },
+      memory: { thread: s.id, resource: resourceFor(s.userId, s.profile) },
       maxSteps,
       abortSignal: abort.signal,
       // Claude signs thinking against everything before it; we trim old screenshots and outputs,
@@ -88,7 +89,7 @@ export async function startRun(sessionId: string, text: string, o: { goal?: stri
     });
     stream = (out as unknown as { fullStream: ReadableStream<Chunk> }).fullStream;
     await saveRun({
-      sessionId: s.id, title: s.title, profile: s.profile ?? null, presetId: s.presetId ?? null,
+      sessionId: s.id, userId: s.userId ?? null, title: s.title, profile: s.profile ?? null, presetId: s.presetId ?? null,
       modelConfigId: s.modelConfigId ?? null, goal: o.goal ?? text, status: 'running', steps: 0,
       integrationIds: s.integrationIds ?? null, instructions: s.instructions ?? null, autonomy: s.autonomy ?? null,
     });
@@ -105,7 +106,7 @@ export async function startRun(sessionId: string, text: string, o: { goal?: stri
 
 async function drive(s: Session, stream: ReadableStream<Chunk>, abort: AbortController, budgets: Budgets) {
   const ctx: Ctx = { step: 0, saveImage: saver(s) };
-  const secrets = await secretValues().catch(() => [] as string[]); // never shown in the step log or stored events
+  const secrets = await secretValues(s.userId).catch(() => [] as string[]); // never shown in the step log or stored events
   const cap = budgets.steps ?? 0;
   let lastReason: unknown;
   let failed = false;

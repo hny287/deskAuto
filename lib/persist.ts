@@ -4,7 +4,7 @@ import { isAutonomy, type Autonomy } from './autonomy';
 
 /** A session as stored: kept after the desktop closes (closedAt set), so it can be looked at and reopened. */
 export type RunRow = {
-  sessionId: string; title: string; profile: string | null; presetId: string | null; modelConfigId: string | null;
+  sessionId: string; userId?: string | null; title: string; profile: string | null; presetId: string | null; modelConfigId: string | null;
   goal: string | null; status: SessionStatus; steps: number;
   integrationIds?: string[] | null; instructions?: string | null; autonomy?: Autonomy | null;
   createdAt?: string; updatedAt?: string; closedAt?: string | null;
@@ -13,7 +13,7 @@ export type RunRow = {
 /** Create or replace a session's row (an open session: closed_at is cleared). */
 export async function saveRun(r: RunRow): Promise<void> {
   const row = {
-    title: r.title, profile: r.profile, preset_id: r.presetId, model_config_id: r.modelConfigId,
+    user_id: r.userId ?? null, title: r.title, profile: r.profile, preset_id: r.presetId, model_config_id: r.modelConfigId,
     goal: r.goal, status: r.status, steps: r.steps, updated_at: new Date().toISOString(), closed_at: null,
     integration_ids: JSON.stringify(r.integrationIds ?? null), instructions: r.instructions ?? '', autonomy: r.autonomy ?? null,
   };
@@ -30,11 +30,11 @@ export async function updateRun(sessionId: string, patch: Patch): Promise<void> 
   await (await db()).updateTable('sessions').set({ ...set, updated_at: new Date().toISOString() }).where('id', '=', sessionId).execute();
 }
 
-const COLUMNS = ['id', 'title', 'profile', 'preset_id', 'model_config_id', 'goal', 'status', 'steps', 'integration_ids', 'instructions', 'autonomy', 'created_at', 'updated_at', 'closed_at'] as const;
-type Row = { id: string; title: string; profile: string | null; preset_id: string | null; model_config_id: string | null; goal: string | null;
+const COLUMNS = ['id', 'user_id', 'title', 'profile', 'preset_id', 'model_config_id', 'goal', 'status', 'steps', 'integration_ids', 'instructions', 'autonomy', 'created_at', 'updated_at', 'closed_at'] as const;
+type Row = { id: string; user_id: string | null; title: string; profile: string | null; preset_id: string | null; model_config_id: string | null; goal: string | null;
   status: SessionStatus; steps: number; integration_ids: string[] | null; instructions: string; autonomy: string | null; created_at: Date; updated_at: Date; closed_at: Date | null };
 const toRun = (r: Row): RunRow => ({
-  sessionId: r.id, title: r.title, profile: r.profile, presetId: r.preset_id, modelConfigId: r.model_config_id,
+  sessionId: r.id, userId: r.user_id, title: r.title, profile: r.profile, presetId: r.preset_id, modelConfigId: r.model_config_id,
   goal: r.goal, status: r.status, steps: r.steps, integrationIds: r.integration_ids, instructions: r.instructions,
   autonomy: isAutonomy(r.autonomy) ? r.autonomy : null,
   createdAt: r.created_at.toISOString(), updatedAt: r.updated_at.toISOString(), closedAt: r.closed_at?.toISOString() ?? null,
@@ -53,8 +53,8 @@ export async function loadResumable(): Promise<RunRow[]> {
 }
 
 /** Closed sessions, newest first. */
-export async function listClosed(limit = 200): Promise<RunRow[]> {
-  const rows = await (await select()).where('closed_at', 'is not', null).orderBy('closed_at', 'desc').limit(limit).execute();
+export async function listClosed(userId: string, limit = 200): Promise<RunRow[]> {
+  const rows = await (await select()).where('user_id', '=', userId).where('closed_at', 'is not', null).orderBy('closed_at', 'desc').limit(limit).execute();
   return rows.map((r) => toRun(r as Row));
 }
 

@@ -123,19 +123,21 @@ export default function IntegrationsPage() {
     <div className="flex flex-wrap gap-6 px-4 py-6 md:px-7">
       <nav aria-label="Integrations" className="flex w-full flex-col gap-2 md:w-72">
         <h1 className="mb-1 text-[26px] font-bold">Integrations</h1>
+        <div className="flex flex-col gap-1 rounded-2xl border bg-card p-2">
         {items?.map((i) => {
           const pr = probes[i.id];
           const tone = !i.enabled ? 'bg-muted-foreground' : pr && pr !== 'running' && !pr.ok ? 'bg-destructive' : 'bg-primary';
           return (
             <button key={i.id} type="button" onClick={() => setSelected(i.id)}
-              className={cn('flex items-center gap-3 rounded-xl border border-transparent px-3 py-2.5 text-left', selected === i.id && 'border-border bg-card')}>
+              className={cn('flex items-center gap-3 rounded-xl border border-transparent px-3 py-2.5 text-left', selected === i.id && 'border-border bg-muted')}>
               <span aria-hidden className={cn('size-2 rounded-full', tone)} />
               <span className="grid min-w-0 flex-1"><span className="truncate font-semibold">{i.name}</span><span className="text-xs text-muted-foreground">{KIND[i.kind]}</span></span>
               {pr && pr !== 'running' && pr.ok && <span className="font-mono text-xs text-muted-foreground">{pr.tools.length}</span>}
             </button>
           );
         })}
-        {items && !items.length && <p className="text-sm text-muted-foreground">No integrations yet.</p>}
+        {items && !items.length && <p className="p-2 text-sm text-muted-foreground">No integrations yet.</p>}
+        </div>
         <div className="mt-2 flex flex-wrap gap-1.5">
           {(['mcp', 'search', 'http'] as Kind[]).map((k) => <Button key={k} size="sm" variant="outline" className="border-dashed" onClick={() => setAdding(k)}><Plus />{KIND[k]}</Button>)}
         </div>
@@ -167,8 +169,8 @@ export default function IntegrationsPage() {
               ))}
             </div>
           )}
-          <p className="text-sm text-muted-foreground">“Ask” stops the agent for your approval before the call. For autonomous sessions keep it only for tools you never want to run alone.</p>
-        </>) : <p className="text-muted-foreground">{items?.length ? 'Pick an integration.' : 'Add an MCP server, web search or an HTTP API for the agent to use beside the desktop.'}</p>}
+          <p className="rounded-xl border bg-card p-3 text-sm text-muted-foreground">“Ask” stops the agent for your approval before the call. For autonomous sessions keep it only for tools you never want to run alone.</p>
+        </>) : <p className="rounded-2xl border bg-card p-6 text-muted-foreground">{items?.length ? 'Pick an integration.' : 'Add an MCP server, web search or an HTTP API for the agent to use beside the desktop.'}</p>}
       </main>
       <AddDialog kind={adding} onClose={(saved) => { setAdding(null); if (saved) void load(); }} />
     </div>

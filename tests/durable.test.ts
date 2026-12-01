@@ -123,11 +123,12 @@ describe('durable runs', () => {
 describe('sessions in the database', () => {
   it('saves a session when it is created and keeps it, closed, after it is closed', async () => {
     const { listClosed } = await import('@/lib/persist');
-    const s = await createSession({ title: 'shopping', profile: 'home' });
-    expect(await loadRun(s.id)).toMatchObject({ title: 'shopping', profile: 'home', goal: null, closedAt: null });
+    const s = await createSession({ userId: 'u1', title: 'shopping', profile: 'home' });
+    expect(await loadRun(s.id)).toMatchObject({ userId: 'u1', title: 'shopping', profile: 'home', goal: null, closedAt: null });
     await killSession(s.id);
     expect((await loadRun(s.id))?.closedAt).toBeTruthy();
-    expect((await listClosed()).map((r) => r.sessionId)).toContain(s.id);
+    expect((await listClosed('u1')).map((r) => r.sessionId)).toContain(s.id);
+    expect((await listClosed('u2')).map((r) => r.sessionId)).not.toContain(s.id); // other people's history is not listed
   });
 
   it('reopens a closed session with its instructions, goal and step log', async () => {

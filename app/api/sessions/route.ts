@@ -2,18 +2,21 @@ import { createSession, listSessions, view, type NewSession } from '@/lib/sessio
 import { listClosed } from '@/lib/persist';
 import { isAutonomy } from '@/lib/autonomy';
 import { route } from '@/lib/http';
+import { requireUser } from '@/lib/auth';
 
 export const runtime = 'nodejs';
 
 /** Open desktops; with ?closed=1, past sessions from the database instead. */
 export const GET = route(async (req: Request) => {
-  if (new URL(req.url).searchParams.get('closed')) return Response.json(await listClosed());
-  return Response.json(await Promise.all(listSessions().map(view)), { headers: { 'x-max-sessions': String(Number(process.env.MAX_SESSIONS) || 3) } });
+  const me = await requireUser();
+  if (new URL(req.url).searchParams.get('closed')) return Response.json(await listClosed(me.id));
+  return Response.json(await Promise.all(listSessions(me.id).map(view)), { headers: { 'x-max-sessions': String(Number(process.env.MAX_SESSIONS) || 3) } });
 });
 
 export const POST = route(async (req: Request) => {
   const body = (await req.json().catch(() => ({}))) as NewSession;
   const s = await createSession({
+    userId: (await requireUser()).id,
     title: typeof body.title === 'string' ? body.title : undefined,
     profile: typeof body.profile === 'string' && /^[\w-]{1,40}$/.test(body.profile) ? body.profile : undefined,
     presetId: typeof body.presetId === 'string' ? body.presetId : undefined,
