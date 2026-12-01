@@ -32,3 +32,27 @@ describe('withheldResults', () => {
     expect(outputs(out)).toEqual([{ type: 'text', value: '[screenshot withheld after type_secret]' }, shot(2)]);
   });
 });
+
+describe('dropEarlierReasoning', () => {
+  it('drops thinking from exchanges before the latest user message and keeps the current one', async () => {
+    const { dropEarlierReasoning } = await import('@/lib/context');
+    const think = (t: string) => ({ type: 'reasoning', text: t, providerOptions: { anthropic: { signature: 'sig' } } });
+    const prompt = [
+      { role: 'system', content: 'S' },
+      { role: 'user', content: [{ type: 'text', text: 'first task' }] },
+      { role: 'assistant', content: [think('old'), { type: 'tool-call', toolCallId: 'a', toolName: 'x', input: {} }] },
+      { role: 'tool', content: [{ type: 'tool-result', toolCallId: 'a', toolName: 'x', output: { type: 'text', value: 'ok' } }] },
+      { role: 'assistant', content: [think('only thinking')] },
+      { role: 'user', content: [{ type: 'text', text: 'follow-up' }] },
+      { role: 'assistant', content: [think('current'), { type: 'tool-call', toolCallId: 'b', toolName: 'x', input: {} }] },
+      { role: 'tool', content: [{ type: 'tool-result', toolCallId: 'b', toolName: 'x', output: { type: 'text', value: 'ok' } }] },
+    ];
+    const out = dropEarlierReasoning(prompt as never) as unknown as typeof prompt;
+    const text = JSON.stringify(out);
+    expect(text).not.toContain('"old"');
+    expect(text).not.toContain('only thinking');
+    expect(text).toContain('"current"');
+    expect(out.filter((m) => m.role === 'assistant')).toHaveLength(2); // the thinking-only message is gone
+    expect(JSON.stringify(prompt)).toContain('"old"'); // input untouched
+  });
+});

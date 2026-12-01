@@ -102,3 +102,23 @@ export function withheldResults<P extends Prompt>(prompt: P, callIds: Set<string
   if (!callIds.size) return prompt;
   return mapResults(prompt, (r) => (callIds.has(r.toolCallId) ? { type: 'text', value: WITHHELD } : r.output)) as P;
 }
+
+/**
+ * Providers (Claude) sign thinking blocks against the system prompt they were written under. The system
+ * prompt changes between runs (notebook, session instructions), so replaying thinking from earlier
+ * exchanges is rejected. Keep thinking only after the latest user message (the exchange in progress,
+ * which tool use requires); drop it from everything before.
+ */
+export function dropEarlierReasoning<P extends Prompt>(prompt: P): P {
+  let lastUser = -1;
+  prompt.forEach((m, i) => { if (m.role === 'user') lastUser = i; });
+  if (lastUser < 0) return prompt;
+  const out: Message[] = [];
+  prompt.forEach((m, i) => {
+    if (i > lastUser || m.role !== 'assistant' || !Array.isArray(m.content)) { out.push(m); return; }
+    const content = (m.content as Part[]).filter((p) => p.type !== 'reasoning' && p.type !== 'redacted-reasoning');
+    if (content.length === (m.content as Part[]).length) out.push(m);
+    else if (content.length) out.push({ ...m, content });
+  });
+  return out as P;
+}

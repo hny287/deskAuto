@@ -1,14 +1,23 @@
 // The app server: Next.js plus each desktop's live view under /vnc/<sessionId>/ on the same port.
-// Listens on 127.0.0.1 only. Usage: node server.mjs [--dev]   (PORT, default 3000)
+// Listens on 127.0.0.1 unless HOST says otherwise. Usage: node server.mjs [--dev]   (PORT default 3000, HOST default 127.0.0.1)
 import { createServer } from 'node:http';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import next from 'next';
 import { createVncProxy } from './server/vnc-proxy.mjs';
 import { crossSite, hostAllowed } from './server/guard.mjs';
 
+// Read .env first (Node's built-in loader; variables already set win), so PORT, HOST and APP_PASSWORD apply here.
+try { process.loadEnvFile('.env'); } catch { /* no .env file */ }
+
 const dev = process.argv.includes('--dev');
 const port = Number(process.env.PORT) || 3000;
-const hostname = '127.0.0.1';
+const hostname = process.env.HOST || '127.0.0.1';
+
+// This app controls desktops and can run commands on this machine: never expose it without a password.
+if (!/^(127\.0\.0\.1|localhost|::1)$/.test(hostname) && !process.env.APP_PASSWORD) {
+  console.error(`Refusing to listen on ${hostname}: set APP_PASSWORD before exposing the app beyond localhost.`);
+  process.exit(1);
+}
 
 const app = next({ dev, hostname, port });
 await app.prepare();

@@ -46,12 +46,15 @@ describe.skipIf(!process.env.DOCKER_TESTS)('memory and context on a real desktop
     expect(await readNotebook(s.id)).toContain('Take five screenshots');
     expect(s.events.since(0).some((e) => e.type === 'notebook')).toBe(true);
 
+    // The system prompt stays the same for the whole run (providers bind thinking signatures to it).
+    const systems = model.doStreamCalls.map((c) => JSON.stringify((c.prompt as { role: string }[]).filter((m) => m.role === 'system')));
+    expect(new Set(systems).size).toBe(1);
     const prompt = model.doStreamCalls.at(-1)!.prompt as { role: string; content: unknown }[];
     const last = JSON.stringify(prompt);
     const images = prompt.flatMap((m) => (Array.isArray(m.content) ? m.content : []))
       .flatMap((p: { type?: string; output?: { type?: string; value?: unknown } }) => (p.type === 'tool-result' && p.output?.type === 'content' && Array.isArray(p.output.value) ? p.output.value : []))
       .filter((p: { type?: string }) => p.type === 'file' || p.type === 'media');
-    expect(last).toContain('Take five screenshots'); // notebook in the system prompt
+    expect(last).toContain('Take five screenshots'); // the notebook the agent wrote is still in view
     expect(images).toHaveLength(3);
     expect(last).toContain('earlier screenshot, no longer shown');
     expect(last).toContain('/home/user/.agent/out/big.txt');
