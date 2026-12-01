@@ -1,0 +1,45 @@
+import type { LanguageModel } from 'ai';
+import { Memory } from '@mastra/memory';
+import { HttpError } from './http';
+import { resolveModel } from './providers/configs';
+import { storage, vector } from './storage';
+import type { Preset } from './types';
+
+export const LONG_TERM_TEMPLATE = `# About the user
+# Preferences
+# Sites and logins (names only, never secrets)
+# Reusable know-how
+`;
+
+/**
+ * Mastra Memory, four layers: session history compacted by Observational Memory (observer +
+ * reflector, thresholds scaled to the model's window), long-term working memory per profile,
+ * and cross-session recall. The notebook is ours (lib/notebook) and is never compacted.
+ */
+export function memoryOptions(o: { contextWindow: number; observer: LanguageModel; canEmbed: boolean }) {
+  return {
+    observationalMemory: {
+      model: o.observer as never,
+      observation: { messageTokens: Math.round(0.3 * o.contextWindow) },
+      reflection: { observationTokens: Math.round(0.2 * o.contextWindow) },
+      retrieval: { vector: o.canEmbed, scope: 'resource' as const },
+    },
+    workingMemory: { enabled: true, scope: 'resource' as const, template: LONG_TERM_TEMPLATE },
+    semanticRecall: o.canEmbed ? { topK: 5, messageRange: 2, scope: 'resource' as const } : (false as const),
+  };
+}
+
+/** Build the memory for one run. Without an embedding model, recall falls back to non-vector browsing. */
+export async function buildMemory(o: { contextWindow: number; agentModel: LanguageModel; preset?: Preset }): Promise<Memory> {
+  const observer = await resolveModel('observer', { preset: o.preset }).then((r) => r.model as LanguageModel, () => o.agentModel);
+  const embedder = await resolveModel('embedder', { preset: o.preset }).then((r) => r.model, (e) => {
+    if (e instanceof HttpError) return undefined;
+    throw e;
+  });
+  const options = memoryOptions({ contextWindow: o.contextWindow, observer, canEmbed: !!embedder });
+  return new Memory({
+    storage: storage(),
+    ...(embedder ? { vector: vector(), embedder: embedder as never } : {}),
+    options: options as never,
+  });
+}

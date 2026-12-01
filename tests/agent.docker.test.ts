@@ -22,7 +22,15 @@ const model = new MockLanguageModelV4({
     return { stream: simulateReadableStream({ chunks: [{ type: 'stream-start', warnings: [] }, ...parts, { type: 'finish', finishReason: { unified: reason, raw: reason }, usage }] as never[] }) };
   },
 });
-vi.mock('@/lib/providers/configs', () => ({ resolveModel: async () => ({ config: { id: 'mock' }, model }) }));
+vi.mock('@/lib/providers/configs', async () => {
+  const { HttpError } = await import('@/lib/http');
+  return {
+    resolveModel: async (role: string) => {
+      if (role === 'embedder') throw new HttpError(400, 'no model configured for embedder');
+      return { config: { id: 'mock', contextWindow: 1_000_000 }, model };
+    },
+  };
+});
 
 import { createSession, killSession, listSessions } from '@/lib/sessions';
 import { startRun } from '@/lib/runs';

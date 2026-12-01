@@ -62,6 +62,10 @@ class DockerProcessHandle extends ProcessHandle {
     return true;
   }
 
+  async closeStdin() {
+    this.child.stdin?.end();
+  }
+
   async sendStdin(data: string) {
     if (!this.child.stdin) throw new Error(`process ${this.pid} has no stdin`);
     await new Promise<void>((res, rej) => this.child.stdin!.write(data, (e) => (e ? rej(e) : res())));

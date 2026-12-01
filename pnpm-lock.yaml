@@ -26,6 +26,9 @@ importers:
       '@ai-sdk/openai-compatible':
         specifier: ^3.0.97
         version: 3.0.97(zod@3.25.76)
+      '@libsql/client':
+        specifier: 0.18.0
+        version: 0.18.0
       '@mastra/core':
         specifier: ^1.86.0
         version: 1.86.0(@grpc/grpc-js@1.14.7)(ai@7.0.185(zod@3.25.76))(zod@3.25.76)

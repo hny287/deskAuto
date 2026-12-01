@@ -17,6 +17,7 @@
     "@ai-sdk/google": "^4.0.129",
     "@ai-sdk/openai": "^4.0.126",
     "@ai-sdk/openai-compatible": "^3.0.97",
+    "@libsql/client": "0.18.0",
     "@mastra/core": "^1.86.0",
     "@mastra/libsql": "^1.32.0",
     "@mastra/mcp": "^2.11.0",

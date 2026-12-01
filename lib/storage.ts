@@ -1,13 +1,7 @@
-import { mkdirSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { LibSQLStore, LibSQLVector } from '@mastra/libsql';
 import { Memory } from '@mastra/memory';
 
-const url = () => {
-  const dir = resolve(process.env.DATA_DIR ?? './data');
-  mkdirSync(dir, { recursive: true });
-  return `file:${dir}/app.db`;
-};
+import { dbUrl as url } from './db';
 
 const g = globalThis as typeof globalThis & { __cuaStore?: { store?: LibSQLStore; vector?: LibSQLVector; memory?: Memory } };
 const st = (g.__cuaStore ??= {});
