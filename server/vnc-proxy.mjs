@@ -22,8 +22,14 @@ export function createVncProxy(portOf) {
       const r = route(req.url);
       if (!r) return false;
       if (!r.port) { res.writeHead(404, { 'content-type': 'text/plain' }).end('No such desktop.'); return true; }
-      const up = http.request({ host: '127.0.0.1', port: r.port, path: r.path, method: req.method, headers: { ...req.headers, host: `127.0.0.1:${r.port}` } }, (u) => {
-        res.writeHead(u.statusCode ?? 502, u.headers);
+      // Never cached: desktops of different image versions share these URLs (a reopened session keeps its id),
+      // and a cached page from one noVNC version breaks the next one's scripts.
+      const { 'if-none-match': _inm, 'if-modified-since': _ims, ...fwd } = req.headers;
+      void _inm; void _ims;
+      const up = http.request({ host: '127.0.0.1', port: r.port, path: r.path, method: req.method, headers: { ...fwd, host: `127.0.0.1:${r.port}` } }, (u) => {
+        const { etag: _e, 'last-modified': _lm, ...headers } = u.headers;
+        void _e; void _lm;
+        res.writeHead(u.statusCode ?? 502, { ...headers, 'cache-control': 'no-store' });
         u.pipe(res);
       });
       up.on('error', () => { if (!res.headersSent) res.writeHead(502, { 'content-type': 'text/plain' }); res.end('Desktop not reachable.'); });
