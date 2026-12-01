@@ -10,6 +10,13 @@
 
 **Spec:** https://claude.ai/artifact/R5tmJhvgUvhbar99X3awBJ ("Computer-Use Agent — PoC Spec"). Reference code: `/root/memlane` (`packages/ai/src/catalog.ts`, `packages/agents/src/ai-settings.ts`, `connectors.ts`, `web.ts`).
 
+## Execution Notes (updated during the build)
+
+- Execution: Task 1 ran subagent-driven; from Task 2 on the plan runs natively (one executor, TDD per task, one whole-branch review at the end). Progress and rulings live in the ledger at `.superpowers/sdd/2026-12-01-computer-use-agent-phase1/progress.md`.
+- Task 1 done (`c842f02..07db26b`). Deviations kept: `vitest.config.mts` (avoids CJS/ESM warning); `!.env.example` in `.gitignore`; `pnpm-workspace.yaml` disables native builds for `cpu-features`, `protobufjs`, `ssh2`; `APP_SECRET` must be ≥ 16 chars; `unseal` returns `null` for unprefixed values; middleware uses a timing-safe compare and rejects malformed or colon-less Basic credentials with 401.
+- Rulings from the pre-flight scan: `lib/types.ts` holds shared types (Task 1 creates it, Task 4 adds `SessionEvent`, Task 6 adds a minimal `Preset` that Task 13 extends); Task 7 creates `lib/prompt-base.ts`; Tasks 10 and 12 may edit `lib/agent.ts` and `lib/runs.ts` to register tools; the eval's 2-hour soak runs only with `--soak`.
+- No model credentials are available in the build environment, so model-dependent tests stay opt-in until Azure keys are set.
+
 ## Global Constraints
 
 - Listen on `127.0.0.1` only (`next start -H 127.0.0.1`); every route file exports `runtime = 'nodejs'`.
