@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/sandbox/docker', () => ({
-  DockerDesktopSandbox: class { containerId = 'c'; constructor(public o: unknown) {} async start() {} async destroy() {} async streamUrl() { return 'http://127.0.0.1:1/vnc.html?p=1'; } },
+  DockerDesktopSandbox: class { containerId = 'c'; constructor(public o: unknown) {} async start() {} async destroy() {} async streamUrl() { return 'http://127.0.0.1:1/vnc.html?p=1'; } info() { return { containerId: 'c', novncPort: 1, cdpPort: 2 }; } },
   dockerClient: () => ({}),
 }));
 const seen: { maxSteps?: number; aborted: () => boolean }[] = [];

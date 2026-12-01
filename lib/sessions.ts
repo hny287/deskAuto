@@ -167,6 +167,8 @@ export async function shutdownAll(): Promise<void> {
 
 /** The live view through the app's own port (server.mjs proxies /vnc/<id>/ to the desktop's noVNC). */
 async function viewerUrl(s: Session): Promise<string> {
+  // A desktop still starting has no viewer yet: listing it must not fail the whole list.
+  try { s.sandbox.info(); } catch { return ''; }
   const query = new URL(await s.sandbox.streamUrl()).search.slice(1);
   return `/vnc/${s.id}/vnc.html?${query}&path=${encodeURIComponent(`vnc/${s.id}/websockify`)}`;
 }

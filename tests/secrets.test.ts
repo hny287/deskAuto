@@ -7,7 +7,7 @@ vi.mock('@/lib/sandbox/docker', () => ({
     containerId = 'c';
     computer = { type: async (t: string) => { typed.push(t); } };
     constructor(public o: unknown) {}
-    async start() {} async destroy() {} async streamUrl() { return 'http://127.0.0.1:1/vnc.html?password=p'; }
+    async start() {} async destroy() {} async streamUrl() { return 'http://127.0.0.1:1/vnc.html?password=p'; } info() { return { containerId: 'c', novncPort: 1, cdpPort: 2 }; }
   },
   dockerClient: () => ({
     listVolumes: async () => ({ Volumes: [...volumes].map((Name) => ({ Name })) }),

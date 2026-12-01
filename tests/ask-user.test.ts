@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/sandbox/docker', () => ({
-  DockerDesktopSandbox: class { containerId = 'c'; constructor(public o: unknown) {} async start() {} async destroy() {} async streamUrl() { return 'u'; } },
+  DockerDesktopSandbox: class { containerId = 'c'; constructor(public o: unknown) {} async start() {} async destroy() {} async streamUrl() { return 'u'; } info() { return { containerId: 'c', novncPort: 1, cdpPort: 2 }; } },
   dockerClient: () => ({}),
 }));
 vi.mock('@/lib/persist', () => ({ appendEvent: () => {}, flushEvents: async () => {}, saveRun: async () => {}, updateRun: async () => {}, loadEvents: async () => [] }));

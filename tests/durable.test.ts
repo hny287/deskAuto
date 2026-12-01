@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 
 vi.mock('@/lib/sandbox/docker', () => ({
-  DockerDesktopSandbox: class { containerId = 'c'; constructor(public o: { sessionId: string; profile?: string }) {} async start() { await (globalThis as { __onStart?: (id: string) => Promise<void> }).__onStart?.(this.o.sessionId); } async destroy() {} async streamUrl() { return 'u'; } },
+  DockerDesktopSandbox: class { containerId = 'c'; constructor(public o: { sessionId: string; profile?: string }) {} async start() { await (globalThis as { __onStart?: (id: string) => Promise<void> }).__onStart?.(this.o.sessionId); } async destroy() {} async streamUrl() { return 'u'; } info() { return { containerId: 'c', novncPort: 1, cdpPort: 2 }; } },
   dockerClient: () => ({}),
 }));
 const streamed: { text: string; thread: string }[] = [];

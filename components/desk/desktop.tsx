@@ -1,8 +1,12 @@
 'use client';
+import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/utils';
 
-const viewUrl = (url: string, control: boolean) =>
-  control ? url.replace('&view_only=1', '') : url.includes('view_only=1') ? url : `${url}&view_only=1`;
+// Always say it explicitly: noVNC saves view_only in localStorage, so leaving it out keeps the last value.
+const viewUrl = (url: string, control: boolean) => {
+  const u = url.replace(/&view_only=[01]/g, '');
+  return `${u}&view_only=${control ? 0 : 1}`;
+};
 
 /**
  * The live desktop (noVNC through the app's own port). View-only unless you take over;
@@ -23,8 +27,12 @@ export function Desktop({ url, title, control = false, interactive = true, fit =
   return (
     <div className={cn('relative overflow-hidden rounded-xl bg-muted', fit && 'mx-auto', className)}
       style={{ aspectRatio: '16 / 10', width: fit ? 'min(100%, calc((100vh - 290px) * 1.6))' : undefined }}>
-      <iframe key={String(control)} title={`Live desktop: ${title}`} src={viewUrl(url, control)} tabIndex={interactive ? 0 : -1} onLoad={hideToolbar}
-        className={cn('absolute inset-0 size-full border-0', !interactive && 'pointer-events-none')} />
+      {url ? (
+        <iframe key={String(control)} title={`Live desktop: ${title}`} src={viewUrl(url, control)} tabIndex={interactive ? 0 : -1} onLoad={hideToolbar}
+          className={cn('absolute inset-0 size-full border-0', !interactive && 'pointer-events-none')} />
+      ) : (
+        <span className="absolute inset-0 grid place-items-center text-sm text-muted-foreground"><span className="flex items-center gap-2"><Spinner />Starting the desktop…</span></span>
+      )}
       {control && <span className="pointer-events-none absolute right-3 top-3 rounded-full bg-needs-you px-3 py-1 text-xs font-semibold text-background">You have control</span>}
       {children}
     </div>

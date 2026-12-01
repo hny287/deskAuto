@@ -14,6 +14,7 @@ vi.mock('@/lib/sandbox/docker', () => ({
     async start() {}
     async destroy() {}
     async streamUrl() { return 'http://127.0.0.1:1/vnc.html'; }
+    info() { return { containerId: this.containerId, novncPort: 1, cdpPort: 2 }; }
   },
   dockerClient: () => ({
     listContainers: async (q: { filters: { label: string[] } }) => {
@@ -104,5 +105,15 @@ describe('sessions', () => {
     await createSession({ profile: 'sales' });
     await expect(createSession({ profile: 'sales' })).rejects.toMatchObject({ status: 409 });
     await expect(createSession({ profile: 'other' })).resolves.toBeTruthy();
+  });
+});
+
+describe('listing while a desktop starts', () => {
+  it('a desktop that has not started yet lists with no viewer instead of failing the list', async () => {
+    const { view } = await import('@/lib/sessions');
+    const s = await createSession({});
+    const info = s.sandbox.info;
+    (s.sandbox as unknown as { info: () => never }).info = () => { throw new Error('sandbox not started'); };
+    try { expect((await view(s)).streamUrl).toBe(''); } finally { (s.sandbox as unknown as { info: typeof info }).info = info; }
   });
 });
