@@ -121,11 +121,17 @@ export async function shutdownAll(): Promise<void> {
   await Promise.all(listSessions().map((s) => killSession(s.id, { keepRun: true })));
 }
 
+/** The live view through the app's own port (server.mjs proxies /vnc/<id>/ to the desktop's noVNC). */
+async function viewerUrl(s: Session): Promise<string> {
+  const query = new URL(await s.sandbox.streamUrl()).search.slice(1);
+  return `/vnc/${s.id}/vnc.html?${query}&path=${encodeURIComponent(`vnc/${s.id}/websockify`)}`;
+}
+
 /** What the browser sees: no sandbox internals. */
 export async function view(s: Session) {
   return {
     id: s.id, title: s.title, status: s.status, profile: s.profile ?? null,
     presetId: s.presetId ?? null, modelConfigId: s.modelConfigId ?? null, integrationIds: s.integrationIds ?? null,
-    streamUrl: await s.sandbox.streamUrl(), lastActiveAt: s.lastActiveAt,
+    streamUrl: await viewerUrl(s), lastActiveAt: s.lastActiveAt,
   };
 }

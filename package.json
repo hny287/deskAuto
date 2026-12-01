@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev --turbopack",
+    "dev": "node server.mjs --dev",
     "build": "next build --turbopack",
-    "start": "next start -H 127.0.0.1",
+    "start": "NODE_ENV=production node server.mjs",
     "lint": "eslint",
     "test": "vitest run",
     "image": "docker build -t cua-desktop:latest docker/desktop"
