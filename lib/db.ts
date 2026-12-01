@@ -4,6 +4,7 @@
  */
 import { Kysely, PostgresDialect, sql, type ColumnType } from 'kysely';
 import { Pool } from 'pg';
+import { reseal } from './store';
 import type { Budgets, SessionEvent, SessionStatus } from './types';
 
 /** jsonb columns: written as JSON text, read back parsed. */
@@ -128,6 +129,25 @@ async function migrate(db: Kysely<DB>, schema: string) {
     .addPrimaryKeyConstraint('events_pk', ['session_id', 'seq'])
     .execute();
   await importOldLayout(db.withSchema(schema), schema);
+  if (process.env.APP_SECRET) await upgradeSealed(db.withSchema(schema));
+}
+
+/** Re-seal values the first release sealed (enc:v1:, sha256 key) with the scrypt-derived key. */
+export async function upgradeSealed(db: Kysely<DB>): Promise<void> {
+  for (const r of await db.selectFrom('secrets').select(['name', 'value']).where('value', 'like', 'enc:v1:%').execute()) {
+    const v = reseal(r.value);
+    if (v) await db.updateTable('secrets').set({ value: v }).where('name', '=', r.name).execute();
+  }
+  for (const r of await db.selectFrom('integrations').select(['id', 'secrets']).where('secrets', 'like', 'enc:v1:%').execute()) {
+    const v = reseal(r.secrets);
+    if (v) await db.updateTable('integrations').set({ secrets: v }).where('id', '=', r.id).execute();
+  }
+  for (const r of await db.selectFrom('model_configs').select(['id', 'credentials']).execute()) {
+    const next = Object.fromEntries(Object.entries(r.credentials).map(([k, v]) => [k, reseal(v) ?? v]));
+    if (JSON.stringify(next) !== JSON.stringify(r.credentials)) {
+      await db.updateTable('model_configs').set({ credentials: JSON.stringify(next) }).where('id', '=', r.id).execute();
+    }
+  }
 }
 
 /** One time: copy the first release's settings blob and runs table into the tables above, then drop them. */
