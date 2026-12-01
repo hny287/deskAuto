@@ -63,7 +63,7 @@ export function setStatus(s: Session, status: SessionStatus) {
 }
 
 /** restore: used when resuming after a restart — same session id (same memory thread) and its past events. */
-export async function createSession(i: NewSession, restore?: { id: string; history: SessionEvent[] }): Promise<Session> {
+export async function createSession(i: NewSession, restore?: { id: string; history: SessionEvent[]; reason?: 'reopened' | 'resumed' }): Promise<Session> {
   if (sessions.size >= maxSessions()) throw new HttpError(429, `At most ${maxSessions()} desktops can run at once (MAX_SESSIONS).`);
   if (i.profile && listSessions().some((x) => x.profile === i.profile)) {
     throw new HttpError(409, `A desktop is already open on the "${i.profile}" profile. Two desktops cannot share one profile.`);
@@ -95,6 +95,7 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
     throw e;
   }
   s.events.subscribe((e) => appendEvent(id, e));
+  if (restore?.reason) s.events.push({ type: 'desktop', reason: restore.reason }); // marks where the new desktop's activity starts
   try {
     await s.sandbox.start();
   } catch (e) {
@@ -167,12 +168,15 @@ export async function shutdownAll(): Promise<void> {
   await Promise.all(listSessions().map((s) => killSession(s.id, { keepRun: true })));
 }
 
-/** The live view through the app's own port (server.mjs proxies /vnc/<id>/ to the desktop's noVNC). */
+/**
+ * The live view through the app's own port (server.mjs proxies /live/<id>/ to the desktop's noVNC).
+ * It moved from /vnc/: browsers had cached an older noVNC's scripts there, which broke the newer one.
+ */
 async function viewerUrl(s: Session): Promise<string> {
   // A desktop still starting has no viewer yet: listing it must not fail the whole list.
   try { s.sandbox.info(); } catch { return ''; }
   const query = new URL(await s.sandbox.streamUrl()).search.slice(1);
-  return `/vnc/${s.id}/vnc.html?${query}&path=${encodeURIComponent(`vnc/${s.id}/websockify`)}`;
+  return `/live/${s.id}/vnc.html?${query}&path=${encodeURIComponent(`live/${s.id}/websockify`)}`;
 }
 
 /** What the browser sees: no sandbox internals. */

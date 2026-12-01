@@ -1,13 +1,13 @@
-// Serves each desktop's noVNC (page + WebSocket) under /vnc/<sessionId>/ on the app's own port,
+// Serves each desktop's noVNC (page + WebSocket) under /live/<sessionId>/ on the app's own port,
 // so one port (or one SSH tunnel) carries the whole app. Plain JS: loaded by server.mjs before Next.
 import http from 'node:http';
 import net from 'node:net';
 
-const PREFIX = /^\/vnc\/([\w-]{1,64})(\/.*)?$/;
+const PREFIX = /^\/live\/([\w-]{1,64})(\/.*)?$/;
 
 /** @param {(sessionId: string) => number | undefined} portOf */
 export function createVncProxy(portOf) {
-  /** Returns the upstream port and the path to forward, or null when this isn't a /vnc/ path. */
+  /** Returns the upstream port and the path to forward, or null when this isn't a /live/ path. */
   const route = (url) => {
     const m = PREFIX.exec((url ?? '').split('?')[0]);
     if (!m) return null;

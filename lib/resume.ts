@@ -16,7 +16,7 @@ export async function resumeRuns(): Promise<string[]> {
       const s = await createSession(
         { userId: r.userId ?? undefined, title: r.title, profile: r.profile ?? undefined, presetId: r.presetId ?? undefined, modelConfigId: r.modelConfigId ?? undefined,
           integrationIds: r.integrationIds ?? undefined, autonomy: r.autonomy ?? undefined },
-        { id: r.sessionId, history: await loadEvents(r.sessionId) },
+        { id: r.sessionId, history: await loadEvents(r.sessionId), reason: 'resumed' },
       );
       if (r.instructions) s.instructions = r.instructions;
       await startRun(r.sessionId, `${r.goal ?? ''}\n\n${RESUME_PROMPT}`, { goal: r.goal ?? '' });

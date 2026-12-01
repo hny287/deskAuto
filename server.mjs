@@ -1,4 +1,4 @@
-// The app server: Next.js plus each desktop's live view under /vnc/<sessionId>/ on the same port.
+// The app server: Next.js plus each desktop's live view under /live/<sessionId>/ on the same port.
 // Listens on 127.0.0.1 unless HOST says otherwise. Usage: node server.mjs [--dev]   (PORT default 3000, HOST default 127.0.0.1)
 import { createServer } from 'node:http';
 import next from 'next';
@@ -37,14 +37,14 @@ async function vncRefusal(req, upgrade) {
   if (upgrade && crossSite(req.method ?? 'GET', header(req))) return [403, 'Cross-site request refused.'];
   const who = await verifyToken(readCookie(req.headers.cookie), process.env.APP_SECRET);
   if (!who) return [401, 'Sign in required.'];
-  const id = /^\/vnc\/([^/?]+)/.exec(req.url ?? '')?.[1];
+  const id = /^\/live\/([^/?]+)/.exec(req.url ?? '')?.[1];
   const s = id ? globalThis.__cua?.sessions?.get(decodeURIComponent(id)) : undefined;
   if (s && s.userId && s.userId !== who.u) return [404, 'No such desktop.'];
   return null;
 }
 
 const server = createServer((req, res) => {
-  if (req.url?.startsWith('/vnc/')) {
+  if (req.url?.startsWith('/live/')) {
     void vncRefusal(req, false).then((no) => {
       if (no) res.writeHead(no[0]).end(no[1]);
       else if (!proxy.request(req, res)) handle(req, res);
@@ -55,7 +55,7 @@ const server = createServer((req, res) => {
 });
 // WebSocket upgrades for the live view: host, origin and password checks as for pages.
 server.on('upgrade', (req, socket, head) => {
-  if (req.url?.startsWith('/vnc/')) {
+  if (req.url?.startsWith('/live/')) {
     void vncRefusal(req, true).then((no) => {
       if (no) socket.end(`HTTP/1.1 ${no[0]} ${no[0] === 401 ? 'Unauthorized' : 'Forbidden'}\r\n\r\n`);
       else if (!proxy.upgrade(req, socket, head)) socket.destroy();

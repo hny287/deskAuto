@@ -30,25 +30,28 @@ const get = (path: string) => fetch(`http://127.0.0.1:${port}${path}`).then(asyn
 
 describe('noVNC through the app port', () => {
   it('forwards page requests to the session desktop, stripping the prefix', async () => {
-    expect(await get('/vnc/s1/vnc.html?autoconnect=1')).toEqual([200, 'ok-/vnc.html?autoconnect=1']);
+    expect(await get('/live/s1/vnc.html?autoconnect=1')).toEqual([200, 'ok-/vnc.html?autoconnect=1']);
   });
   it('never lets the browser cache the viewer (desktops of different versions share its URLs)', async () => {
-    const r = await fetch(`http://127.0.0.1:${port}/vnc/s1/app/ui.js`, { headers: { 'if-none-match': '"v1"' } });
+    const r = await fetch(`http://127.0.0.1:${port}/live/s1/app/ui.js`, { headers: { 'if-none-match': '"v1"' } });
     expect(r.status).toBe(200); // the browser's "I have it" is not passed on
     expect(r.headers.get('cache-control')).toBe('no-store');
     expect(r.headers.get('etag')).toBeNull();
     expect(r.headers.get('last-modified')).toBeNull();
   });
+  it('the old /vnc/ addresses are no longer served (browsers cached an older noVNC there)', async () => {
+    expect(await get('/vnc/s1/vnc.html')).toEqual([200, 'next']);
+  });
   it('leaves other paths to Next.js', async () => {
     expect(await get('/api/sessions')).toEqual([200, 'next']);
   });
   it('404s for an unknown session', async () => {
-    expect((await get('/vnc/nope/vnc.html'))[0]).toBe(404);
+    expect((await get('/live/nope/vnc.html'))[0]).toBe(404);
   });
   it('tunnels the WebSocket upgrade both ways', async () => {
     const got = await new Promise<string>((resolve, reject) => {
       const s = net.connect(port, '127.0.0.1', () => {
-        s.write('GET /vnc/s1/websockify HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n');
+        s.write('GET /live/s1/websockify HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n');
         s.write('ping');
       });
       let buf = '';

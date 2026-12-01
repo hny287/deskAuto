@@ -20,27 +20,41 @@ const LAYER: Record<Layer, { icon: typeof Globe; tone: string }> = {
   other: { icon: Wrench, tone: 'text-muted-foreground' },
 };
 
-type Tool = { kind: 'tool'; key: string; n: number; name: string; args: unknown; result?: { ok: boolean; summary: string; screenshotId?: string } };
+const GAP_MS = 30 * 60_000;
+/** 17:27; with a date when it is not today (or when asked, for dividers). */
+function clock(at: string, withDate = false) {
+  const d = new Date(at);
+  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return withDate || d.toDateString() !== new Date().toDateString() ? `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${time}` : time;
+}
+
+type Tool = { kind: 'tool'; key: string; n: number; at: string; name: string; args: unknown; result?: { ok: boolean; summary: string; screenshotId?: string } };
 type Row =
   | { kind: 'user'; key: string; text: string }
   | { kind: 'agent'; key: string; text: string }
   | Tool
   | { kind: 'pending'; key: string; item: Pending; done: boolean }
-  | { kind: 'note'; key: string; text: string; tone: 'muted' | 'danger' };
+  | { kind: 'note'; key: string; at: string; text: string; tone: 'muted' | 'danger' }
+  | { kind: 'divider'; key: string; at: string; text: string };
 
 /** The event stream as a conversation: your messages, the agent's words, its steps (Trace) and its questions. */
 function rows(events: SessionEvent[]): Row[] {
   const out: Row[] = [];
   const tools = new Map<string, Tool>();
   let n = 0;
+  let last: string | null = null;
   for (const e of events) {
-    if (e.type === 'user') out.push({ kind: 'user', key: `u${e.seq}`, text: e.text });
+    // A long pause (older sessions have no reopen marker) also gets a divider.
+    if (last && e.type !== 'desktop' && Date.parse(e.at) - Date.parse(last) >= GAP_MS) out.push({ kind: 'divider', key: `g${e.seq}`, at: e.at, text: 'Later' });
+    last = e.at;
+    if (e.type === 'desktop') out.push({ kind: 'divider', key: `d${e.seq}`, at: e.at, text: e.reason === 'reopened' ? 'Reopened on a new desktop' : 'Resumed after a restart' });
+    else if (e.type === 'user') out.push({ kind: 'user', key: `u${e.seq}`, text: e.text });
     else if (e.type === 'text') {
       const last = out.at(-1);
       if (last?.kind === 'agent') last.text += e.delta;
       else out.push({ kind: 'agent', key: `t${e.seq}`, text: e.delta });
     } else if (e.type === 'tool') {
-      const r: Tool = { kind: 'tool', key: e.callId, n: ++n, name: e.name, args: e.args };
+      const r: Tool = { kind: 'tool', key: e.callId, n: ++n, at: e.at, name: e.name, args: e.args };
       tools.set(e.callId, r); out.push(r);
     } else if (e.type === 'ask_user' || e.type === 'approval') {
       const item: Pending = e.type === 'ask_user'
@@ -53,11 +67,11 @@ function rows(events: SessionEvent[]): Row[] {
       for (const c of out) if (c.kind === 'pending' && c.item.callId === e.callId) c.done = true;
     } else if (e.type === 'status' && e.status !== 'running' && e.status !== 'waiting_for_user' && e.status !== 'starting') {
       for (const c of out) if (c.kind === 'pending') c.done = true;
-      out.push({ kind: 'note', key: `s${e.seq}`, text: statusLabel(e.status), tone: e.status === 'error' || e.status === 'dead' ? 'danger' : 'muted' });
+      out.push({ kind: 'note', key: `s${e.seq}`, at: e.at, text: statusLabel(e.status), tone: e.status === 'error' || e.status === 'dead' ? 'danger' : 'muted' });
     } else if (e.type === 'compaction') {
-      out.push({ kind: 'note', key: `c${e.seq}`, text: `Memory compacted: ${e.before} → ${e.after} messages`, tone: 'muted' });
+      out.push({ kind: 'note', key: `c${e.seq}`, at: e.at, text: `Memory compacted: ${e.before} → ${e.after} messages`, tone: 'muted' });
     } else if (e.type === 'error') {
-      out.push({ kind: 'note', key: `e${e.seq}`, text: e.message, tone: 'danger' });
+      out.push({ kind: 'note', key: `e${e.seq}`, at: e.at, text: e.message, tone: 'danger' });
     }
   }
   return out;
@@ -73,7 +87,7 @@ function Step({ r, sessionId, running }: { r: Tool; sessionId: string; running: 
         <TraceLine status={status}>
           <TraceIcon className={cn(r.result?.ok !== false && layer.tone)}><Icon /></TraceIcon>
           <TraceTitle><span className="font-mono">{toolLabel(r.name)}</span> <span className="text-muted-foreground">{argText(r.args)}</span></TraceTitle>
-          <TraceDescription className="font-mono">#{r.n}</TraceDescription>
+          <TraceDescription className="font-mono">#{r.n} · {clock(r.at)}</TraceDescription>
         </TraceLine>
       </TraceCollapsibleTrigger>
       <TraceCollapsibleContent>
@@ -117,7 +131,10 @@ export function StepFeed({ sessionId, events, running, pendingBelow, className }
                 ? <Marker key={r.key}><Hand className="text-needs-you" /><MarkerContent className="text-needs-you">{r.item.kind === 'ask' ? r.item.question : `Wants to run ${toolLabel(r.item.name)}`} · answer below</MarkerContent></Marker>
                 : <PendingCard key={r.key} item={r.item} title="Needs you" />;
           }
-          return <Marker key={r.key} variant="separator" className={cn('text-xs', r.tone === 'danger' && 'text-destructive')}><MarkerContent>{r.text}</MarkerContent></Marker>;
+          if (r.kind === 'divider') return (
+            <Marker key={r.key} variant="separator" className="my-2 text-xs font-semibold text-foreground"><MarkerContent>{r.text} · {clock(r.at, true)}</MarkerContent></Marker>
+          );
+          return <Marker key={r.key} variant="separator" className={cn('text-xs', r.tone === 'danger' && 'text-destructive')}><MarkerContent><span className="font-mono">{clock(r.at)}</span> · {r.text}</MarkerContent></Marker>;
         })}
         {!list.length && <p className="text-sm text-muted-foreground">Steps appear here as the agent works.</p>}
       </Trace>
