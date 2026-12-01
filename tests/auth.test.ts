@@ -15,7 +15,7 @@ beforeAll(async () => {
   process.env.APP_PASSWORD = 'setup-code-123';
   // Data from before there were accounts: it must become the owner's at setup.
   const k = await db();
-  await k.insertInto('sessions').values({ id: 'old-1', title: 'old', status: 'idle', integration_ids: 'null', profile: null, preset_id: null, model_config_id: null, goal: 'g' }).execute();
+  await k.insertInto('sessions').values({ id: 'old-1', title: 'old', status: 'idle', integration_ids: 'null', profile: null, preset_id: null, model_config_id: null, goal: 'g', instructions: '', steps: 0 }).execute();
   await k.insertInto('secrets').values({ name: 'old_pw', value: 'enc:v2:x' }).execute();
 });
 

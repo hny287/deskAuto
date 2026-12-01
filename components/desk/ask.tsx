@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import {
   Questionnaire, QuestionnaireActions, QuestionnaireChoice, QuestionnaireChoices, QuestionnaireInput, QuestionnaireItem,
   QuestionnaireSkip, QuestionnaireSubmit, QuestionnaireTitle,
@@ -32,6 +33,7 @@ export function AskCard({ item, title, compact, className, onDone }: { item: Ext
     finally { setBusy(false); }
   };
   const choices = item.choices ?? [];
+  if (item.secretName) return <SecretAsk item={item} title={title} className={className} onDone={onDone} />;
   return (
     <div className={cn('grid gap-3 rounded-xl border border-needs-you/40 bg-needs-you/10 p-3', className)}>
       {title && <span className="text-xs font-semibold text-needs-you">{title}</span>}
@@ -59,6 +61,38 @@ export function AskCard({ item, title, compact, className, onDone }: { item: Ext
           <QuestionnaireSubmit disabled={busy}>{busy ? <Spinner /> : null}Send</QuestionnaireSubmit>
         </QuestionnaireActions>
       </Questionnaire>
+    </div>
+  );
+}
+
+/**
+ * The agent needs a password or token: it goes straight into the Vault under the name the agent
+ * chose, and the agent only hears that it is saved. Its value never enters the conversation.
+ */
+function SecretAsk({ item, title, className, onDone }: { item: Extract<Pending, { kind: 'ask' }>; title?: string; className?: string; onDone?: () => void }) {
+  const [value, setValue] = useState('');
+  const [busy, setBusy] = useState(false);
+  const name = item.secretName!;
+  const reply = async (text: string, save?: string) => {
+    setBusy(true);
+    try {
+      if (save) await api('/api/secrets', { method: 'PUT', json: { name, value: save, note: item.question.slice(0, 200) } });
+      await answer(item.callId, { answer: text }); onDone?.();
+    } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <div className={cn('grid gap-3 rounded-xl border border-needs-you/40 bg-needs-you/10 p-3', className)}>
+      {title && <span className="text-xs font-semibold text-needs-you">{title}</span>}
+      <p className="text-sm">{item.question}</p>
+      <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (value) void reply(`Saved in the Vault as "${name}". Use type_secret with that name.`, value); }}>
+        <Input type="password" value={value} onChange={(e) => setValue(e.target.value)} autoComplete="new-password" placeholder={`Saved to your Vault as ${name}`} aria-label={`Value for ${name}`} disabled={busy} />
+        <Button disabled={busy || !value}>{busy ? <Spinner /> : null}Save</Button>
+      </form>
+      <div className="flex flex-wrap gap-1.5">
+        {(item.choices ?? []).map((c) => <Button key={c} size="sm" variant="outline" disabled={busy} onClick={() => reply(c)}>{c}</Button>)}
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => reply("I don't have it. Find another way, or skip this step.")}>I don&apos;t have it</Button>
+      </div>
+      <p className="text-xs text-muted-foreground">The agent never sees the value. It types it into the desktop for you.</p>
     </div>
   );
 }

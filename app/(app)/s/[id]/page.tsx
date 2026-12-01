@@ -22,6 +22,9 @@ import type { SessionEvent } from '@/lib/types';
 
 type Loaded = { open?: SessionView; closed?: PastSession };
 
+/** One tap instead of typing, when the agent is waiting for its next task. */
+const QUICK = ['Continue', 'What have you done so far?', 'Try a different approach', 'Wrap up and report'];
+
 const notebookOf = (events: SessionEvent[]) => [...events].reverse().find((e) => e.type === 'notebook');
 
 function Notebook({ events }: { events: SessionEvent[] }) {
@@ -71,10 +74,11 @@ function OpenSession({ s }: { s: SessionView }) {
   const running = live === 'running' || live === 'waiting_for_user';
   const sum = summarize(events);
 
-  async function send() {
-    if (!text.trim()) return;
+  async function send(quick?: string) {
+    const msg = (quick ?? text).trim();
+    if (!msg) return;
     setBusy(true);
-    try { await api(`/api/sessions/${s.id}/messages`, { method: 'POST', json: { text: text.trim() } }); setText(''); }
+    try { await api(`/api/sessions/${s.id}/messages`, { method: 'POST', json: { text: msg } }); if (!quick) setText(''); }
     catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
   }
 
@@ -105,6 +109,11 @@ function OpenSession({ s }: { s: SessionView }) {
             router.push('/');
           }}><X />Close desktop</Button>
         </div>
+        {!running && (
+          <div className="flex flex-wrap gap-1.5" aria-label="Quick replies">
+            {QUICK.map((q) => <Button key={q} size="sm" variant="outline" disabled={busy} onClick={() => void send(q)}>{q}</Button>)}
+          </div>
+        )}
         <form className="flex items-end gap-2 rounded-2xl border bg-card p-2" onSubmit={(e) => { e.preventDefault(); void send(); }}>
           <label htmlFor="steer" className="sr-only">Message the agent</label>
           <Textarea id="steer" rows={2} value={text} onChange={(e) => setText(e.target.value)} disabled={running}

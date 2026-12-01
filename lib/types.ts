@@ -43,7 +43,7 @@ export type SessionEvent = { seq: number; at: string } & (
   | { type: 'tool'; callId: string; name: string; args: unknown }
   | { type: 'tool_result'; callId: string; ok: boolean; summary: string; screenshotId?: string }
   | { type: 'approval'; callId: string; name: string; args: unknown }
-  | { type: 'ask_user'; callId: string; question: string; choices?: string[] }
+  | { type: 'ask_user'; callId: string; question: string; choices?: string[]; secretName?: string }
   | { type: 'usage'; inputTokens: number; outputTokens: number; step: number }
   | { type: 'compaction'; before: number; after: number; folded: number }
   | { type: 'notebook'; markdown: string }

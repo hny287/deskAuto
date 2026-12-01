@@ -17,7 +17,7 @@ export function typeSecret(session: Session, available: { name: string; note: st
     inputSchema: z.object({ name: z.string().min(1).max(64) }),
     execute: async ({ name }) => {
       const value = session.userId ? await readSecret(session.userId, name) : null;
-      if (value === null) return { ok: false, error: `No secret named "${name}". Ask the user (ask_user) to add it in the Vault, or to take over and type it.` };
+      if (value === null) return { ok: false, error: `No secret named "${name}". Ask the user for it with ask_user and secretName "${name}"; they type it into the Vault, then try again.` };
       await session.sandbox.computer.type(value);
       session.withholdNextScreenshot = true; // the next screen may show what was typed
       return { ok: true, typed: name };

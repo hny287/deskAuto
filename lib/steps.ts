@@ -23,7 +23,7 @@ export function argText(args: unknown): string {
 }
 
 export type Pending =
-  | { kind: 'ask'; callId: string; question: string; choices?: string[]; at: string }
+  | { kind: 'ask'; callId: string; question: string; choices?: string[]; secretName?: string; at: string }
   | { kind: 'approval'; callId: string; name: string; args: unknown; at: string };
 
 export type Summary = { steps: number; tokens: number; current: string | null; pending: Pending[] };
@@ -38,7 +38,7 @@ export function summarize(events: SessionEvent[]): Summary {
     if (e.type === 'status' && e.status === 'running') worked = true;
     if (e.type === 'usage') { steps++; tokens += e.inputTokens + e.outputTokens; }
     else if (e.type === 'tool') current = `${toolLabel(e.name)} ${argText(e.args)}`.trim();
-    else if (e.type === 'ask_user') open.set(e.callId, { kind: 'ask', callId: e.callId, question: e.question, choices: e.choices, at: e.at });
+    else if (e.type === 'ask_user') open.set(e.callId, { kind: 'ask', callId: e.callId, question: e.question, choices: e.choices, secretName: e.secretName, at: e.at });
     else if (e.type === 'approval') open.set(e.callId, { kind: 'approval', callId: e.callId, name: e.name, args: e.args, at: e.at });
     else if (e.type === 'tool_result') open.delete(e.callId);
     else if (e.type === 'status' && e.status !== 'running' && e.status !== 'waiting_for_user') {

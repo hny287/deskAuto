@@ -44,7 +44,7 @@ function rows(events: SessionEvent[]): Row[] {
       tools.set(e.callId, r); out.push(r);
     } else if (e.type === 'ask_user' || e.type === 'approval') {
       const item: Pending = e.type === 'ask_user'
-        ? { kind: 'ask', callId: e.callId, question: e.question, choices: e.choices, at: e.at }
+        ? { kind: 'ask', callId: e.callId, question: e.question, choices: e.choices, secretName: e.secretName, at: e.at }
         : { kind: 'approval', callId: e.callId, name: e.name, args: e.args, at: e.at };
       out.push({ kind: 'pending', key: `p${e.seq}`, item, done: false });
     } else if (e.type === 'tool_result') {

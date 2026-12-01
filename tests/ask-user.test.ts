@@ -5,6 +5,7 @@ vi.mock('@/lib/sandbox/docker', () => ({
   dockerClient: () => ({}),
 }));
 vi.mock('@/lib/persist', () => ({ appendEvent: () => {}, flushEvents: async () => {}, saveRun: async () => {}, updateRun: async () => {}, loadEvents: async () => [] }));
+vi.mock('@/lib/profiles', () => ({ touchProfile: async () => {} }));
 
 import { answer, pending, waitFor } from '@/lib/approvals';
 import { askUser } from '@/lib/tools/ask-user';
@@ -44,5 +45,27 @@ describe('ask_user', () => {
     answer('q1', { answer: '123456' });
     await expect(result).resolves.toEqual({ answer: '123456' });
     expect(s.status).toBe('running');
+  });
+});
+
+describe('asking a user who cannot see the desktop', () => {
+  it('carries quick replies and a secret request to the Inbox', async () => {
+    const s = await createSession({});
+    s.run = { abort: new AbortController(), startedAt: Date.now() };
+    const { summarize } = await import('@/lib/steps');
+    void askUser(s).execute!({ question: 'Skip the two "not now" leads?', choices: ['Skip them', 'Softer template'] }, { toolCallId: 'q-choices' } as never);
+    void askUser(s).execute!({ question: 'I need your LinkedIn password', secretName: 'linkedin_password' }, { toolCallId: 'q-secret' } as never);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(summarize(s.events.since(0)).pending).toMatchObject([
+      { kind: 'ask', callId: 'q-choices', choices: ['Skip them', 'Softer template'] },
+      { kind: 'ask', callId: 'q-secret', secretName: 'linkedin_password' },
+    ]);
+    answer('q-choices', { answer: 'Skip them' }); answer('q-secret', { answer: 'saved' });
+  });
+  it('tells the agent the user cannot use the desktop and should get quick replies', async () => {
+    const { BASE_PROMPT } = await import('@/lib/prompt-base');
+    expect(BASE_PROMPT).toContain('cannot see or use your desktop');
+    expect(BASE_PROMPT).toContain('quick replies');
+    expect(BASE_PROMPT).not.toMatch(/ask the user to take over/i);
   });
 });
