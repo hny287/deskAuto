@@ -64,7 +64,9 @@ describe('asking a user who cannot see the desktop', () => {
   });
   it('tells the agent the user cannot use the desktop and should get quick replies', async () => {
     const { BASE_PROMPT } = await import('@/lib/prompt-base');
-    expect(BASE_PROMPT).toContain('cannot see or use your desktop');
+    expect(BASE_PROMPT).toContain('watches your screen live but cannot operate it');
+    expect(BASE_PROMPT).toContain('Printing a file’s contents in a shell command is not showing it'.replace('’', "'"));
+    expect(BASE_PROMPT).toMatch(/whole computer, not just a browser/);
     expect(BASE_PROMPT).toContain('quick replies');
     expect(BASE_PROMPT).not.toMatch(/ask the user to take over/i);
   });
