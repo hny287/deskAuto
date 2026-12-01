@@ -12,7 +12,10 @@ export function dbUrl(): string {
 const g = globalThis as typeof globalThis & { __cuaDb?: Map<string, Promise<Client>> };
 const clients = (g.__cuaDb ??= new Map());
 
+// WAL lets Mastra's store and ours read and write the same file concurrently; busy_timeout waits instead of failing.
 const SCHEMA = [
+  'PRAGMA journal_mode = WAL',
+  'PRAGMA busy_timeout = 5000',
   'CREATE TABLE IF NOT EXISTS notebooks (session_id TEXT PRIMARY KEY, markdown TEXT NOT NULL, updated_at TEXT NOT NULL)',
   `CREATE TABLE IF NOT EXISTS runs (session_id TEXT PRIMARY KEY, title TEXT NOT NULL, profile TEXT, preset_id TEXT,
      model_config_id TEXT, goal TEXT NOT NULL, status TEXT NOT NULL, steps INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)`,
