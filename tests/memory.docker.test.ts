@@ -32,12 +32,17 @@ vi.mock('@/lib/providers/configs', async () => {
 import { createSession, killSession, listSessions } from '@/lib/sessions';
 import { startRun } from '@/lib/runs';
 import { readNotebook } from '@/lib/notebook';
+import { DockerDesktopSandbox } from '@/lib/sandbox/docker';
 
-afterAll(async () => { for (const s of listSessions()) await killSession(s.id); }, 60_000);
+const profile = `mem${Date.now()}`;
+afterAll(async () => {
+  for (const s of listSessions()) await killSession(s.id);
+  await DockerDesktopSandbox.removeProfile(profile).catch(() => {}); // don't leave a test profile behind
+}, 60_000);
 
 describe.skipIf(!process.env.DOCKER_TESTS)('memory and context on a real desktop (scripted model)', () => {
   it('keeps the notebook, shows at most 3 screenshots, and offloads big outputs', async () => {
-    const s = await createSession({ title: 'memory smoke', profile: `mem${Date.now()}` });
+    const s = await createSession({ title: 'memory smoke', profile });
     await startRun(s.id, 'take five screenshots');
     for (let i = 0; i < 600 && s.status !== 'idle' && s.status !== 'error'; i++) await new Promise((r) => setTimeout(r, 100));
     expect(s.events.since(0).filter((e) => e.type === 'error')).toEqual([]);
