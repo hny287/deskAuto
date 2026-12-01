@@ -21,6 +21,8 @@ export type Session = {
   screenshots: Map<string, Buffer>;
   lastActiveAt: number;
   run?: { abort: AbortController; startedAt: number };
+  /** extra instructions for this session, editable between runs */
+  instructions?: string;
   /** set by type_secret: the next screenshot is kept out of the log, storage and the model's view */
   withholdNextScreenshot?: boolean;
   /** tool call ids whose screenshots were withheld */
@@ -136,6 +138,6 @@ export async function view(s: Session) {
   return {
     id: s.id, title: s.title, status: s.status, profile: s.profile ?? null,
     presetId: s.presetId ?? null, modelConfigId: s.modelConfigId ?? null, integrationIds: s.integrationIds ?? null,
-    streamUrl: await viewerUrl(s), lastActiveAt: s.lastActiveAt,
+    streamUrl: await viewerUrl(s), lastActiveAt: s.lastActiveAt, instructions: s.instructions ?? '',
   };
 }

@@ -1,4 +1,4 @@
-import { killSession } from '@/lib/sessions';
+import { getSession, killSession, view } from '@/lib/sessions';
 import { HttpError, route } from '@/lib/http';
 
 export const runtime = 'nodejs';
@@ -7,4 +7,14 @@ type Ctx = { params: Promise<{ id: string }> };
 export const DELETE = route(async (_req: Request, { params }: Ctx) => {
   if (!(await killSession((await params).id))) throw new HttpError(404, 'No such session.');
   return new Response(null, { status: 204 });
+});
+
+/** Edit a session: its extra instructions (used from the next step on). */
+export const PATCH = route(async (req: Request, { params }: Ctx) => {
+  const s = getSession((await params).id);
+  if (!s) throw new HttpError(404, 'No such session.');
+  const body = (await req.json().catch(() => null)) as { instructions?: unknown } | null;
+  if (typeof body?.instructions !== 'string' || body.instructions.length > 20_000) throw new HttpError(400, 'instructions must be text (up to 20,000 characters).');
+  s.instructions = body.instructions;
+  return Response.json(await view(s));
 });

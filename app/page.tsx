@@ -5,6 +5,7 @@ import { SessionSidebar, type SessionRow } from '@/components/SessionSidebar';
 import { StatusPill } from '@/components/StatusPill';
 import { StepLog } from '@/components/StepLog';
 import { Composer } from '@/components/Composer';
+import { SessionDetails } from '@/components/SessionDetails';
 import { useSessionEvents } from '@/components/useSessionEvents';
 import type { NewSessionInput } from '@/components/NewSessionDialog';
 
@@ -68,6 +69,7 @@ export default function Workspace() {
         </div>
         <DesktopView sessions={sessions} selected={selected} takeOver={takeOver} />
         {current && <Composer sessionId={current.id} running={live === 'running' || live === 'waiting_for_user'} onError={setNotice} />}
+        {current && <SessionDetails sessionId={current.id} instructions={current.instructions ?? ''} />}
         {notice && <p role="alert" className="text-sm text-danger">{notice} <button className="underline" onClick={() => setNotice(null)}>Dismiss</button></p>}
       </main>
 

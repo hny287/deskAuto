@@ -14,9 +14,21 @@ export type ModelConfig = {
 };
 export type Role = 'agent' | 'observer' | 'embedder';
 export type IntegrationConfig = unknown;
-/** Minimal preset; the prompting task extends it. */
-export type Preset = { id: string; roles?: Partial<Record<Role, string>> };
-export type Template = unknown;
+export type Budgets = { steps?: number; minutes?: number; tokens?: number };
+/** A reusable way of working: extra instructions, models per role, integrations, tool rules, budgets. */
+export type Preset = {
+  id: string;
+  name?: string;
+  isDefault?: boolean;
+  instructions?: string;
+  roles?: Partial<Record<Role, string>>;
+  /** integration ids; empty or missing = all enabled */
+  integrations?: string[];
+  /** per tool name: turn off, or require approval */
+  toolOverrides?: Record<string, { enabled?: boolean; requireApproval?: boolean }>;
+  budgets?: Budgets;
+};
+export type Template = { id: string; name: string; body: string };
 
 export type AppConfig = {
   models: ModelConfig[];

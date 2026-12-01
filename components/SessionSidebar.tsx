@@ -4,7 +4,7 @@ import type { SessionStatus } from '@/lib/types';
 import { NewSessionDialog, type NewSessionInput } from './NewSessionDialog';
 import { StatusPill } from './StatusPill';
 
-export type SessionRow = { id: string; title: string; status: SessionStatus; profile: string | null; streamUrl: string };
+export type SessionRow = { id: string; title: string; status: SessionStatus; profile: string | null; streamUrl: string; instructions?: string };
 
 export function SessionSidebar(p: {
   sessions: SessionRow[]; selected: string | null; max: number;
@@ -38,6 +38,7 @@ export function SessionSidebar(p: {
         {!p.sessions.length && <li className="p-2 text-sm text-muted">No desktops yet. Start one to give the agent a computer.</li>}
       </ul>
       <nav className="mt-auto grid gap-1 border-t border-line pt-3 text-sm" aria-label="Settings">
+        <Link href="/prompts" className="text-muted hover:text-ink">Prompts</Link>
         <Link href="/providers" className="text-muted hover:text-ink">Model providers</Link>
         <Link href="/integrations" className="text-muted hover:text-ink">Integrations</Link>
         <Link href="/memory" className="text-muted hover:text-ink">Memory</Link>

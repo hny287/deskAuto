@@ -6,7 +6,8 @@ import { z } from 'zod';
 import { offloadLarge, pruneScreenshots, stripModelOutputCopies, withheldResults, type Prompt } from './context';
 import { buildMemory } from './memory';
 import { instructionsFor, readNotebook, writeNotebook } from './notebook';
-import { BASE_PROMPT } from './prompt-base';
+import { assemblePrompt } from './prompts';
+import { gate } from './integrations/gate';
 import { resolveModel } from './providers/configs';
 import { askUser } from './tools/ask-user';
 import { browserTools } from './tools/browser';
@@ -50,17 +51,31 @@ export async function buildAgent(session: Session, preset?: Preset): Promise<Age
   const { config, model } = await resolveModel('agent', { configId: session.modelConfigId, preset });
   const memory = await buildMemory({ contextWindow: config.contextWindow, agentModel: model as LanguageModel, preset });
   const offloaded = new Set<string>();
-  const integrations = await integrationTools(session.integrationIds, session);
+  const integrationIds = session.integrationIds ?? (preset?.integrations?.length ? preset.integrations : undefined);
+  const integrations = await integrationTools(integrationIds, session);
+  const overrides = preset?.toolOverrides ?? {};
+  // Preset tool rules: turn tools off, or make them ask first. Mastra's own desktop/shell tools can only be turned off.
+  type AnyTool = Parameters<typeof gate>[0];
+  const own: Record<string, AnyTool> = {
+    ...integrations, ...notebookTools(session), ...browserTools(session), ask_user: askUser(session), type_secret: typeSecret(session),
+  } as Record<string, AnyTool>;
+  const tools = Object.fromEntries(Object.entries(own)
+    .filter(([name]) => overrides[name]?.enabled !== false)
+    .map(([name, t]) => [name, overrides[name]?.requireApproval ? gate(t, 'ask', session) : t]));
+  const workspaceTools = Object.fromEntries(Object.entries(overrides)
+    .filter(([name, o]) => name.startsWith('mastra_workspace_') && o.enabled === false)
+    .map(([name]) => [name, { enabled: false }]));
   return new Agent({
     id: `cua-${session.id}`,
     name: 'desk-agent',
-    instructions: () => instructionsFor(session.id, BASE_PROMPT), // re-read each step, so the notebook is always current
+    // re-read each step, so the notebook and edited session instructions are always current
+    instructions: () => instructionsFor(session.id, assemblePrompt({ preset, sessionInstructions: session.instructions })),
     model: model as never, // AI SDK model; Mastra bundles its own copy of the provider types
     workspace: new Workspace({
       sandbox: session.sandbox,
-      tools: { mastra_workspace_execute_command: { name: 'run_command' } },
+      tools: { mastra_workspace_execute_command: { name: 'run_command' }, ...workspaceTools },
     }),
-    tools: { ...integrations, ...notebookTools(session), ...browserTools(session), ask_user: askUser(session), type_secret: typeSecret(session) },
+    tools,
     memory,
     inputProcessors: [{
       id: 'desk-context',

@@ -4,6 +4,8 @@ import { HttpError } from './http';
 import { getSession, setStatus, type Session } from './sessions';
 import { saveRun, updateRun } from './persist';
 import { WITHHELD } from './context';
+import { defaultPreset, getPreset } from './prompts';
+import type { Budgets } from './types';
 import type { NewEvent } from './types';
 export { layerOf } from './layers';
 
@@ -67,9 +69,12 @@ export async function startRun(sessionId: string, text: string, o: { goal?: stri
   s.run = { abort, startedAt: Date.now() }; // reserve before any await
   s.lastActiveAt = Date.now();
   let stream: ReadableStream<Chunk>;
+  let budgets: Budgets = {};
   try {
-    const agent = await buildAgent(s);
-    const maxSteps = Number(process.env.MAX_STEPS) || Number.MAX_SAFE_INTEGER; // no limit unless set
+    const preset = (await getPreset(s.presetId)) ?? (await defaultPreset());
+    budgets = { ...preset?.budgets, steps: preset?.budgets?.steps ?? (Number(process.env.MAX_STEPS) || undefined) };
+    const agent = await buildAgent(s, preset);
+    const maxSteps = budgets.steps ?? Number.MAX_SAFE_INTEGER; // no limit unless a budget is set
     const out = await agent.stream(text, {
       memory: { thread: s.id, resource: s.profile ?? 'default' },
       maxSteps,
@@ -85,14 +90,18 @@ export async function startRun(sessionId: string, text: string, o: { goal?: stri
     modelConfigId: s.modelConfigId ?? null, goal: o.goal ?? text, status: 'running', steps: 0,
   });
   setStatus(s, 'running');
-  void drive(s, stream, abort);
+  void drive(s, stream, abort, budgets);
 }
 
-async function drive(s: Session, stream: ReadableStream<Chunk>, abort: AbortController) {
+async function drive(s: Session, stream: ReadableStream<Chunk>, abort: AbortController, budgets: Budgets) {
   const ctx: Ctx = { step: 0, saveImage: saver(s) };
-  const cap = Number(process.env.MAX_STEPS) || 0;
+  const cap = budgets.steps ?? 0;
   let lastReason: unknown;
   let failed = false;
+  let budgetHit = false; // time or token budget used up (only when the preset sets one)
+  let tokens = 0;
+  const overBudget = () => { budgetHit = true; abort.abort(); };
+  const timer = budgets.minutes ? setTimeout(overBudget, budgets.minutes * 60_000) : undefined;
   const reader = stream.getReader();
   try {
     for (;;) {
@@ -115,6 +124,11 @@ async function drive(s: Session, stream: ReadableStream<Chunk>, abort: AbortCont
       const ev = mapChunk(value, ctx);
       if (ev) s.events.push(ev);
       if (ev?.type === 'error') failed = true;
+      if (ev?.type === 'usage') {
+        tokens += ev.inputTokens + ev.outputTokens;
+        if (budgets.tokens && tokens > budgets.tokens) overBudget();
+        else if (cap && ctx.step >= cap && lastReason === 'tool-calls') overBudget(); // also enforced here, not only via maxSteps
+      }
       s.lastActiveAt = Date.now();
     }
   } catch (e) {
@@ -123,9 +137,11 @@ async function drive(s: Session, stream: ReadableStream<Chunk>, abort: AbortCont
       failed = true;
     }
   } finally {
+    clearTimeout(timer);
     s.run = undefined;
     s.lastActiveAt = Date.now();
-    const status = abort.signal.aborted ? 'stopped'
+    const status = budgetHit ? 'budget_exhausted'
+      : abort.signal.aborted ? 'stopped'
       : failed ? 'error'
       : cap && ctx.step >= cap && lastReason === 'tool-calls' ? 'budget_exhausted'
       : 'idle';

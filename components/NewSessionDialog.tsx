@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 
 type Option = { id: string; name: string; enabled: boolean };
 
-export type NewSessionInput = { title: string; profile?: string; integrationIds?: string[] };
+export type NewSessionInput = { title: string; profile?: string; integrationIds?: string[]; presetId?: string; modelConfigId?: string };
 
 /** Native <dialog>. Preset and model pickers join in the providers and prompts tasks. */
 export function NewSessionDialog({ onCreate, disabled }: { onCreate: (i: NewSessionInput) => Promise<void>; disabled: boolean }) {
@@ -12,14 +12,18 @@ export function NewSessionDialog({ onCreate, disabled }: { onCreate: (i: NewSess
   const [error, setError] = useState<string | null>(null);
   const [integrations, setIntegrations] = useState<Option[]>([]);
   const [profiles, setProfiles] = useState<string[]>([]);
+  const [presets, setPresets] = useState<{ id: string; name: string; isDefault?: boolean }[]>([]);
+  const [models, setModels] = useState<{ id: string; name: string; vision: boolean; enabled: boolean }[]>([]);
 
   async function open() {
     ref.current?.showModal();
-    const [i, p] = await Promise.all([
+    const [i, p, pr, m] = await Promise.all([
       fetch('/api/integrations').then((r) => r.json()).catch(() => []),
       fetch('/api/profiles').then((r) => r.json()).catch(() => []),
+      fetch('/api/prompts').then((r) => r.json()).catch(() => ({ presets: [] })),
+      fetch('/api/configs').then((r) => r.json()).catch(() => []),
     ]);
-    setIntegrations(i); setProfiles(Array.isArray(p) ? p : []);
+    setIntegrations(i); setProfiles(Array.isArray(p) ? p : []); setPresets(pr.presets ?? []); setModels(Array.isArray(m) ? m : []);
   }
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
@@ -30,6 +34,8 @@ export function NewSessionDialog({ onCreate, disabled }: { onCreate: (i: NewSess
       await onCreate({
         title: String(f.get('title') ?? ''), profile: String(f.get('profile') ?? '').trim() || undefined,
         integrationIds: integrations.length ? f.getAll('integrations').map(String) : undefined,
+        presetId: String(f.get('preset') ?? '') || undefined,
+        modelConfigId: String(f.get('model') ?? '') || undefined,
       });
       ref.current?.close();
       e.currentTarget?.reset();
@@ -58,6 +64,19 @@ export function NewSessionDialog({ onCreate, disabled }: { onCreate: (i: NewSess
             <datalist id="profile-list">{profiles.map((p) => <option key={p} value={p} />)}</datalist>
             <span className="text-xs text-muted">Logins, files and memory stay with the profile across sessions.</span>
           </label>
+          {presets.length > 0 && (
+            <label className="grid gap-1 text-sm"><span className="text-muted">Preset</span>
+              <select id="new-preset" name="preset" defaultValue={presets.find((x) => x.isDefault)?.id ?? ''} className="rounded-md border border-line bg-bg px-3 py-2">
+                <option value="">None</option>{presets.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+              </select></label>
+          )}
+          {models.length > 0 && (
+            <label className="grid gap-1 text-sm"><span className="text-muted">Model</span>
+              <select id="new-model" name="model" className="rounded-md border border-line bg-bg px-3 py-2">
+                <option value="">Automatic (preset, then highest priority)</option>
+                {models.filter((x) => x.vision && x.enabled).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+              </select></label>
+          )}
           {integrations.length > 0 && (
             <fieldset className="grid gap-1 text-sm">
               <legend className="text-muted">Integrations this session may use</legend>
