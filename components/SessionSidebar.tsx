@@ -39,6 +39,7 @@ export function SessionSidebar(p: {
       </ul>
       <nav className="mt-auto grid gap-1 border-t border-line pt-3 text-sm" aria-label="Settings">
         <Link href="/providers" className="text-muted hover:text-ink">Model providers</Link>
+        <Link href="/integrations" className="text-muted hover:text-ink">Integrations</Link>
         <Link href="/memory" className="text-muted hover:text-ink">Memory</Link>
       </nav>
     </aside>

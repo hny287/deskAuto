@@ -14,6 +14,8 @@ export type Session = {
   profile?: string;
   presetId?: string;
   modelConfigId?: string;
+  /** integrations this session may use; undefined = all enabled */
+  integrationIds?: string[];
   sandbox: DockerDesktopSandbox;
   events: EventBuffer;
   screenshots: Map<string, Buffer>;
@@ -21,7 +23,7 @@ export type Session = {
   run?: { abort: AbortController; startedAt: number };
 };
 
-export type NewSession = { title?: string; profile?: string; presetId?: string; modelConfigId?: string };
+export type NewSession = { title?: string; profile?: string; presetId?: string; modelConfigId?: string; integrationIds?: string[] };
 
 // The map lives on globalThis so dev hot reload keeps live desktops attached.
 type State = { sessions: Map<string, Session>; reaper?: ReturnType<typeof setInterval> };
@@ -50,7 +52,7 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
   const id = restore?.id ?? randomUUID();
   const s: Session = {
     id, title: i.title?.trim() || 'Untitled session', status: 'starting',
-    profile: i.profile, presetId: i.presetId, modelConfigId: i.modelConfigId,
+    profile: i.profile, presetId: i.presetId, modelConfigId: i.modelConfigId, integrationIds: i.integrationIds,
     sandbox: new DockerDesktopSandbox({ sessionId: id, profile: i.profile }),
     events: new EventBuffer(restore?.history), screenshots: new Map(), lastActiveAt: Date.now(),
   };
@@ -123,7 +125,7 @@ export async function shutdownAll(): Promise<void> {
 export async function view(s: Session) {
   return {
     id: s.id, title: s.title, status: s.status, profile: s.profile ?? null,
-    presetId: s.presetId ?? null, modelConfigId: s.modelConfigId ?? null,
+    presetId: s.presetId ?? null, modelConfigId: s.modelConfigId ?? null, integrationIds: s.integrationIds ?? null,
     streamUrl: await s.sandbox.streamUrl(), lastActiveAt: s.lastActiveAt,
   };
 }

@@ -10,6 +10,7 @@ import { BASE_PROMPT } from './prompt-base';
 import { resolveModel } from './providers/configs';
 import { askUser } from './tools/ask-user';
 import { browserTools } from './tools/browser';
+import { integrationTools } from './integrations';
 import type { Session } from './sessions';
 import type { Preset } from './types';
 
@@ -48,6 +49,7 @@ export async function buildAgent(session: Session, preset?: Preset): Promise<Age
   const { config, model } = await resolveModel('agent', { configId: session.modelConfigId, preset });
   const memory = await buildMemory({ contextWindow: config.contextWindow, agentModel: model as LanguageModel, preset });
   const offloaded = new Set<string>();
+  const integrations = await integrationTools(session.integrationIds, session);
   return new Agent({
     id: `cua-${session.id}`,
     name: 'desk-agent',
@@ -57,7 +59,7 @@ export async function buildAgent(session: Session, preset?: Preset): Promise<Age
       sandbox: session.sandbox,
       tools: { mastra_workspace_execute_command: { name: 'run_command' } },
     }),
-    tools: { ...notebookTools(session), ...browserTools(session), ask_user: askUser(session) },
+    tools: { ...integrations, ...notebookTools(session), ...browserTools(session), ask_user: askUser(session) },
     memory,
     inputProcessors: [{
       id: 'desk-context',

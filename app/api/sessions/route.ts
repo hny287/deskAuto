@@ -13,6 +13,7 @@ export const POST = route(async (req: Request) => {
     profile: typeof body.profile === 'string' && /^[\w-]{1,40}$/.test(body.profile) ? body.profile : undefined,
     presetId: typeof body.presetId === 'string' ? body.presetId : undefined,
     modelConfigId: typeof body.modelConfigId === 'string' ? body.modelConfigId : undefined,
+    integrationIds: Array.isArray(body.integrationIds) ? body.integrationIds.filter((x): x is string => typeof x === 'string') : undefined,
   });
   return Response.json(await view(s), { status: 201 });
 });
