@@ -4,6 +4,7 @@ import { DockerDesktopSandbox, dockerClient } from './sandbox/docker';
 import { EventBuffer } from './events';
 import { HttpError } from './http';
 import { appendEvent, updateRun } from './persist';
+import { closeBrowser } from './tools/browser';
 import type { SessionEvent, SessionStatus } from './types';
 
 export type Session = {
@@ -77,6 +78,7 @@ export async function killSession(id: string, o: { keepRun?: boolean } = {}): Pr
   if (s.run && !o.keepRun) await updateRun(id, { status: 'stopped' }).catch(() => {});
   s.run?.abort.abort();
   sessions.delete(id);
+  await closeBrowser(id);
   await s.sandbox.destroy().catch(() => {});
   return true;
 }

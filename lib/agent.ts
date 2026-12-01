@@ -9,6 +9,7 @@ import { instructionsFor, readNotebook, writeNotebook } from './notebook';
 import { BASE_PROMPT } from './prompt-base';
 import { resolveModel } from './providers/configs';
 import { askUser } from './tools/ask-user';
+import { browserTools } from './tools/browser';
 import type { Session } from './sessions';
 import type { Preset } from './types';
 
@@ -56,7 +57,7 @@ export async function buildAgent(session: Session, preset?: Preset): Promise<Age
       sandbox: session.sandbox,
       tools: { mastra_workspace_execute_command: { name: 'run_command' } },
     }),
-    tools: { ...notebookTools(session), ask_user: askUser(session) },
+    tools: { ...notebookTools(session), ...browserTools(session), ask_user: askUser(session) },
     memory,
     inputProcessors: [{
       id: 'desk-context',

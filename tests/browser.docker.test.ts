@@ -1,0 +1,49 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DockerDesktopSandbox } from '@/lib/sandbox/docker';
+import { browserTools, closeBrowser } from '@/lib/tools/browser';
+
+type T = { execute: (input: unknown, ctx?: unknown) => Promise<Record<string, unknown>> };
+
+describe.skipIf(!process.env.DOCKER_TESTS)('browser tools on the desktop Chrome', () => {
+  const sid = `b${Date.now()}`;
+  let sb: DockerDesktopSandbox;
+  let tools: Record<string, T>;
+  beforeAll(async () => {
+    sb = new DockerDesktopSandbox({ sessionId: sid });
+    await sb.start();
+    tools = browserTools({ id: sid, sandbox: sb }) as unknown as Record<string, T>;
+  }, 120_000);
+  afterAll(async () => { await closeBrowser(sid); await sb?.destroy(); }, 60_000);
+
+  it('opens a page, reads refs, fills and clicks by ref', async () => {
+    const page = 'data:text/html,<title>Form</title><input aria-label="Email"><button onclick="document.title=\'Clicked\'">Go</button>';
+    expect(await tools.browser_open.execute({ url: page })).toMatchObject({ title: 'Form' });
+    const read = await tools.browser_read.execute({});
+    expect(read.elements).toBe('e1 textbox "Email"\ne2 button "Go"');
+    await tools.browser_fill.execute({ ref: 'e1', text: 'ana@example.com' });
+    expect((await tools.browser_read.execute({})).elements).toContain('value="ana@example.com"');
+    await tools.browser_click.execute({ ref: 'e2' });
+    expect((await tools.browser_read.execute({})).title).toBe('Clicked');
+  }, 60_000);
+
+  it('acts on the same Chrome window the live view shows', async () => {
+    await tools.browser_open.execute({ url: 'data:text/html,<title>Seen on the desktop</title>' });
+    const r = await sb.executeCommand!('sh', ['-c', 'DISPLAY=:1 xdotool getactivewindow getwindowname']);
+    expect(r.stdout).toContain('Seen on the desktop');
+  }, 60_000);
+
+  it('lists and switches tabs', async () => {
+    await tools.browser_open.execute({ url: 'data:text/html,<title>Second</title>', newTab: true });
+    const { tabs } = await tools.browser_tabs.execute({}) as { tabs: { index: number; title: string; active: boolean }[] };
+    expect(tabs.find((t) => t.active)?.title).toBe('Second');
+    const first = tabs.find((t) => t.title !== 'Second')!;
+    const after = await tools.browser_tabs.execute({ switchTo: first.index }) as { tabs: { index: number; active: boolean }[] };
+    expect(after.tabs.find((t) => t.active)?.index).toBe(first.index);
+  }, 60_000);
+
+  it('relaunches Chrome when it was closed', async () => {
+    await sb.executeCommand!('pkill', ['-f', 'google-chrome']);
+    await closeBrowser(sid);
+    expect(await tools.browser_open.execute({ url: 'data:text/html,<title>Back</title>' })).toMatchObject({ title: 'Back' });
+  }, 90_000);
+});
