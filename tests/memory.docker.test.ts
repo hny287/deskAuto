@@ -49,6 +49,9 @@ describe.skipIf(!process.env.DOCKER_TESTS)('memory and context on a real desktop
     // The system prompt stays the same for the whole run (providers bind thinking signatures to it).
     const systems = model.doStreamCalls.map((c) => JSON.stringify((c.prompt as { role: string }[]).filter((m) => m.role === 'system')));
     expect(new Set(systems).size).toBe(1);
+    // Claude: thinking signed against content we later trim is dropped by the API instead of failing the request
+    expect((model.doStreamCalls[0] as { providerOptions?: { anthropic?: unknown } }).providerOptions?.anthropic)
+      .toMatchObject({ thinking: { blockBinding: { prefixMismatchBehavior: 'drop_block' } } });
     const prompt = model.doStreamCalls.at(-1)!.prompt as { role: string; content: unknown }[];
     const last = JSON.stringify(prompt);
     const images = prompt.flatMap((m) => (Array.isArray(m.content) ? m.content : []))

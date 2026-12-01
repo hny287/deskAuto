@@ -82,6 +82,9 @@ export async function startRun(sessionId: string, text: string, o: { goal?: stri
       memory: { thread: s.id, resource: s.profile ?? 'default' },
       maxSteps,
       abortSignal: abort.signal,
+      // Claude signs thinking against everything before it; we trim old screenshots and outputs,
+      // so let the API drop blocks whose history changed instead of rejecting the request.
+      providerOptions: { anthropic: { thinking: { type: 'adaptive', blockBinding: { prefixMismatchBehavior: 'drop_block' } } } },
     });
     stream = (out as unknown as { fullStream: ReadableStream<Chunk> }).fullStream;
     await saveRun({
