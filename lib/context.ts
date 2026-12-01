@@ -94,3 +94,11 @@ export function stripModelOutputCopies<P extends Prompt>(prompt: P): P {
     return changed ? { ...m, content } : m;
   }) as P;
 }
+
+export const WITHHELD = '[screenshot withheld after type_secret]';
+
+/** Screens taken right after type_secret may show the secret: the model sees a notice instead. */
+export function withheldResults<P extends Prompt>(prompt: P, callIds: Set<string>): P {
+  if (!callIds.size) return prompt;
+  return mapResults(prompt, (r) => (callIds.has(r.toolCallId) ? { type: 'text', value: WITHHELD } : r.output)) as P;
+}

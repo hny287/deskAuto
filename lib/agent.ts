@@ -3,13 +3,14 @@ import { createTool } from '@mastra/core/tools';
 import { Workspace } from '@mastra/core/workspace';
 import type { LanguageModel } from 'ai';
 import { z } from 'zod';
-import { offloadLarge, pruneScreenshots, stripModelOutputCopies, type Prompt } from './context';
+import { offloadLarge, pruneScreenshots, stripModelOutputCopies, withheldResults, type Prompt } from './context';
 import { buildMemory } from './memory';
 import { instructionsFor, readNotebook, writeNotebook } from './notebook';
 import { BASE_PROMPT } from './prompt-base';
 import { resolveModel } from './providers/configs';
 import { askUser } from './tools/ask-user';
 import { browserTools } from './tools/browser';
+import { typeSecret } from './tools/type-secret';
 import { integrationTools } from './integrations';
 import type { Session } from './sessions';
 import type { Preset } from './types';
@@ -59,13 +60,13 @@ export async function buildAgent(session: Session, preset?: Preset): Promise<Age
       sandbox: session.sandbox,
       tools: { mastra_workspace_execute_command: { name: 'run_command' } },
     }),
-    tools: { ...integrations, ...notebookTools(session), ...browserTools(session), ask_user: askUser(session) },
+    tools: { ...integrations, ...notebookTools(session), ...browserTools(session), ask_user: askUser(session), type_secret: typeSecret(session) },
     memory,
     inputProcessors: [{
       id: 'desk-context',
       // On the final prompt of every model call: newest 3 screenshots as images, big outputs as a file path + preview.
       processLLMRequest: async ({ prompt }: { prompt: Prompt }) => ({
-        prompt: await offloadLarge(pruneScreenshots(stripModelOutputCopies(prompt)), (p, t) => writeIntoDesktop(session, p, t), offloaded),
+        prompt: await offloadLarge(pruneScreenshots(withheldResults(stripModelOutputCopies(prompt), session.withheld ?? new Set())), (p, t) => writeIntoDesktop(session, p, t), offloaded),
       }),
     } as never],
   });

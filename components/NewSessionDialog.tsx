@@ -11,10 +11,15 @@ export function NewSessionDialog({ onCreate, disabled }: { onCreate: (i: NewSess
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [integrations, setIntegrations] = useState<Option[]>([]);
+  const [profiles, setProfiles] = useState<string[]>([]);
 
   async function open() {
     ref.current?.showModal();
-    setIntegrations(await fetch('/api/integrations').then((r) => r.json()).catch(() => []));
+    const [i, p] = await Promise.all([
+      fetch('/api/integrations').then((r) => r.json()).catch(() => []),
+      fetch('/api/profiles').then((r) => r.json()).catch(() => []),
+    ]);
+    setIntegrations(i); setProfiles(Array.isArray(p) ? p : []);
   }
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
@@ -48,8 +53,9 @@ export function NewSessionDialog({ onCreate, disabled }: { onCreate: (i: NewSess
           </label>
           <label className="grid gap-1 text-sm">
             <span className="text-muted">Profile</span>
-            <input id="new-profile" name="profile" pattern="[\w\-]{1,40}" placeholder="sales (leave empty for a throwaway desktop)"
+            <input id="new-profile" name="profile" list="profile-list" pattern="[\w\-]{1,40}" placeholder="sales (leave empty for a throwaway desktop)"
               className="rounded-md border border-line bg-bg px-3 py-2 font-mono" />
+            <datalist id="profile-list">{profiles.map((p) => <option key={p} value={p} />)}</datalist>
             <span className="text-xs text-muted">Logins, files and memory stay with the profile across sessions.</span>
           </label>
           {integrations.length > 0 && (

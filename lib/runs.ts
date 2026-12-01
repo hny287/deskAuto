@@ -3,6 +3,7 @@ import { buildAgent } from './agent';
 import { HttpError } from './http';
 import { getSession, setStatus, type Session } from './sessions';
 import { saveRun, updateRun } from './persist';
+import { WITHHELD } from './context';
 import type { NewEvent } from './types';
 export { layerOf } from './layers';
 
@@ -101,6 +102,15 @@ async function drive(s: Session, stream: ReadableStream<Chunk>, abort: AbortCont
         ctx.step++;
         void updateRun(s.id, { steps: ctx.step }).catch(() => {});
         lastReason = (value.payload?.stepResult as { reason?: unknown } | undefined)?.reason;
+      }
+      const result = value.type === 'tool-result' ? value.payload?.result : undefined;
+      if (s.withholdNextScreenshot && isMedia(result)) {
+        // the screen right after type_secret may show it: keep the image out of the log, storage and the model's view
+        s.withholdNextScreenshot = false;
+        const callId = String(value.payload?.toolCallId);
+        (s.withheld ??= new Set()).add(callId);
+        s.events.push({ type: 'tool_result', callId, ok: true, summary: WITHHELD });
+        continue;
       }
       const ev = mapChunk(value, ctx);
       if (ev) s.events.push(ev);

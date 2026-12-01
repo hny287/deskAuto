@@ -23,3 +23,12 @@ describe('pruneScreenshots', () => {
     expect(outputs(input)[0]).toEqual(shot(1));
   });
 });
+
+describe('withheldResults', () => {
+  it('replaces the named tool results with a notice and leaves others', async () => {
+    const { withheldResults } = await import('@/lib/context');
+    const prompt = [tool('a', shot(1)), tool('b', shot(2))];
+    const out = withheldResults(prompt as never, new Set(['a'])) as unknown as ReturnType<typeof tool>[];
+    expect(outputs(out)).toEqual([{ type: 'text', value: '[screenshot withheld after type_secret]' }, shot(2)]);
+  });
+});

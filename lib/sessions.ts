@@ -21,6 +21,10 @@ export type Session = {
   screenshots: Map<string, Buffer>;
   lastActiveAt: number;
   run?: { abort: AbortController; startedAt: number };
+  /** set by type_secret: the next screenshot is kept out of the log, storage and the model's view */
+  withholdNextScreenshot?: boolean;
+  /** tool call ids whose screenshots were withheld */
+  withheld?: Set<string>;
 };
 
 export type NewSession = { title?: string; profile?: string; presetId?: string; modelConfigId?: string; integrationIds?: string[] };

@@ -41,6 +41,7 @@ export function SessionSidebar(p: {
         <Link href="/providers" className="text-muted hover:text-ink">Model providers</Link>
         <Link href="/integrations" className="text-muted hover:text-ink">Integrations</Link>
         <Link href="/memory" className="text-muted hover:text-ink">Memory</Link>
+        <Link href="/settings" className="text-muted hover:text-ink">Secrets and profiles</Link>
       </nav>
     </aside>
   );
