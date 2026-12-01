@@ -37,7 +37,8 @@
   --shell: #ffbf8a;
   --grid-line: rgb(255 255 255 / 0.04);
 
-  --chart-1: #ff8a4c; --chart-2: #6cb6ff; --chart-3: #b9a3ff; --chart-4: #ffd23f; --chart-5: #ff5c5c;
+  /* Data series: validated categorical slots 1-3 (blue, orange, aqua) for this dark card surface. */
+  --chart-1: #338ced; --chart-2: #e76624; --chart-3: #00a888; --chart-4: #ffd23f; --chart-5: #ff5c5c;
   color-scheme: dark;
 }
 
@@ -67,7 +68,8 @@
   --shell: #b45309;
   --grid-line: rgb(28 27 24 / 0.05);
 
-  --chart-1: #1f7a4d; --chart-2: #2563c9; --chart-3: #6d4fc2; --chart-4: #9a6412; --chart-5: #c2410c;
+  /* Same slots stepped for the light surface; orange and aqua sit under 3:1, so charts also offer a table. */
+  --chart-1: #257de0; --chart-2: #f47230; --chart-3: #00b894; --chart-4: #9a6412; --chart-5: #c2410c;
   color-scheme: light;
 }
 

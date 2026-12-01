@@ -12,15 +12,20 @@ import { api } from '@/lib/client';
 import type { ProviderMeta } from '@/lib/providers/catalog';
 import type { ConfigView } from '@/lib/providers/configs';
 import { cn } from '@/lib/utils';
+import { priceFor } from '@/lib/pricing';
 
 type Test = { ok: boolean; ms: number; error?: string };
 const FIT: Record<ProviderMeta['desktopControl'], string> = { recommended: 'Recommended for desktops', experimental: 'Experimental on desktops', depends: 'Depends on the model' };
+const price = (v: FormDataEntryValue | null) => { const n = Number(String(v ?? '').trim()); return String(v ?? '').trim() && Number.isFinite(n) && n >= 0 ? n : undefined; };
 const mark = (label: string) => label.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
 
 function Editor({ provider, config, onDone }: { provider: ProviderMeta; config?: ConfigView; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [vision, setVision] = useState(config?.vision ?? provider.capabilities.includes('vision'));
   const [enabled, setEnabled] = useState(config?.enabled ?? true);
+  const [model, setModel] = useState(config?.model ?? provider.chatModels[0] ?? '');
+  const list = priceFor(`${provider.id}:${model}`);
+  const own = config?.params ?? {};
   async function save(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
@@ -28,6 +33,7 @@ function Editor({ provider, config, onDone }: { provider: ProviderMeta; config?:
     try {
       const saved = await api<{ id: string }>(config ? `/api/configs/${config.id}` : '/api/configs', { method: config ? 'PATCH' : 'POST', json: {
         provider: provider.id, model: String(f.get('model') ?? ''), name: String(f.get('name') ?? ''), priority: Number(f.get('priority') ?? 0), vision, enabled,
+        params: { ...own, inputPrice: price(f.get('inputPrice')), outputPrice: price(f.get('outputPrice')), cachedPrice: price(f.get('cachedPrice')) },
         credentials: Object.fromEntries(provider.fields.map((fl) => [fl.key, String(f.get(`cred-${fl.key}`) ?? '')])),
       } });
       const t = await api<Test>(`/api/configs/${saved.id}/test`, { method: 'POST' });
@@ -39,7 +45,7 @@ function Editor({ provider, config, onDone }: { provider: ProviderMeta; config?:
     <form onSubmit={save} className="grid gap-4">
       <Field>
         <FieldLabel htmlFor="model">Model</FieldLabel>
-        <Input id="model" name="model" required list="models" defaultValue={config?.model ?? provider.chatModels[0]} className="font-mono" />
+        <Input id="model" name="model" required list="models" value={model} onChange={(e) => setModel(e.target.value)} className="font-mono" />
         <datalist id="models">{[...provider.chatModels, ...provider.embedModels].map((m) => <option key={m} value={m} />)}</datalist>
         {provider.modelHint && <FieldDescription>{provider.modelHint}</FieldDescription>}
       </Field>
@@ -60,6 +66,16 @@ function Editor({ provider, config, onDone }: { provider: ProviderMeta; config?:
         <label className="flex items-center gap-2"><Switch checked={enabled} onCheckedChange={setEnabled} />Enabled</label>
         <label className="flex items-center gap-2">Priority<Input name="priority" type="number" defaultValue={config?.priority ?? 0} className="w-20" /></label>
       </div>
+      <Field>
+        <FieldLabel>Price per million tokens (USD)</FieldLabel>
+        <div className="grid grid-cols-3 gap-2">
+          {([['inputPrice', 'Input', list?.input], ['outputPrice', 'Output', list?.output], ['cachedPrice', 'Cached input', list?.cached]] as const).map(([k, label, def]) => (
+            <label key={k} className="grid gap-1 text-xs text-muted-foreground">{label}
+              <Input name={k} inputMode="decimal" defaultValue={own[k] ?? ''} placeholder={def !== undefined ? String(def) : 'unknown'} className="font-mono" /></label>
+          ))}
+        </div>
+        <FieldDescription>{list ? 'Leave empty to use the list price shown.' : 'No list price for this model: set one to see its cost on Observability.'}</FieldDescription>
+      </Field>
       <p className="text-xs text-muted-foreground">Desktop control needs a model that can see images.</p>
       <div className="flex gap-2">
         <Button type="submit" disabled={busy}>{busy && <Spinner />}Save and test</Button>

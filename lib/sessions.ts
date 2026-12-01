@@ -31,6 +31,8 @@ export type Session = {
   instructions?: string;
   /** when the agent involves the user */
   autonomy?: Autonomy;
+  /** "provider:model" of the agent's current run, for cost and usage */
+  model?: string;
   /** set by type_secret: the next screenshot is kept out of the log, storage and the model's view */
   withholdNextScreenshot?: boolean;
   /** tool call ids whose screenshots were withheld */

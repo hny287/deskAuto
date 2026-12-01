@@ -6,7 +6,8 @@ export type ModelConfig = {
   model: string;
   /** values are sealed (enc:v1:…) at rest */
   credentials: Record<string, string>;
-  params: { temperature?: number; maxOutputTokens?: number; timeoutMs?: number; maxRetries?: number };
+  /** prices are US dollars per million tokens; unset = the built-in list price */
+  params: { temperature?: number; maxOutputTokens?: number; timeoutMs?: number; maxRetries?: number; inputPrice?: number; outputPrice?: number; cachedPrice?: number };
   priority: number;
   enabled: boolean;
   vision: boolean;
@@ -44,7 +45,7 @@ export type SessionEvent = { seq: number; at: string } & (
   | { type: 'tool_result'; callId: string; ok: boolean; summary: string; screenshotId?: string }
   | { type: 'approval'; callId: string; name: string; args: unknown }
   | { type: 'ask_user'; callId: string; question: string; choices?: string[]; secretName?: string }
-  | { type: 'usage'; inputTokens: number; outputTokens: number; step: number }
+  | { type: 'usage'; inputTokens: number; outputTokens: number; step: number; cachedTokens?: number; reasoningTokens?: number; model?: string; ms?: number }
   | { type: 'compaction'; before: number; after: number; folded: number }
   | { type: 'notebook'; markdown: string }
   | { type: 'error'; message: string }

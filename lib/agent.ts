@@ -51,6 +51,7 @@ function notebookTools(session: Session) {
 /** One Mastra agent per run: the session's model, its desktop as the workspace, memory, and our tools. */
 export async function buildAgent(session: Session, preset?: Preset): Promise<Agent> {
   const { config, model } = await resolveModel('agent', { configId: session.modelConfigId, preset });
+  session.model = `${config.provider}:${config.model}`;
   const memory = await buildMemory({ contextWindow: config.contextWindow, agentModel: model as LanguageModel, preset });
   const offloaded = new Set<string>();
   const integrationIds = session.integrationIds ?? (preset?.integrations?.length ? preset.integrations : undefined);

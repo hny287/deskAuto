@@ -12,7 +12,7 @@ import type { NewEvent } from './types';
 export { layerOf } from './layers';
 
 type Chunk = { type: string; payload?: Record<string, unknown> };
-type Ctx = { step: number; saveImage: (png: Buffer) => string };
+type Ctx = { step: number; saveImage: (png: Buffer) => string; model?: string; stepStartedAt?: number };
 type Media = { __workspaceMedia: true; text: string; mediaType: string; data: string };
 
 const SUMMARY = 300;
@@ -40,7 +40,16 @@ export function mapChunk(chunk: Chunk, ctx: Ctx): NewEvent | null {
       return { type: 'tool_result', callId: String(p.toolCallId), ok: false, summary: short(message(p.error)) };
     case 'step-finish': {
       const u = ((p.output as { usage?: Record<string, number> } | undefined)?.usage ?? p.usage ?? {}) as Record<string, number>;
-      return { type: 'usage', inputTokens: u.inputTokens ?? 0, outputTokens: u.outputTokens ?? 0, step: ctx.step };
+      const now = Date.now();
+      const ev: NewEvent = {
+        type: 'usage', inputTokens: u.inputTokens ?? 0, outputTokens: u.outputTokens ?? 0, step: ctx.step,
+        ...(u.cachedInputTokens ? { cachedTokens: u.cachedInputTokens } : {}),
+        ...(u.reasoningTokens ? { reasoningTokens: u.reasoningTokens } : {}),
+        ...(ctx.model ? { model: ctx.model } : {}),
+        ...(ctx.stepStartedAt ? { ms: now - ctx.stepStartedAt } : {}),
+      };
+      ctx.stepStartedAt = now; // the next call starts when this one ends (tools included)
+      return ev;
     }
     case 'error':
       return { type: 'error', message: message(p.error) };
@@ -105,7 +114,7 @@ export async function startRun(sessionId: string, text: string, o: { goal?: stri
 }
 
 async function drive(s: Session, stream: ReadableStream<Chunk>, abort: AbortController, budgets: Budgets) {
-  const ctx: Ctx = { step: 0, saveImage: saver(s) };
+  const ctx: Ctx = { step: 0, saveImage: saver(s), model: s.model, stepStartedAt: Date.now() };
   const secrets = await secretValues(s.userId).catch(() => [] as string[]); // never shown in the step log or stored events
   const cap = budgets.steps ?? 0;
   let lastReason: unknown;

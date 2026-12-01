@@ -17,7 +17,7 @@ import { pendingCount, useSessions } from './use-sessions';
 
 const NAV = [
   ['Mission', '/'], ['Sessions', '/sessions'], ['Prompts', '/prompts'], ['Models', '/models'], ['Integrations', '/integrations'],
-  ['Memory', '/memory'], ['Vault', '/vault'], ['Profiles', '/profiles'], ['Team', '/team'],
+  ['Memory', '/memory'], ['Vault', '/vault'], ['Profiles', '/profiles'], ['Observability', '/observability'], ['Team', '/team'],
 ] as const;
 
 export type Me = { id: string; name: string; email: string; role: 'owner' | 'admin' | 'member' };

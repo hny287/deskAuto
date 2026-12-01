@@ -83,3 +83,14 @@ describe('runs', () => {
     await expect(startRun(s.id, 'two')).resolves.toBeUndefined();
   });
 });
+
+describe('usage per model call', () => {
+  it('records the model, cached and reasoning tokens, and how long the call took', async () => {
+    const { mapChunk } = await import('@/lib/runs');
+    const ctx = { step: 1, saveImage: () => 'x', model: 'anthropic:claude-haiku-5-5', stepStartedAt: Date.now() - 1500 };
+    const ev = mapChunk({ type: 'step-finish', payload: { output: { usage: { inputTokens: 900, outputTokens: 40, cachedInputTokens: 600, reasoningTokens: 12 } } } }, ctx);
+    expect(ev).toMatchObject({ type: 'usage', inputTokens: 900, outputTokens: 40, cachedTokens: 600, reasoningTokens: 12, model: 'anthropic:claude-haiku-5-5' });
+    expect((ev as { ms: number }).ms).toBeGreaterThanOrEqual(1500);
+    expect(ctx.stepStartedAt).toBeGreaterThan(Date.now() - 100); // the next call is timed from here
+  });
+});
