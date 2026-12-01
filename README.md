@@ -8,10 +8,10 @@ Built on Next.js and [Mastra](https://mastra.ai). Spec: [Computer-Use Agent — 
 
 ## Setup (about 5 minutes)
 
-Needs Linux with Docker, Node 22 and pnpm.
+Needs Linux with Docker, Node 22, pnpm and Postgres 16 with the pgvector extension.
 
 ```bash
-cp .env.example .env     # set APP_SECRET (16+ random characters) and your Azure OpenAI values
+cp .env.example .env     # set APP_SECRET (16+ random characters), DATABASE_URL and your Azure OpenAI values
 pnpm install
 pnpm image               # builds the cua-desktop image (Ubuntu, XFCE, Chrome, noVNC); first time ~2 minutes
 pnpm build && pnpm start # http://127.0.0.1:3000 (PORT=3100 pnpm start for another port; pnpm dev for development)
@@ -47,6 +47,18 @@ How the agent works:
 - **Memory that lasts:** Mastra Observational Memory compacts the session continuously; the task notebook is never compacted; long-term memory and recall work across sessions on the same profile. Only the last 3 screenshots go to the model as images, and outputs over 4 KB are saved to files with a preview.
 - **Survives restarts:** runs that were going resume on a fresh desktop with the same profile and memory.
 - **Asks when it should:** `ask_user` for CAPTCHAs, 2FA codes and approval of bulk or irreversible actions; you can also take over the desktop at any time.
+
+## Data
+
+Everything lives in Postgres (`DATABASE_URL`, schema `PG_SCHEMA`, default `public`), accessed through Kysely; Mastra's memory uses `@mastra/pg` with pgvector in the same database.
+
+| Table | Holds |
+|---|---|
+| `settings` | Model configurations, integrations, presets, templates and the secrets vault (secrets encrypted with `APP_SECRET`) |
+| `runs`, `events`, `notebooks` | Each run's goal and status (for resume), every step-log event, each session's notebook |
+| `mastra_*` | Mastra memory: threads, messages, observations, long-term memory, vectors |
+
+Desktop profiles (logins, files) are Docker volumes named `cua-profile-<name>`. Keep `APP_SECRET` unchanged, or stored keys can no longer be decrypted.
 
 ## Development
 

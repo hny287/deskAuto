@@ -1,11 +1,7 @@
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'cua-mem-'));
 
 const usage = { inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 5, text: 5, reasoning: 0 } };
 const tool = (id: string, name: string, input: unknown) => [{ type: 'tool-call', toolCallId: id, toolName: name, input: JSON.stringify(input) }];

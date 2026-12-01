@@ -1,7 +1,4 @@
 import { expect, test } from 'vitest';
-import { mkdtempSync, mkdirSync, readdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { seal, unseal, readConfig, updateConfig } from '@/lib/store';
 
 test('seal round-trips and hides plaintext', () => {
@@ -20,7 +17,6 @@ test('unseal returns null when APP_SECRET changed', () => {
 });
 
 test('updateConfig serializes concurrent writers', async () => {
-  process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'cua-'));
   await Promise.all(
     Array.from({ length: 20 }, (_, i) =>
       updateConfig((c) => ({ ...c, profiles: [...c.profiles, `p${i}`] })),
@@ -34,10 +30,10 @@ test('unseal returns null for unprefixed values', () => {
   expect(unseal('plain')).toBeNull();
 });
 
-test('failed write leaves no tmp file', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'cua-'));
-  process.env.DATA_DIR = dir;
-  // fn runs after the read: make the target a directory so rename (after the tmp write) fails
-  await expect(updateConfig((c) => { mkdirSync(join(dir, 'config.json')); return c; })).rejects.toThrow();
-  expect(readdirSync(dir).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+test('a failed update leaves the settings unchanged and later updates still work', async () => {
+  await updateConfig((c) => ({ ...c, profiles: ['kept'] }));
+  await expect(updateConfig(() => { throw new Error('boom'); })).rejects.toThrow('boom');
+  expect((await readConfig()).profiles).toEqual(['kept']);
+  await updateConfig((c) => ({ ...c, profiles: [...c.profiles, 'after'] }));
+  expect((await readConfig()).profiles).toEqual(['kept', 'after']);
 });

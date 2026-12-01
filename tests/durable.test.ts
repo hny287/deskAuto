@@ -1,9 +1,5 @@
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'cua-durable-'));
 
 vi.mock('@/lib/sandbox/docker', () => ({
   DockerDesktopSandbox: class { containerId = 'c'; constructor(public o: { sessionId: string; profile?: string }) {} async start() { await (globalThis as { __onStart?: (id: string) => Promise<void> }).__onStart?.(this.o.sessionId); } async destroy() {} async streamUrl() { return 'u'; } },

@@ -1,40 +1,90 @@
-import { mkdirSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { createClient, type Client } from '@libsql/client';
+/**
+ * The app's Postgres database through Kysely. Mastra's memory lives in the same database
+ * (lib/storage.ts). DATABASE_URL picks the database; PG_SCHEMA (default public) the schema.
+ */
+import { Kysely, PostgresDialect, type ColumnType } from 'kysely';
+import { Pool } from 'pg';
+import type { SessionEvent, SessionStatus } from './types';
 
-/** The app's own tables live in the same LibSQL file as Mastra's memory. */
-export function dbUrl(): string {
-  const dir = resolve(process.env.DATA_DIR ?? './data');
-  mkdirSync(dir, { recursive: true });
-  return `file:${dir}/app.db`;
+/** jsonb columns: written as JSON text, read back parsed. */
+type Json<T> = ColumnType<T, string, string>;
+type Stamp = ColumnType<Date, string | undefined, string>;
+
+export interface DB {
+  settings: { id: number; data: Json<unknown> };
+  notebooks: { session_id: string; markdown: string; updated_at: Stamp };
+  runs: {
+    session_id: string; title: string; profile: string | null; preset_id: string | null; model_config_id: string | null;
+    goal: string; status: SessionStatus; steps: number; updated_at: Stamp;
+    integration_ids: Json<string[] | null>; instructions: string | null;
+  };
+  events: { session_id: string; seq: number; data: Json<SessionEvent> };
 }
 
-const g = globalThis as typeof globalThis & { __cuaDb?: Map<string, Promise<Client>> };
-const clients = (g.__cuaDb ??= new Map());
+export const dbUrl = () => {
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new Error('DATABASE_URL is not set (e.g. postgres://desk:…@127.0.0.1:5432/desk).');
+  return url;
+};
 
-// WAL lets Mastra's store and ours read and write the same file concurrently; busy_timeout waits instead of failing.
-const SCHEMA = [
-  'PRAGMA journal_mode = WAL',
-  'PRAGMA busy_timeout = 5000',
-  'CREATE TABLE IF NOT EXISTS notebooks (session_id TEXT PRIMARY KEY, markdown TEXT NOT NULL, updated_at TEXT NOT NULL)',
-  `CREATE TABLE IF NOT EXISTS runs (session_id TEXT PRIMARY KEY, title TEXT NOT NULL, profile TEXT, preset_id TEXT,
-     model_config_id TEXT, goal TEXT NOT NULL, status TEXT NOT NULL, steps INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL,
-     integration_ids TEXT, instructions TEXT)`,
-  'CREATE TABLE IF NOT EXISTS events (session_id TEXT NOT NULL, seq INTEGER NOT NULL, json TEXT NOT NULL, PRIMARY KEY (session_id, seq))',
-];
+export const dbSchema = () => {
+  const s = process.env.PG_SCHEMA || 'public';
+  if (!/^\w{1,63}$/.test(s)) throw new Error('PG_SCHEMA must be a plain identifier.');
+  return s;
+};
 
-export function db(): Promise<Client> {
+async function migrate(db: Kysely<DB>, schema: string) {
+  await db.schema.createSchema(schema).ifNotExists().execute();
+  const s = db.schema.withSchema(schema);
+  await s.createTable('settings').ifNotExists()
+    .addColumn('id', 'integer', (c) => c.primaryKey())
+    .addColumn('data', 'jsonb', (c) => c.notNull())
+    .execute();
+  await s.createTable('notebooks').ifNotExists()
+    .addColumn('session_id', 'text', (c) => c.primaryKey())
+    .addColumn('markdown', 'text', (c) => c.notNull())
+    .addColumn('updated_at', 'timestamptz', (c) => c.notNull())
+    .execute();
+  await s.createTable('runs').ifNotExists()
+    .addColumn('session_id', 'text', (c) => c.primaryKey())
+    .addColumn('title', 'text', (c) => c.notNull())
+    .addColumn('profile', 'text')
+    .addColumn('preset_id', 'text')
+    .addColumn('model_config_id', 'text')
+    .addColumn('goal', 'text', (c) => c.notNull())
+    .addColumn('status', 'text', (c) => c.notNull())
+    .addColumn('steps', 'integer', (c) => c.notNull().defaultTo(0))
+    .addColumn('updated_at', 'timestamptz', (c) => c.notNull())
+    .addColumn('integration_ids', 'jsonb')
+    .addColumn('instructions', 'text')
+    .execute();
+  await s.createTable('events').ifNotExists()
+    .addColumn('session_id', 'text', (c) => c.notNull())
+    .addColumn('seq', 'integer', (c) => c.notNull())
+    .addColumn('data', 'jsonb', (c) => c.notNull())
+    .addPrimaryKeyConstraint('events_pk', ['session_id', 'seq'])
+    .execute();
+}
+
+const g = globalThis as typeof globalThis & { __cuaDb?: Map<string, Promise<Kysely<DB>>> };
+const dbs = (g.__cuaDb ??= new Map());
+
+/** The database, with its tables created on first use. */
+export function db(): Promise<Kysely<DB>> {
   const url = dbUrl();
-  let c = clients.get(url);
-  if (!c) {
-    c = (async () => {
-      const client = createClient({ url });
-      for (const s of SCHEMA) await client.execute(s);
-      // Columns added after the first release: add them to existing databases.
-      for (const col of ['integration_ids TEXT', 'instructions TEXT']) await client.execute(`ALTER TABLE runs ADD COLUMN ${col}`).catch(() => {});
-      return client;
+  const schema = dbSchema();
+  const key = `${url}#${schema}`;
+  let p = dbs.get(key);
+  if (!p) {
+    p = (async () => {
+      const pool = new Pool({ connectionString: url, max: 10 });
+      pool.on('connect', (c) => { void c.query(`SET search_path TO "${schema}", public`); });
+      const k = new Kysely<DB>({ dialect: new PostgresDialect({ pool }) });
+      await migrate(k, schema);
+      return k.withSchema(schema);
     })();
-    clients.set(url, c);
+    dbs.set(key, p);
+    p.catch(() => dbs.delete(key));
   }
-  return c;
+  return p;
 }

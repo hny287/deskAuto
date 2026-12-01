@@ -1,9 +1,5 @@
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'cua-nb-'));
 const { readNotebook, writeNotebook, instructionsFor } = await import('@/lib/notebook');
 
 describe('notebook', () => {

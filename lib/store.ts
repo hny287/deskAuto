@@ -1,6 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { db } from './db';
 import type { AppConfig } from './types';
 
 const PREFIX = 'enc:v1:';
@@ -31,35 +30,25 @@ export function unseal(sealed: string): string | null {
 }
 
 const empty = (): AppConfig => ({ models: [], integrations: [], presets: [], templates: [], secrets: {}, profiles: [] });
-const file = () => join(process.env.DATA_DIR ?? './data', 'config.json');
 
+/** All settings (models, integrations, presets, templates, sealed secrets) are one jsonb row in Postgres. */
 export async function readConfig(): Promise<AppConfig> {
-  try {
-    return { ...empty(), ...JSON.parse(await readFile(file(), 'utf8')) };
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return empty();
-    throw e;
-  }
+  const row = await (await db()).selectFrom('settings').select('data').where('id', '=', 1).executeTakeFirst();
+  return { ...empty(), ...(row?.data as Partial<AppConfig> | undefined) };
 }
 
-// ponytail: single in-process chain; fine for one server process, not multi-process.
+// ponytail: one in-process queue plus a row lock; enough for a single app process
 let chain: Promise<unknown> = Promise.resolve();
 
+/** Read-modify-write in one transaction with the row locked, so concurrent updates never lose each other. */
 export function updateConfig(fn: (c: AppConfig) => AppConfig): Promise<AppConfig> {
-  const run = async () => {
-    const next = fn(await readConfig());
-    const f = file();
-    await mkdir(dirname(f), { recursive: true });
-    const tmp = `${f}.${process.pid}.tmp`;
-    try {
-      await writeFile(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
-      await rename(tmp, f);
-    } catch (e) {
-      await rm(tmp, { force: true }).catch(() => {});
-      throw e;
-    }
+  const run = async () => (await db()).transaction().execute(async (tx) => {
+    await tx.insertInto('settings').values({ id: 1, data: JSON.stringify(empty()) }).onConflict((oc) => oc.column('id').doNothing()).execute();
+    const row = await tx.selectFrom('settings').select('data').where('id', '=', 1).forUpdate().executeTakeFirstOrThrow();
+    const next = fn({ ...empty(), ...(row.data as Partial<AppConfig>) });
+    await tx.updateTable('settings').set({ data: JSON.stringify(next) }).where('id', '=', 1).execute();
     return next;
-  };
+  });
   const p = chain.then(run, run);
   chain = p.catch(() => {});
   return p;
