@@ -13,6 +13,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { api, type SessionView } from '@/lib/client';
 import { AUTONOMY, type Autonomy } from '@/lib/autonomy';
+import { renderTemplate, templateVars } from '@/lib/templates';
 
 export { AUTONOMY, type Autonomy } from '@/lib/autonomy';
 
@@ -31,10 +32,15 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
   const [model, setModel] = useState(AUTO);
   const [integrations, setIntegrations] = useState<string[] | null>(null);
   const [autonomy, setAutonomy] = useState<Autonomy>('blocked');
+  // A template's {{blanks}}: one field each; the task is only sent once all are filled in.
+  const [vars, setVars] = useState<Record<string, string>>({});
+  const blanks = templateVars(task);
+  const missing = blanks.filter((v) => !vars[v]?.trim());
+  const finalTask = () => (blanks.length ? renderTemplate(task, vars) : task).trim();
 
   useEffect(() => {
     if (!open) return;
-    setTask(defaults?.task ?? ''); setProfile(defaults?.profile ?? '');
+    setTask(defaults?.task ?? ''); setProfile(defaults?.profile ?? ''); setVars({});
     void Promise.all([
       api<Lists['profiles']>('/api/profiles').catch(() => []),
       api<{ presets: Lists['presets']; templates: Lists['templates'] }>('/api/prompts').catch(() => ({ presets: [], templates: [] })),
@@ -48,18 +54,19 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
   }, [open, defaults?.task, defaults?.profile]);
 
   async function start() {
-    if (!task.trim()) return;
+    if (!task.trim() || missing.length) return;
+    const text = finalTask();
     setBusy(true);
     try {
       const s = await api<SessionView>('/api/sessions', { method: 'POST', json: {
-        title: task.trim().split(/\s+/).slice(0, 7).join(' '),
+        title: (lists?.templates.find((t) => t.body === task)?.name ?? text.split(/\s+/).slice(0, 7).join(' ')).replace(/^#+\s*/, ''),
         profile: profile.trim() || undefined,
         presetId: preset === AUTO ? undefined : preset,
         modelConfigId: model === AUTO ? undefined : model,
         integrationIds: integrations ?? undefined,
         autonomy,
       } });
-      await api(`/api/sessions/${s.id}/messages`, { method: 'POST', json: { text: task.trim() } });
+      await api(`/api/sessions/${s.id}/messages`, { method: 'POST', json: { text } });
       onOpenChange(false);
       router.push(`/s/${s.id}`);
     } catch (e) {
@@ -85,11 +92,25 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
               <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                 Templates:
                 {lists.templates.map((t) => (
-                  <Button key={t.id} type="button" size="xs" variant="secondary" onClick={() => setTask(t.body)}>{t.name}</Button>
+                  <Button key={t.id} type="button" size="xs" variant="secondary" onClick={() => { setTask(t.body); setVars({}); }}>{t.name}</Button>
                 ))}
               </div>
             )}
           </Field>
+          {blanks.length > 0 && (
+            <FieldSet className="rounded-xl border bg-muted/40 p-4">
+              <FieldLegend variant="label">Fill in the template</FieldLegend>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {blanks.map((v) => (
+                  <Field key={v}>
+                    <FieldLabel htmlFor={`var-${v}`} className="font-mono text-xs">{v.replace(/_/g, ' ')}</FieldLabel>
+                    <Input id={`var-${v}`} value={vars[v] ?? ''} onChange={(e) => setVars((x) => ({ ...x, [v]: e.target.value }))} aria-invalid={!vars[v]?.trim() || undefined} />
+                  </Field>
+                ))}
+              </div>
+              {missing.length > 0 && <FieldDescription>Fill in {missing.length === 1 ? 'the last blank' : `${missing.length} blanks`} to start.</FieldDescription>}
+            </FieldSet>
+          )}
           <div className="grid gap-4 sm:grid-cols-2">
             <Field>
               <FieldLabel htmlFor="profile">Profile</FieldLabel>
@@ -145,7 +166,7 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
         </form>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>Cancel</Button>
-          <Button type="submit" form="new-task" size="lg" disabled={busy || !task.trim()}>
+          <Button type="submit" form="new-task" size="lg" disabled={busy || !task.trim() || missing.length > 0}>
             {busy && <Spinner />}{busy ? 'Starting the desktop…' : 'Start on a new desktop'}
           </Button>
         </DialogFooter>
