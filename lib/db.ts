@@ -14,6 +14,9 @@ const clients = (g.__cuaDb ??= new Map());
 
 const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS notebooks (session_id TEXT PRIMARY KEY, markdown TEXT NOT NULL, updated_at TEXT NOT NULL)',
+  `CREATE TABLE IF NOT EXISTS runs (session_id TEXT PRIMARY KEY, title TEXT NOT NULL, profile TEXT, preset_id TEXT,
+     model_config_id TEXT, goal TEXT NOT NULL, status TEXT NOT NULL, steps INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)`,
+  'CREATE TABLE IF NOT EXISTS events (session_id TEXT NOT NULL, seq INTEGER NOT NULL, json TEXT NOT NULL, PRIMARY KEY (session_id, seq))',
 ];
 
 export function db(): Promise<Client> {

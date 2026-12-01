@@ -3,7 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { DockerDesktopSandbox, dockerClient } from './sandbox/docker';
 import { EventBuffer } from './events';
 import { HttpError } from './http';
-import type { SessionStatus } from './types';
+import { appendEvent, updateRun } from './persist';
+import type { SessionEvent, SessionStatus } from './types';
 
 export type Session = {
   id: string;
@@ -39,17 +40,20 @@ const idleMs = () => (Number(process.env.SESSION_IDLE_MINUTES) || 15) * 60_000;
 export function setStatus(s: Session, status: SessionStatus) {
   s.status = status;
   s.events.push({ type: 'status', status });
+  void updateRun(s.id, { status }).catch(() => {}); // keeps the run row's status current, so a crash knows what to resume
 }
 
-export async function createSession(i: NewSession): Promise<Session> {
+/** restore: used when resuming after a restart — same session id (same memory thread) and its past events. */
+export async function createSession(i: NewSession, restore?: { id: string; history: SessionEvent[] }): Promise<Session> {
   if (sessions.size >= maxSessions()) throw new HttpError(429, `At most ${maxSessions()} desktops can run at once (MAX_SESSIONS).`);
-  const id = randomUUID();
+  const id = restore?.id ?? randomUUID();
   const s: Session = {
     id, title: i.title?.trim() || 'Untitled session', status: 'starting',
     profile: i.profile, presetId: i.presetId, modelConfigId: i.modelConfigId,
     sandbox: new DockerDesktopSandbox({ sessionId: id, profile: i.profile }),
-    events: new EventBuffer(), screenshots: new Map(), lastActiveAt: Date.now(),
+    events: new EventBuffer(restore?.history), screenshots: new Map(), lastActiveAt: Date.now(),
   };
+  s.events.subscribe((e) => appendEvent(id, e));
   sessions.set(id, s); // reserve the slot before the slow container start
   ensureReaper();
   try {
@@ -66,9 +70,11 @@ export async function createSession(i: NewSession): Promise<Session> {
 export const getSession = (id: string) => sessions.get(id);
 export const listSessions = () => [...sessions.values()];
 
-export async function killSession(id: string): Promise<boolean> {
+/** Close a desktop. A user close ends its run for good; a shutdown (keepRun) leaves it to resume on restart. */
+export async function killSession(id: string, o: { keepRun?: boolean } = {}): Promise<boolean> {
   const s = sessions.get(id);
   if (!s) return false;
+  if (s.run && !o.keepRun) await updateRun(id, { status: 'stopped' }).catch(() => {});
   s.run?.abort.abort();
   sessions.delete(id);
   await s.sandbox.destroy().catch(() => {});
@@ -108,7 +114,7 @@ export function removeAllSync(): void {
 }
 
 export async function shutdownAll(): Promise<void> {
-  await Promise.all(listSessions().map((s) => killSession(s.id)));
+  await Promise.all(listSessions().map((s) => killSession(s.id, { keepRun: true })));
 }
 
 /** What the browser sees: no sandbox internals. */

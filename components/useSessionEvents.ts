@@ -12,6 +12,11 @@ export function useSessionEvents(sessionId: string | null) {
     es.onmessage = (m) => {
       const e = JSON.parse(m.data) as SessionEvent;
       setEvents((prev) => (prev.length && prev[prev.length - 1].seq >= e.seq ? prev : [...prev, e]));
+      // A live question from the agent: notify if the tab is in the background (replayed history stays quiet).
+      if (e.type === 'ask_user' && document.hidden && Date.now() - Date.parse(e.at) < 60_000 && 'Notification' in window) {
+        if (Notification.permission === 'granted') new Notification('The agent needs you', { body: e.question });
+        else if (Notification.permission === 'default') void Notification.requestPermission();
+      }
     };
     return () => es.close();
   }, [sessionId]);

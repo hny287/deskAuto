@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { buildAgent } from './agent';
 import { HttpError } from './http';
 import { getSession, setStatus, type Session } from './sessions';
+import { saveRun, updateRun } from './persist';
 import type { NewEvent } from './types';
 export { layerOf } from './layers';
 
@@ -57,7 +58,7 @@ function saver(s: Session) {
  * Start a run on a session's desktop. Returns once the agent is built and streaming;
  * the run itself continues in the background, detached from the request.
  */
-export async function startRun(sessionId: string, text: string): Promise<void> {
+export async function startRun(sessionId: string, text: string, o: { goal?: string } = {}): Promise<void> {
   const s = getSession(sessionId);
   if (!s) throw new HttpError(404, 'No such session.');
   if (s.run) throw new HttpError(409, 'A run is already active on this desktop. Stop it or wait for it to finish.');
@@ -78,6 +79,10 @@ export async function startRun(sessionId: string, text: string): Promise<void> {
     s.run = undefined;
     throw e instanceof HttpError ? e : new HttpError(502, `Could not start the agent: ${message(e)}`);
   }
+  await saveRun({
+    sessionId: s.id, title: s.title, profile: s.profile ?? null, presetId: s.presetId ?? null,
+    modelConfigId: s.modelConfigId ?? null, goal: o.goal ?? text, status: 'running', steps: 0,
+  });
   setStatus(s, 'running');
   void drive(s, stream, abort);
 }
@@ -94,6 +99,7 @@ async function drive(s: Session, stream: ReadableStream<Chunk>, abort: AbortCont
       if (done) break;
       if (value.type === 'step-finish') {
         ctx.step++;
+        void updateRun(s.id, { steps: ctx.step }).catch(() => {});
         lastReason = (value.payload?.stepResult as { reason?: unknown } | undefined)?.reason;
       }
       const ev = mapChunk(value, ctx);

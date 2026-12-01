@@ -1,0 +1,35 @@
+import { loadEvents, loadResumable, updateRun } from './persist';
+import { startRun } from './runs';
+import { createSession, getSession, setStatus } from './sessions';
+
+export const RESUME_PROMPT = 'Resume. Read the notebook, take a screenshot, continue.';
+
+/**
+ * After a restart: bring back every run that was running or waiting on the user, on a fresh
+ * desktop with the same session id (same memory thread and notebook) and the same profile.
+ */
+export async function resumeRuns(): Promise<string[]> {
+  const resumed: string[] = [];
+  for (const r of await loadResumable()) {
+    if (getSession(r.sessionId)) continue;
+    try {
+      await createSession(
+        { title: r.title, profile: r.profile ?? undefined, presetId: r.presetId ?? undefined, modelConfigId: r.modelConfigId ?? undefined },
+        { id: r.sessionId, history: await loadEvents(r.sessionId) },
+      );
+      await startRun(r.sessionId, `${r.goal}\n\n${RESUME_PROMPT}`, { goal: r.goal });
+      resumed.push(r.sessionId);
+    } catch (e) {
+      const message = (e as Error).message;
+      console.error(`[cua] could not resume ${r.sessionId}:`, message);
+      const s = getSession(r.sessionId);
+      if (s) {
+        s.events.push({ type: 'error', message: `Could not resume after the restart: ${message}` });
+        setStatus(s, 'error');
+      } else {
+        await updateRun(r.sessionId, { status: 'error' }).catch(() => {});
+      }
+    }
+  }
+  return resumed;
+}

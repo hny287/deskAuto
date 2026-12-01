@@ -2,6 +2,7 @@
 import { useEffect, useRef } from 'react';
 import type { SessionEvent } from '@/lib/types';
 import { layerOf as layer } from '@/lib/layers';
+import { ApprovalCard, AskCard } from './ActionCards';
 
 const LAYER_STYLE = { shell: 'text-shell', browser: 'text-browser', screen: 'text-screen', other: 'text-muted' } as const;
 const toolLabel = (name: string) => name.replace('mastra_workspace_computer_', '').replace('mastra_workspace_', '');
@@ -19,7 +20,9 @@ const argText = (args: unknown) => {
 type Row =
   | { kind: 'text'; key: string; text: string }
   | { kind: 'tool'; key: string; name: string; args: unknown; result?: { ok: boolean; summary: string; screenshotId?: string } }
-  | { kind: 'note'; key: string; text: string; tone: 'muted' | 'danger' };
+  | { kind: 'note'; key: string; text: string; tone: 'muted' | 'danger' }
+  | { kind: 'ask'; key: string; callId: string; question: string; choices?: string[]; done: boolean }
+  | { kind: 'approval'; key: string; callId: string; name: string; args: unknown; done: boolean };
 
 /** Folds the raw event stream into readable rows: prose runs, tool calls with their results, notes. */
 function rows(events: SessionEvent[]): Row[] {
@@ -33,9 +36,14 @@ function rows(events: SessionEvent[]): Row[] {
     } else if (e.type === 'tool') {
       const r: Extract<Row, { kind: 'tool' }> = { kind: 'tool', key: e.callId, name: e.name, args: e.args };
       tools.set(e.callId, r); out.push(r);
+    } else if (e.type === 'ask_user') {
+      out.push({ kind: 'ask', key: `a${e.seq}`, callId: e.callId, question: e.question, choices: e.choices, done: false });
+    } else if (e.type === 'approval') {
+      out.push({ kind: 'approval', key: `p${e.seq}`, callId: e.callId, name: e.name, args: e.args, done: false });
     } else if (e.type === 'tool_result') {
       const r = tools.get(e.callId);
       if (r) r.result = e;
+      for (const c of out) if ((c.kind === 'ask' || c.kind === 'approval') && c.callId === e.callId) c.done = true;
     } else if (e.type === 'status' && e.status !== 'running') {
       out.push({ kind: 'note', key: `s${e.seq}`, text: e.status === 'idle' ? 'Ready' : e.status.replace(/_/g, ' '), tone: e.status === 'error' || e.status === 'dead' ? 'danger' : 'muted' });
     } else if (e.type === 'error') {
@@ -59,6 +67,8 @@ export function StepLog({ sessionId, events }: { sessionId: string | null; event
       <ol className="grid content-start gap-2 overflow-y-auto pr-1 text-sm">
         {rows(events).map((r) => {
           if (r.kind === 'text') return <li key={r.key} className="whitespace-pre-wrap">{r.text}</li>;
+          if (r.kind === 'ask') return <li key={r.key}><AskCard callId={r.callId} question={r.question} choices={r.choices} done={r.done} /></li>;
+          if (r.kind === 'approval') return <li key={r.key}><ApprovalCard callId={r.callId} name={r.name} args={r.args} done={r.done} /></li>;
           if (r.kind === 'note') return <li key={r.key} className={`font-mono text-xs ${r.tone === 'danger' ? 'text-danger' : 'text-muted'}`}>{r.text}</li>;
           const l = layer(r.name);
           return (

@@ -8,6 +8,12 @@ export class EventBuffer {
   private seq = 0;
   private subs = new Set<(e: SessionEvent) => void>();
 
+  /** history: events restored after a restart; numbering continues after them. */
+  constructor(history: SessionEvent[] = []) {
+    this.events = history.slice(-KEEP);
+    this.seq = history.at(-1)?.seq ?? 0;
+  }
+
   push(e: NewEvent): SessionEvent {
     const ev = { ...e, seq: ++this.seq, at: new Date().toISOString() } as SessionEvent;
     this.events.push(ev);
