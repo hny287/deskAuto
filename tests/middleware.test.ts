@@ -36,3 +36,31 @@ test('credential without colon -> 401', async () => {
   process.env.APP_PASSWORD = 'pw';
   expect((await middleware(req('Basic ' + Buffer.from('pw').toString('base64')))).status).toBe(401);
 });
+
+const at = (url: string, init: { method?: string; headers?: Record<string, string> } = {}) =>
+  new NextRequest(url, { method: init.method ?? 'GET', headers: init.headers ?? {} });
+
+test('refuses requests for a foreign Host (DNS rebinding), even GETs', async () => {
+  expect((await middleware(at('http://evil.example:3000/api/sessions'))).status).toBe(403);
+  expect(passed(await middleware(at('http://localhost:3100/api/sessions')))).toBe(true);
+  expect(passed(await middleware(at('http://127.0.0.1:3100/')))).toBe(true);
+});
+
+test('refuses cross-site writes (CSRF)', async () => {
+  const url = 'http://127.0.0.1:3100/api/integrations';
+  expect((await middleware(at(url, { method: 'POST', headers: { 'sec-fetch-site': 'cross-site' } }))).status).toBe(403);
+  expect((await middleware(at(url, { method: 'POST', headers: { origin: 'https://evil.example' } }))).status).toBe(403);
+  expect((await middleware(at(url, { method: 'DELETE', headers: { 'sec-fetch-site': 'same-site' } }))).status).toBe(403);
+});
+
+test('allows same-origin writes from the app and plain API clients', async () => {
+  const url = 'http://127.0.0.1:3100/api/integrations';
+  expect(passed(await middleware(at(url, { method: 'POST', headers: { 'sec-fetch-site': 'same-origin', origin: 'http://127.0.0.1:3100' } })))).toBe(true);
+  expect(passed(await middleware(at(url, { method: 'POST' })))).toBe(true); // curl: no Origin, no fetch metadata
+});
+
+test('ALLOWED_HOSTS admits a reverse-proxy host name', async () => {
+  process.env.ALLOWED_HOSTS = 'desk.example.com';
+  try { expect(passed(await middleware(at('https://desk.example.com/')))).toBe(true); }
+  finally { delete process.env.ALLOWED_HOSTS; }
+});

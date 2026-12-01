@@ -4,15 +4,18 @@ import type { SessionEvent, SessionStatus } from './types';
 export type RunRow = {
   sessionId: string; title: string; profile: string | null; presetId: string | null; modelConfigId: string | null;
   goal: string; status: SessionStatus; steps: number;
+  integrationIds?: string[] | null; instructions?: string | null;
 };
 
 export async function saveRun(r: RunRow): Promise<void> {
   await (await db()).execute({
-    sql: `INSERT INTO runs (session_id, title, profile, preset_id, model_config_id, goal, status, steps, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    sql: `INSERT INTO runs (session_id, title, profile, preset_id, model_config_id, goal, status, steps, updated_at, integration_ids, instructions)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(session_id) DO UPDATE SET title=excluded.title, profile=excluded.profile, preset_id=excluded.preset_id,
-            model_config_id=excluded.model_config_id, goal=excluded.goal, status=excluded.status, steps=excluded.steps, updated_at=excluded.updated_at`,
-    args: [r.sessionId, r.title, r.profile, r.presetId, r.modelConfigId, r.goal, r.status, r.steps, new Date().toISOString()],
+            model_config_id=excluded.model_config_id, goal=excluded.goal, status=excluded.status, steps=excluded.steps, updated_at=excluded.updated_at,
+            integration_ids=excluded.integration_ids, instructions=excluded.instructions`,
+    args: [r.sessionId, r.title, r.profile, r.presetId, r.modelConfigId, r.goal, r.status, r.steps, new Date().toISOString(),
+      r.integrationIds ? JSON.stringify(r.integrationIds) : null, r.instructions ?? null],
   });
 }
 
@@ -28,6 +31,8 @@ export async function updateRun(sessionId: string, patch: { status?: SessionStat
 const toRun = (r: Record<string, unknown>): RunRow => ({
   sessionId: String(r.session_id), title: String(r.title), profile: (r.profile as string) ?? null, presetId: (r.preset_id as string) ?? null,
   modelConfigId: (r.model_config_id as string) ?? null, goal: String(r.goal), status: r.status as SessionStatus, steps: Number(r.steps),
+  integrationIds: r.integration_ids ? (JSON.parse(String(r.integration_ids)) as string[]) : null,
+  instructions: (r.instructions as string) ?? null,
 });
 
 export async function loadRun(sessionId: string): Promise<RunRow | null> {

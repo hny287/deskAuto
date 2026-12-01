@@ -5,6 +5,7 @@ import { EventBuffer } from './events';
 import { HttpError } from './http';
 import { appendEvent, updateRun } from './persist';
 import { closeBrowser } from './tools/browser';
+import { WITHHELD } from './context';
 import type { SessionEvent, SessionStatus } from './types';
 
 export type Session = {
@@ -55,6 +56,9 @@ export function setStatus(s: Session, status: SessionStatus) {
 /** restore: used when resuming after a restart — same session id (same memory thread) and its past events. */
 export async function createSession(i: NewSession, restore?: { id: string; history: SessionEvent[] }): Promise<Session> {
   if (sessions.size >= maxSessions()) throw new HttpError(429, `At most ${maxSessions()} desktops can run at once (MAX_SESSIONS).`);
+  if (i.profile && listSessions().some((x) => x.profile === i.profile)) {
+    throw new HttpError(409, `A desktop is already open on the "${i.profile}" profile. Two desktops cannot share one profile.`);
+  }
   const id = restore?.id ?? randomUUID();
   const s: Session = {
     id, title: i.title?.trim() || 'Untitled session', status: 'starting',
@@ -62,6 +66,8 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
     sandbox: new DockerDesktopSandbox({ sessionId: id, profile: i.profile }),
     events: new EventBuffer(restore?.history), screenshots: new Map(), lastActiveAt: Date.now(),
   };
+  // Screenshots withheld after type_secret stay withheld after a restart.
+  for (const e of restore?.history ?? []) if (e.type === 'tool_result' && e.summary === WITHHELD) (s.withheld ??= new Set()).add(e.callId);
   s.events.subscribe((e) => appendEvent(id, e));
   sessions.set(id, s); // reserve the slot before the slow container start
   ensureReaper();
@@ -72,7 +78,7 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
     await s.sandbox.destroy().catch(() => {});
     throw new HttpError(502, `Could not start the desktop: ${(e as Error).message}`);
   }
-  setStatus(s, 'idle');
+  if (!s.run) setStatus(s, 'idle'); // a run may already have started while the desktop came up
   return s;
 }
 

@@ -18,3 +18,15 @@ describe('address guard (ported from memlane)', () => {
     finally { delete process.env.ALLOW_PRIVATE_NETWORK; }
   });
 });
+
+describe('IPv6 forms that embed an IPv4 address', () => {
+  it('are judged by the embedded address', () => {
+    for (const ip of ['::ffff:a9fe:a9fe', '::ffff:7f00:1', '::127.0.0.1', '::a9fe:a9fe', '64:ff9b::a9fe:a9fe', '0:0:0:0:0:ffff:7f00:1', '::ffff:10.0.0.1'])
+      expect(isPrivateAddress(ip), ip).toBe(true);
+    expect(isPrivateAddress('::ffff:808:808')).toBe(false); // 8.8.8.8
+  });
+  it('cannot be used to reach metadata or loopback', async () => {
+    for (const url of ['http://[::ffff:169.254.169.254]/latest', 'http://[::ffff:127.0.0.1]/', 'http://[::127.0.0.1]/', 'http://[64:ff9b::a9fe:a9fe]/'])
+      await expect(assertPublicUrl(url), url).rejects.toThrow();
+  });
+});

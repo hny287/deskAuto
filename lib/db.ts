@@ -18,7 +18,8 @@ const SCHEMA = [
   'PRAGMA busy_timeout = 5000',
   'CREATE TABLE IF NOT EXISTS notebooks (session_id TEXT PRIMARY KEY, markdown TEXT NOT NULL, updated_at TEXT NOT NULL)',
   `CREATE TABLE IF NOT EXISTS runs (session_id TEXT PRIMARY KEY, title TEXT NOT NULL, profile TEXT, preset_id TEXT,
-     model_config_id TEXT, goal TEXT NOT NULL, status TEXT NOT NULL, steps INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)`,
+     model_config_id TEXT, goal TEXT NOT NULL, status TEXT NOT NULL, steps INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL,
+     integration_ids TEXT, instructions TEXT)`,
   'CREATE TABLE IF NOT EXISTS events (session_id TEXT NOT NULL, seq INTEGER NOT NULL, json TEXT NOT NULL, PRIMARY KEY (session_id, seq))',
 ];
 
@@ -29,6 +30,8 @@ export function db(): Promise<Client> {
     c = (async () => {
       const client = createClient({ url });
       for (const s of SCHEMA) await client.execute(s);
+      // Columns added after the first release: add them to existing databases.
+      for (const col of ['integration_ids TEXT', 'instructions TEXT']) await client.execute(`ALTER TABLE runs ADD COLUMN ${col}`).catch(() => {});
       return client;
     })();
     clients.set(url, c);

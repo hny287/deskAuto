@@ -13,13 +13,16 @@ export async function resumeRuns(): Promise<string[]> {
   for (const r of await loadResumable()) {
     if (getSession(r.sessionId)) continue;
     try {
-      await createSession(
-        { title: r.title, profile: r.profile ?? undefined, presetId: r.presetId ?? undefined, modelConfigId: r.modelConfigId ?? undefined },
+      const s = await createSession(
+        { title: r.title, profile: r.profile ?? undefined, presetId: r.presetId ?? undefined, modelConfigId: r.modelConfigId ?? undefined,
+          integrationIds: r.integrationIds ?? undefined },
         { id: r.sessionId, history: await loadEvents(r.sessionId) },
       );
+      if (r.instructions) s.instructions = r.instructions;
       await startRun(r.sessionId, `${r.goal}\n\n${RESUME_PROMPT}`, { goal: r.goal });
       resumed.push(r.sessionId);
     } catch (e) {
+      if ((e as { status?: number }).status === 409) continue; // the user started a run meanwhile: that run stands
       const message = (e as Error).message;
       console.error(`[cua] could not resume ${r.sessionId}:`, message);
       const s = getSession(r.sessionId);

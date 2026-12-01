@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'cua-durable-'));
 
 vi.mock('@/lib/sandbox/docker', () => ({
-  DockerDesktopSandbox: class { containerId = 'c'; constructor(public o: { sessionId: string; profile?: string }) {} async start() {} async destroy() {} async streamUrl() { return 'u'; } },
+  DockerDesktopSandbox: class { containerId = 'c'; constructor(public o: { sessionId: string; profile?: string }) {} async start() { await (globalThis as { __onStart?: (id: string) => Promise<void> }).__onStart?.(this.o.sessionId); } async destroy() {} async streamUrl() { return 'u'; } },
   dockerClient: () => ({}),
 }));
 const streamed: { text: string; thread: string }[] = [];
@@ -92,5 +92,34 @@ describe('durable runs', () => {
     const s = getSession('no-model-1')!;
     expect(s.status).toBe('error');
     expect(s.events.since(0).some((e) => e.type === 'error' && e.message.includes('no model configured'))).toBe(true);
+  });
+
+  it('a resumed session still keeps withheld screenshots out of the prompt', async () => {
+    const history = [{ seq: 1, at: new Date().toISOString(), type: 'tool_result', callId: 'k1', ok: true, summary: '[screenshot withheld after type_secret]' }];
+    const s = await createSession({}, { id: 'restored-1', history: history as never });
+    expect([...(s.withheld ?? [])]).toEqual(['k1']);
+  });
+
+  it('a message sent during a resume does not mark the live run as failed', async () => {
+    await saveRun({ sessionId: 'race-1', title: 't', profile: null, presetId: null, modelConfigId: null, goal: 'g', status: 'running', steps: 1 });
+    // the user's message lands while resume is bringing the desktop up
+    (globalThis as { __onStart?: (id: string) => Promise<void> }).__onStart = async (id) => { if (id === 'race-1') await startRun(id, 'user message'); };
+    try {
+      expect(await resumeRuns()).not.toContain('race-1');
+      const s = getSession('race-1')!;
+      expect(s.status).toBe('running');
+      expect(s.events.since(0).some((e) => e.type === 'error')).toBe(false);
+    } finally { delete (globalThis as { __onStart?: unknown }).__onStart; }
+  });
+
+  it('a resumed run keeps the integrations and session instructions it started with', async () => {
+    const s = await createSession({ title: 'x', integrationIds: ['int-a'] });
+    s.instructions = 'Only accounts A to M.';
+    await startRun(s.id, 'go');
+    await killSession(s.id, { keepRun: true });
+    await resumeRuns();
+    const again = getSession(s.id)!;
+    expect(again.integrationIds).toEqual(['int-a']);
+    expect(again.instructions).toBe('Only accounts A to M.');
   });
 });

@@ -20,7 +20,8 @@ export function memoryOptions(o: { contextWindow: number; observer: LanguageMode
   return {
     observationalMemory: {
       model: o.observer as never,
-      observation: { messageTokens: Math.round(0.3 * o.contextWindow) },
+      // observeAttachments off: screenshots (possibly showing a typed secret) never go to the observer model
+      observation: { messageTokens: Math.round(0.3 * o.contextWindow), observeAttachments: false },
       reflection: { observationTokens: Math.round(0.2 * o.contextWindow) },
       retrieval: { vector: o.canEmbed, scope: 'resource' as const },
     },

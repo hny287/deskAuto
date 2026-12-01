@@ -52,3 +52,10 @@ describe('Mastra copies of tool output on tool calls', () => {
     expect(JSON.stringify(stripModelOutputCopies(prompt as never))).not.toContain('x'.repeat(100));
   });
 });
+
+describe('offload file names', () => {
+  it('only use safe characters, whatever id the provider sent', () => {
+    const p = previewOf('z'.repeat(5000), "x'; rm -rf / #")!;
+    expect(p.path).toMatch(/^\/home\/user\/\.agent\/out\/[\w.-]+\.txt$/);
+  });
+});

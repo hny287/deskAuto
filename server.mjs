@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import next from 'next';
 import { createVncProxy } from './server/vnc-proxy.mjs';
+import { crossSite, hostAllowed } from './server/guard.mjs';
 
 const dev = process.argv.includes('--dev');
 const port = Number(process.env.PORT) || 3000;
@@ -32,15 +33,28 @@ function authorized(req) {
   return i >= 0 && timingSafeEqual(digest(decoded.slice(i + 1)), digest(pw));
 }
 
+// Live-view requests skip Next's middleware, so they get the same checks here.
+const header = (req) => (n) => req.headers[n] ?? null;
+function vncRefusal(req, upgrade) {
+  if (!hostAllowed(req.headers.host, process.env.ALLOWED_HOSTS)) return [403, 'Unknown host.'];
+  if (upgrade && crossSite(req.method ?? 'GET', header(req))) return [403, 'Cross-site request refused.'];
+  if (!authorized(req)) return [401, 'Sign in required.'];
+  return null;
+}
+
 const server = createServer((req, res) => {
-  if (req.url?.startsWith('/vnc/') && !authorized(req)) {
-    res.writeHead(401, { 'www-authenticate': 'Basic realm="cua"' }).end('Sign in required.');
-    return;
+  if (req.url?.startsWith('/vnc/')) {
+    const no = vncRefusal(req, false);
+    if (no) { res.writeHead(no[0], no[0] === 401 ? { 'www-authenticate': 'Basic realm="cua"' } : {}).end(no[1]); return; }
   }
   if (!proxy.request(req, res)) handle(req, res);
 });
-// WebSocket upgrades for the live view; each desktop's VNC password still guards the stream itself.
+// WebSocket upgrades for the live view: host, origin and password checks as for pages.
 server.on('upgrade', (req, socket, head) => {
+  if (req.url?.startsWith('/vnc/')) {
+    const no = vncRefusal(req, true);
+    if (no) { socket.end(`HTTP/1.1 ${no[0]} ${no[0] === 401 ? 'Unauthorized' : 'Forbidden'}\r\n\r\n`); return; }
+  }
   if (!proxy.upgrade(req, socket, head)) {
     const upgradeHandler = app.getUpgradeHandler?.();
     if (upgradeHandler) upgradeHandler(req, socket, head); else socket.destroy();

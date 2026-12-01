@@ -24,3 +24,10 @@ describe('memoryOptions', () => {
     expect(m.observationalMemory.retrieval).toEqual({ vector: false, scope: 'resource' });
   });
 });
+
+describe('memory never forwards images', () => {
+  it('turns attachment observation off (screenshots may hold typed secrets)', () => {
+    const m = memoryOptions({ contextWindow: 128_000, observer: fakeModel, canEmbed: true });
+    expect(m.observationalMemory.observation.observeAttachments).toBe(false);
+  });
+});

@@ -25,3 +25,22 @@ export async function readSecret(name: string): Promise<string | null> {
   const sealed = (await readConfig()).secrets[name];
   return sealed ? unseal(sealed) : null;
 }
+
+const MIN_REDACT = 4; // shorter values would blank out ordinary text
+
+/** Replace every stored secret value in any JSON-able value with [secret]. */
+export function redact<T>(value: T, secrets: string[]): T {
+  const vals = secrets.filter((v) => v.length >= MIN_REDACT);
+  if (!vals.length) return value;
+  const esc = (v: string) => JSON.stringify(v).slice(1, -1); // as it appears inside JSON strings
+  let json = JSON.stringify(value);
+  let hit = false;
+  for (const v of vals) if (json.includes(esc(v))) { json = json.split(esc(v)).join('[secret]'); hit = true; }
+  return hit ? (JSON.parse(json) as T) : value;
+}
+
+/** All stored secret values (for redaction only). */
+export async function secretValues(): Promise<string[]> {
+  const all = (await readConfig()).secrets;
+  return Object.values(all).map((v) => unseal(v)).filter((v): v is string => !!v);
+}

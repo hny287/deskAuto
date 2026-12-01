@@ -8,6 +8,7 @@ import { buildMemory } from './memory';
 import { instructionsFor, readNotebook, writeNotebook } from './notebook';
 import { assemblePrompt } from './prompts';
 import { gate } from './integrations/gate';
+import { redact, secretValues } from './secrets';
 import { resolveModel } from './providers/configs';
 import { askUser } from './tools/ask-user';
 import { browserTools } from './tools/browser';
@@ -22,7 +23,8 @@ async function writeIntoDesktop(session: Session, path: string, text: string) {
   const h = await session.sandbox.processes!.spawn(`mkdir -p '${dir}' && cat > '${path}'`);
   await h.sendStdin(text);
   await h.closeStdin();
-  await h.wait();
+  const r = await h.wait();
+  if (r.exitCode !== 0) session.events.push({ type: 'error', message: `Could not save a large output to ${path}: ${r.stderr.trim() || `exit ${r.exitCode}`}` });
 }
 
 function notebookTools(session: Session) {
@@ -80,8 +82,9 @@ export async function buildAgent(session: Session, preset?: Preset): Promise<Age
     inputProcessors: [{
       id: 'desk-context',
       // On the final prompt of every model call: newest 3 screenshots as images, big outputs as a file path + preview.
+      // Stored secret values are replaced with [secret] wherever they appear (e.g. a field value from browser_read).
       processLLMRequest: async ({ prompt }: { prompt: Prompt }) => ({
-        prompt: await offloadLarge(pruneScreenshots(withheldResults(stripModelOutputCopies(prompt), session.withheld ?? new Set())), (p, t) => writeIntoDesktop(session, p, t), offloaded),
+        prompt: redact(await offloadLarge(pruneScreenshots(withheldResults(stripModelOutputCopies(prompt), session.withheld ?? new Set())), (p, t) => writeIntoDesktop(session, p, t), offloaded), await secretValues()),
       }),
     } as never],
   });

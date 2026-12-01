@@ -4,6 +4,7 @@ import { HttpError } from './http';
 import { getSession, setStatus, type Session } from './sessions';
 import { saveRun, updateRun } from './persist';
 import { WITHHELD } from './context';
+import { redact, secretValues } from './secrets';
 import { defaultPreset, getPreset } from './prompts';
 import type { Budgets } from './types';
 import type { NewEvent } from './types';
@@ -74,6 +75,8 @@ export async function startRun(sessionId: string, text: string, o: { goal?: stri
     const preset = (await getPreset(s.presetId)) ?? (await defaultPreset());
     budgets = { ...preset?.budgets, steps: preset?.budgets?.steps ?? (Number(process.env.MAX_STEPS) || undefined) };
     const agent = await buildAgent(s, preset);
+    // The desktop may have been closed while the agent was being built: never bring a closed run back.
+    if (abort.signal.aborted || getSession(s.id) !== s) throw new HttpError(409, 'The desktop was closed before the run started.');
     const maxSteps = budgets.steps ?? Number.MAX_SAFE_INTEGER; // no limit unless a budget is set
     const out = await agent.stream(text, {
       memory: { thread: s.id, resource: s.profile ?? 'default' },
@@ -81,20 +84,24 @@ export async function startRun(sessionId: string, text: string, o: { goal?: stri
       abortSignal: abort.signal,
     });
     stream = (out as unknown as { fullStream: ReadableStream<Chunk> }).fullStream;
+    await saveRun({
+      sessionId: s.id, title: s.title, profile: s.profile ?? null, presetId: s.presetId ?? null,
+      modelConfigId: s.modelConfigId ?? null, goal: o.goal ?? text, status: 'running', steps: 0,
+      integrationIds: s.integrationIds ?? null, instructions: s.instructions ?? null,
+    });
   } catch (e) {
-    s.run = undefined;
+    // Any failure before the run is going frees the desktop for the next message.
+    if (s.run?.abort === abort) s.run = undefined;
+    abort.abort();
     throw e instanceof HttpError ? e : new HttpError(502, `Could not start the agent: ${message(e)}`);
   }
-  await saveRun({
-    sessionId: s.id, title: s.title, profile: s.profile ?? null, presetId: s.presetId ?? null,
-    modelConfigId: s.modelConfigId ?? null, goal: o.goal ?? text, status: 'running', steps: 0,
-  });
   setStatus(s, 'running');
   void drive(s, stream, abort, budgets);
 }
 
 async function drive(s: Session, stream: ReadableStream<Chunk>, abort: AbortController, budgets: Budgets) {
   const ctx: Ctx = { step: 0, saveImage: saver(s) };
+  const secrets = await secretValues().catch(() => [] as string[]); // never shown in the step log or stored events
   const cap = budgets.steps ?? 0;
   let lastReason: unknown;
   let failed = false;
@@ -122,7 +129,7 @@ async function drive(s: Session, stream: ReadableStream<Chunk>, abort: AbortCont
         continue;
       }
       const ev = mapChunk(value, ctx);
-      if (ev) s.events.push(ev);
+      if (ev) s.events.push(redact(ev, secrets));
       if (ev?.type === 'error') failed = true;
       if (ev?.type === 'usage') {
         tokens += ev.inputTokens + ev.outputTokens;

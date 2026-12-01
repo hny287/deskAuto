@@ -30,3 +30,14 @@ describe('EventBuffer', () => {
     expect(all[0].seq).toBe(6);
   });
 });
+
+describe('a failing listener', () => {
+  it('does not stop other listeners or the run that pushes events', () => {
+    const b = new EventBuffer();
+    const got: number[] = [];
+    b.subscribe(() => { throw new Error('stream closed'); });
+    b.subscribe((e) => got.push(e.seq));
+    expect(() => b.push({ type: 'text', delta: 'a' })).not.toThrow();
+    expect(got).toEqual([1]);
+  });
+});

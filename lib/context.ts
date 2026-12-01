@@ -50,7 +50,7 @@ export function pruneScreenshots<P extends Prompt>(prompt: P, keep = KEEP_SCREEN
 /** For a result over 4 KB: where it is saved and what the model sees instead. */
 export function previewOf(text: string, callId: string): { path: string; text: string } | null {
   if (text.length <= LIMIT) return null;
-  const path = `${OUT}/${callId}.txt`;
+  const path = `${OUT}/${callId.replace(/[^\w.-]/g, '_').slice(0, 80)}.txt`; // ids come from the provider: keep them shell-safe
   return { path, text: `[output was ${text.length.toLocaleString('en')} characters; saved to ${path}. Read more with run_command, e.g. sed -n '1,200p' ${path}]\n${text.slice(0, PREVIEW)}` };
 }
 

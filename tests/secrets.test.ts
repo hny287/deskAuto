@@ -70,3 +70,18 @@ describe('profiles', () => {
     await expect(deleteProfile('sales')).rejects.toMatchObject({ status: 409 });
   });
 });
+
+describe('redaction of stored secret values', () => {
+  it('replaces every occurrence, however it got there (e.g. a field value read by browser_read)', async () => {
+    const { redact } = await import('@/lib/secrets');
+    const prompt = [{ role: 'tool', content: [{ type: 'tool-result', toolCallId: 'r', output: { type: 'text', value: 'e1 textbox "Token" value="hunter2"' } }] }];
+    expect(JSON.stringify(redact(prompt, ['hunter2']))).not.toContain('hunter2');
+    expect(JSON.stringify(redact(prompt, ['hunter2']))).toContain('[secret]');
+    expect(redact('no secrets here', ['hunter2'])).toBe('no secrets here');
+    expect(redact({ a: 'x' }, [])).toEqual({ a: 'x' });
+  });
+  it('skips values too short to redact safely', async () => {
+    const { redact } = await import('@/lib/secrets');
+    expect(redact('a b c', ['a'])).toBe('a b c');
+  });
+});

@@ -14,7 +14,7 @@ Needs Linux with Docker, Node 22 and pnpm.
 cp .env.example .env     # set APP_SECRET (16+ random characters) and your Azure OpenAI values
 pnpm install
 pnpm image               # builds the cua-desktop image (Ubuntu, XFCE, Chrome, noVNC); first time ~2 minutes
-pnpm build && pnpm start # http://127.0.0.1:3000   (pnpm dev for development)
+pnpm build && pnpm start # http://127.0.0.1:3000 (PORT=3100 pnpm start for another port; pnpm dev for development)
 ```
 
 The app listens on `127.0.0.1` only. To use it from another computer, tunnel one port — the live desktops come through the same port:
@@ -23,7 +23,9 @@ The app listens on `127.0.0.1` only. To use it from another computer, tunnel one
 ssh -L 3000:127.0.0.1:3000 you@server   # then open http://localhost:3000
 ```
 
-Set `APP_PASSWORD` in `.env` to require a password as well.
+Set `APP_PASSWORD` in `.env` to require a password as well. The app refuses requests whose `Host` isn't `127.0.0.1`/`localhost` (add others with `ALLOWED_HOSTS`) and refuses cross-site writes, so other websites you visit can't drive it.
+
+Run one copy of the app per Docker host: on shutdown and on start it removes every desktop container it labelled (`cua.session`), including ones started by another copy or by `pnpm eval`.
 
 **Models.** Defaults are Azure OpenAI deployments: `AGENT_MODEL=azure:gpt-4.1`, `OBSERVER_MODEL=azure:gpt-4.1-mini`, `EMBED_MODEL=azure:text-embedding-3-small`, with `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_API_KEY`. Or add configurations on the **Model providers** page (Anthropic, OpenAI, Azure OpenAI, Gemini, Bedrock, Ollama Cloud, any OpenAI-compatible server). The agent's model must be able to see images.
 

@@ -5,8 +5,13 @@ vi.mock('@/lib/sandbox/docker', () => ({
   dockerClient: () => ({}),
 }));
 const streams: { abort?: AbortSignal; resolve?: () => void }[] = [];
+const flags = { failSave: false, slowBuild: 0 };
+vi.mock('@/lib/persist', async (orig) => {
+  const real = await orig<typeof import('@/lib/persist')>();
+  return { ...real, saveRun: async (...a: Parameters<typeof real.saveRun>) => { if (flags.failSave) throw new Error('disk full'); return real.saveRun(...a); } };
+});
 vi.mock('@/lib/agent', () => ({
-  buildAgent: async () => ({
+  buildAgent: async () => { if (flags.slowBuild) await new Promise((r) => setTimeout(r, flags.slowBuild)); return ({
     stream: async (_text: string, o: { abortSignal: AbortSignal }) => {
       const s: { abort?: AbortSignal; resolve?: () => void } = { abort: o.abortSignal };
       streams.push(s);
@@ -20,15 +25,16 @@ vi.mock('@/lib/agent', () => ({
         }),
       };
     },
-  }),
+  }); },
 }));
 
 import { createSession, killSession, listSessions } from '@/lib/sessions';
 import { startRun, stopRun } from '@/lib/runs';
+import { loadRun } from '@/lib/persist';
 
 const tick = () => new Promise((r) => setTimeout(r, 10));
 
-beforeEach(async () => { for (const s of listSessions()) await killSession(s.id); streams.length = 0; });
+beforeEach(async () => { for (const s of listSessions()) await killSession(s.id); streams.length = 0; flags.failSave = false; flags.slowBuild = 0; });
 
 describe('runs', () => {
   it('refuses a second run on the same desktop with 409', async () => {
@@ -41,7 +47,7 @@ describe('runs', () => {
     const s = await createSession({});
     await startRun(s.id, 'go');
     stopRun(s.id);
-    await tick();
+    for (let i = 0; i < 50 && s.status !== 'stopped'; i++) await tick(); // bounded: a stop must land within 500 ms
     expect(s.status).toBe('stopped');
     expect(s.run).toBeUndefined();
   });
@@ -56,5 +62,24 @@ describe('runs', () => {
   });
   it('404s for an unknown session', async () => {
     await expect(startRun('nope', 'x')).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('a desktop closed while its run is starting stays closed (no resurrection on restart)', async () => {
+    flags.slowBuild = 50;
+    const s = await createSession({});
+    const run = startRun(s.id, 'go');
+    await new Promise((r) => setTimeout(r, 5));
+    await killSession(s.id);
+    await expect(run).rejects.toMatchObject({ status: 409 });
+    expect((await loadRun(s.id))?.status ?? 'stopped').toBe('stopped');
+    expect(streams).toHaveLength(0);
+  });
+  it('a failed database write does not leave the desktop refusing every message', async () => {
+    const s = await createSession({});
+    flags.failSave = true;
+    await expect(startRun(s.id, 'one')).rejects.toBeTruthy();
+    expect(s.run).toBeUndefined();
+    flags.failSave = false;
+    await expect(startRun(s.id, 'two')).resolves.toBeUndefined();
   });
 });

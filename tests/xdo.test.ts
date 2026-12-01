@@ -24,3 +24,10 @@ describe('xdotool argument builders', () => {
     expect(dragArgs({ x: 1, y: 2 }, { x: 3, y: 4 })).toEqual(['mousemove', '1', '2', 'mousedown', '1', 'mousemove', '3', '4', 'mouseup', '1']);
   });
 });
+
+describe('typing', () => {
+  it('reads the text from stdin so it never appears in a command line', async () => {
+    const { typeArgs } = await import('@/lib/sandbox/xdo');
+    expect(typeArgs()).toEqual(['type', '--delay', '12', '--file', '-']);
+  });
+});

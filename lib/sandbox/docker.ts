@@ -6,7 +6,7 @@ import {
   type ProcessInfo, type ProviderStatus, type SandboxComputer, type SpawnProcessOptions,
 } from '@mastra/core/workspace';
 import { dockerExec, dockerSpawn } from './exec';
-import { dragArgs, pressArgs, scrollArgs } from './xdo';
+import { dragArgs, pressArgs, scrollArgs, typeArgs } from './xdo';
 
 const HOME = '/home/user';
 const PROC = `${HOME}/.agent/proc`;
@@ -117,7 +117,7 @@ export class DockerDesktopSandbox extends MastraSandbox {
       moveMouse: (cx, cy) => x('mousemove', String(cx), String(cy)),
       drag: (from, to) => x(...dragArgs(from, to)),
       scroll: (dir, amount) => x(...scrollArgs(dir, amount)),
-      type: (text) => x('type', '--delay', '12', '--', text),
+      type: (text) => this.typeViaStdin(text),
       press: (key) => x(...pressArgs(key)),
       getScreenSize: async () => {
         const [width, height] = (await this.xdoOut(['getdisplaygeometry'])).split(/\s+/).map(Number);
@@ -183,6 +183,18 @@ export class DockerDesktopSandbox extends MastraSandbox {
 
   private run(argv: string[]) {
     return dockerExec(this.containerId, argv, { env: { DISPLAY: ':1' } });
+  }
+
+  /** Text goes through stdin so secrets never show in a process list or Docker's exec events. */
+  private typeViaStdin(text: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const child = dockerSpawn(this.containerId, ['xdotool', ...typeArgs()], { env: { DISPLAY: ':1' } });
+      let err = '';
+      child.stderr?.on('data', (d) => { err += d; });
+      child.on('error', reject);
+      child.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`xdotool type failed: ${err.trim()}`))));
+      child.stdin?.end(text);
+    });
   }
 
   private async xdo(args: string[]): Promise<void> {

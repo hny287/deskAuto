@@ -32,6 +32,14 @@ describe.skipIf(!process.env.DOCKER_TESTS)('browser tools on the desktop Chrome'
     expect(r.stdout).toContain('Seen on the desktop');
   }, 60_000);
 
+  it('types into a focused field through stdin (secrets never on a command line)', async () => {
+    await tools.browser_open.execute({ url: 'data:text/html,<input aria-label="Token" autofocus>' });
+    await tools.browser_read.execute({});
+    await tools.browser_click.execute({ ref: 'e1' });
+    await sb.computer.type('typed via stdin');
+    expect((await tools.browser_read.execute({})).elements).toContain('value="typed via stdin"');
+  }, 60_000);
+
   it('lists and switches tabs', async () => {
     await tools.browser_open.execute({ url: 'data:text/html,<title>Second</title>', newTab: true });
     const { tabs } = await tools.browser_tabs.execute({}) as { tabs: { index: number; title: string; active: boolean }[] };

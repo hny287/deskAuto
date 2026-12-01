@@ -27,3 +27,8 @@ type P = { x: number; y: number };
 export function dragArgs(from: P, to: P): string[] {
   return ['mousemove', String(from.x), String(from.y), 'mousedown', '1', 'mousemove', String(to.x), String(to.y), 'mouseup', '1'];
 }
+
+/** xdotool type reading from stdin: the text never appears in a command line (ps, /proc, docker events). */
+export function typeArgs(): string[] {
+  return ['type', '--delay', '12', '--file', '-'];
+}

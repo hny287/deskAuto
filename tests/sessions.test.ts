@@ -99,4 +99,10 @@ describe('sessions', () => {
       expect(getSession(s.id)).toBeUndefined();
     } finally { vi.useRealTimers(); }
   });
+
+  it('refuses a second live desktop on the same profile (they would share one Chrome profile)', async () => {
+    await createSession({ profile: 'sales' });
+    await expect(createSession({ profile: 'sales' })).rejects.toMatchObject({ status: 409 });
+    await expect(createSession({ profile: 'other' })).resolves.toBeTruthy();
+  });
 });

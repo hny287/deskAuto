@@ -85,7 +85,22 @@ export async function webSearch(query: string, limit: number, o: { provider: Sea
   return results.slice(0, limit);
 }
 
-/** Addresses a model must never make this server talk to. */
+/** Expand an IPv6 address to 8 numbers; a trailing dotted IPv4 counts as the last two. Null if unparsable. */
+function ipv6Groups(ip: string): number[] | null {
+  let s = ip.toLowerCase().split('%')[0];
+  const dotted = /(\d+\.\d+\.\d+\.\d+)$/.exec(s);
+  if (dotted) {
+    const [a, b, c, d] = dotted[1].split('.').map(Number);
+    s = s.slice(0, -dotted[1].length) + `${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  }
+  const [head, tail] = s.split('::');
+  const part = (x: string | undefined) => (x ? x.split(':').filter(Boolean).map((g) => parseInt(g, 16)) : []);
+  const h = part(head); const t = part(tail);
+  const groups = s.includes('::') ? [...h, ...Array(8 - h.length - t.length).fill(0), ...t] : h;
+  return groups.length === 8 && groups.every((g) => Number.isInteger(g) && g >= 0 && g <= 0xffff) ? groups : null;
+}
+
+/** Addresses a model must never make this server talk to. IPv6 forms that embed an IPv4 address are judged by it. */
 export function isPrivateAddress(ip: string): boolean {
   if (isIP(ip) === 4) {
     const [a, b] = ip.split('.').map(Number);
@@ -96,10 +111,15 @@ export function isPrivateAddress(ip: string): boolean {
       (a === 192 && b === 168) ||
       (a === 192 && b === 0) || (a === 198 && (b === 18 || b === 19));
   }
-  const v6 = ip.toLowerCase();
-  if (v6.startsWith('::ffff:')) return isPrivateAddress(v6.slice(7));
-  return v6 === '::' || v6 === '::1' || v6.startsWith('fc') || v6.startsWith('fd') ||
-    v6.startsWith('fe8') || v6.startsWith('fe9') || v6.startsWith('fea') || v6.startsWith('feb') || v6.startsWith('ff');
+  const g = ipv6Groups(ip);
+  if (!g) return true; // unparsable: refuse
+  const v4 = () => `${g[6] >> 8}.${g[6] & 255}.${g[7] >> 8}.${g[7] & 255}`;
+  const zeros = (n: number) => g.slice(0, n).every((x) => x === 0);
+  if (zeros(5) && g[5] === 0xffff) return isPrivateAddress(v4()); // ::ffff:a.b.c.d (IPv4-mapped)
+  if (zeros(6)) return g[6] === 0 && g[7] <= 1 ? true : isPrivateAddress(v4()); // ::, ::1, ::a.b.c.d (IPv4-compatible)
+  if (g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every((x) => x === 0)) return isPrivateAddress(v4()); // NAT64
+  const first = g[0];
+  return (first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80 || (first & 0xff00) === 0xff00; // unique-local, link-local, multicast
 }
 
 export async function assertPublicUrl(raw: string): Promise<URL> {

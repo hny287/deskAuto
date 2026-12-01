@@ -18,7 +18,9 @@ export class EventBuffer {
     const ev = { ...e, seq: ++this.seq, at: new Date().toISOString() } as SessionEvent;
     this.events.push(ev);
     if (this.events.length > KEEP) this.events.splice(0, this.events.length - KEEP);
-    for (const fn of this.subs) fn(ev);
+    for (const fn of this.subs) {
+      try { fn(ev); } catch { /* a dead listener (e.g. a closed SSE stream) must not break the run */ }
+    }
     return ev;
   }
 
