@@ -1,26 +1,32 @@
 @import "tailwindcss";
 
+/* Palette shared with the visual spec: cool neutrals, teal accent, one hue per tool layer. */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg: #f4f6f8; --surface: #ffffff; --sunk: #eaeef2; --ink: #16202a; --muted: #5a6676; --line: #d3dae2;
+  --accent: #0a6b73; --accent-soft: #d9eff0;
+  --shell: #2e7d32; --browser: #1f5fbf; --screen: #8a3fb0; --human: #a85a00; --danger: #b3261e;
 }
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --bg: #0e1217; --surface: #151b22; --sunk: #1b232c; --ink: #e4e9ef; --muted: #97a3b3; --line: #2a3440;
+    --accent: #4fc0c6; --accent-soft: #143236;
+    --shell: #71c275; --browser: #79a9ff; --screen: #c990f0; --human: #f1a646; --danger: #ff7b70;
+    color-scheme: dark;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@theme inline {
+  --color-bg: var(--bg); --color-surface: var(--surface); --color-sunk: var(--sunk);
+  --color-ink: var(--ink); --color-muted: var(--muted); --color-line: var(--line);
+  --color-accent: var(--accent); --color-accent-soft: var(--accent-soft);
+  --color-shell: var(--shell); --color-browser: var(--browser); --color-screen: var(--screen);
+  --color-human: var(--human); --color-danger: var(--danger);
+  --font-sans: var(--font-plex-sans), system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+  --font-display: var(--font-display), var(--font-plex-sans), sans-serif;
 }
+
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-sans); font-size: 14px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+dialog::backdrop { background: rgb(0 0 0 / 0.35); }

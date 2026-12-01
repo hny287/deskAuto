@@ -3,7 +3,8 @@ import { route } from '@/lib/http';
 
 export const runtime = 'nodejs';
 
-export const GET = route(async () => Response.json(await Promise.all(listSessions().map(view))));
+export const GET = route(async () =>
+  Response.json(await Promise.all(listSessions().map(view)), { headers: { 'x-max-sessions': String(Number(process.env.MAX_SESSIONS) || 3) } }));
 
 export const POST = route(async (req: Request) => {
   const body = (await req.json().catch(() => ({}))) as NewSession;

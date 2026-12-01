@@ -15,7 +15,7 @@ websockify --web /usr/share/novnc 6080 localhost:5900 >/tmp/novnc.log 2>&1 &
 # ponytail: --no-sandbox because --cap-drop ALL removes what Chrome's own sandbox needs; the container is the sandbox
 # A profile volume carries the last container's lock files; Chrome refuses to start on them.
 rm -f /home/user/.chrome/Singleton*
-google-chrome --no-sandbox --no-first-run --no-default-browser-check \
+google-chrome --no-sandbox --test-type --no-first-run --no-default-browser-check \
   --remote-debugging-port=9221 --user-data-dir=/home/user/.chrome \
   --window-position=0,0 --window-size="${WIDTH},${HEIGHT}" about:blank >/tmp/chrome.log 2>&1 &
 socat TCP-LISTEN:9222,fork,reuseaddr TCP:127.0.0.1:9221 &
