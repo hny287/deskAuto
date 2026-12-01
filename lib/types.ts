@@ -1,7 +1,21 @@
 // Placeholders; later tasks replace these with real shapes.
-export type ModelConfig = unknown;
+export type ModelConfig = {
+  id: string;
+  name: string;
+  provider: string;
+  model: string;
+  /** values are sealed (enc:v1:…) at rest */
+  credentials: Record<string, string>;
+  params: { temperature?: number; maxOutputTokens?: number; timeoutMs?: number; maxRetries?: number };
+  priority: number;
+  enabled: boolean;
+  vision: boolean;
+  contextWindow: number;
+};
+export type Role = 'agent' | 'observer' | 'embedder';
 export type IntegrationConfig = unknown;
-export type Preset = unknown;
+/** Minimal preset; the prompting task extends it. */
+export type Preset = { id: string; roles?: Partial<Record<Role, string>> };
 export type Template = unknown;
 
 export type AppConfig = {

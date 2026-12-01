@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import type { SessionStatus } from '@/lib/types';
 import { NewSessionDialog, type NewSessionInput } from './NewSessionDialog';
 import { StatusPill } from './StatusPill';
@@ -36,6 +37,9 @@ export function SessionSidebar(p: {
         ))}
         {!p.sessions.length && <li className="p-2 text-sm text-muted">No desktops yet. Start one to give the agent a computer.</li>}
       </ul>
+      <nav className="mt-auto grid gap-1 border-t border-line pt-3 text-sm" aria-label="Settings">
+        <Link href="/providers" className="text-muted hover:text-ink">Model providers</Link>
+      </nav>
     </aside>
   );
 }
