@@ -22,12 +22,20 @@ export async function saveRun(r: RunRow): Promise<void> {
 
 type Patch = { status?: SessionStatus; steps?: number; goal?: string; title?: string; instructions?: string; autonomy?: Autonomy; closed?: boolean };
 
-export async function updateRun(sessionId: string, patch: Patch): Promise<void> {
+// Updates to one session are applied in the order they were made, so a late "running" never overwrites "stopped".
+const updates = new Map<string, Promise<void>>();
+
+export function updateRun(sessionId: string, patch: Patch): Promise<void> {
   const { closed, ...rest } = patch;
   const set: Record<string, unknown> = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
   if (closed !== undefined) set.closed_at = closed ? new Date().toISOString() : null;
-  if (!Object.keys(set).length) return;
-  await (await db()).updateTable('sessions').set({ ...set, updated_at: new Date().toISOString() }).where('id', '=', sessionId).execute();
+  if (!Object.keys(set).length) return Promise.resolve();
+  const run = async () => { await (await db()).updateTable('sessions').set({ ...set, updated_at: new Date().toISOString() }).where('id', '=', sessionId).execute(); };
+  const p = (updates.get(sessionId) ?? Promise.resolve()).then(run, run);
+  const tail = p.catch(() => {});
+  updates.set(sessionId, tail);
+  void tail.then(() => { if (updates.get(sessionId) === tail) updates.delete(sessionId); });
+  return p;
 }
 
 const COLUMNS = ['id', 'user_id', 'title', 'profile', 'preset_id', 'model_config_id', 'goal', 'status', 'steps', 'integration_ids', 'instructions', 'autonomy', 'created_at', 'updated_at', 'closed_at'] as const;
