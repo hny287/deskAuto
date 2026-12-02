@@ -1,3 +1,4 @@
+import { sql } from 'kysely';
 import { db } from './db';
 import type { SessionEvent, SessionStatus } from './types';
 import { isAutonomy, type Autonomy } from './autonomy';
@@ -71,6 +72,14 @@ export async function closeStale(keep: string[]): Promise<void> {
   let q = (await db()).updateTable('sessions').set({ closed_at: new Date().toISOString() }).where('closed_at', 'is', null);
   if (keep.length) q = q.where('id', 'not in', keep);
   await q.execute();
+}
+
+/** Blank a value everywhere in a session's stored events (e.g. a password typed into the wrong tool). */
+export async function scrubEvents(sessionId: string, value: string): Promise<void> {
+  const inJson = JSON.stringify(value).slice(1, -1);
+  await flushEvents(sessionId);
+  await sql`update events set data = replace(data::text, ${inJson}, '[secret]')::jsonb
+    where session_id = ${sessionId} and strpos(data::text, ${inJson}) > 0`.execute(await db());
 }
 
 // One write queue per session keeps events in order without blocking the run.

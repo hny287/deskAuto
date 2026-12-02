@@ -8,7 +8,7 @@ import { z } from 'zod';
 import type { DockerDesktopSandbox } from '../sandbox/docker';
 
 export type Element = { ref: string; role: string; name: string; value?: string };
-type Owner = { id: string; sandbox: DockerDesktopSandbox };
+type Owner = { id: string; sandbox: DockerDesktopSandbox; onSensitive?: (value: string) => Promise<void> };
 type Conn = { browser: Browser; active?: Page };
 
 const NAME_MAX = 100;
@@ -145,6 +145,11 @@ export function browserTools(o: Owner) {
       execute: async ({ ref, text, submit }) => {
         const page = await activePage(await conn(o));
         const el = byRef(page, ref);
+        // Passwords only ever go in through the Vault (type_secret), so they never reach the log.
+        if (await el.getAttribute('type', { timeout: 5_000 }).catch(() => null) === 'password') {
+          await o.onSensitive?.(text);
+          return { ok: false, error: 'This is a password field. Never type passwords yourself. If the password is stored, click the field and use type_secret with its name; if not, ask the user with ask_user and secretName, then use type_secret.' };
+        }
         await el.fill(text, { timeout: 10_000 });
         if (submit) { await el.press('Enter'); await settle(page); }
         return { ok: true, url: page.url() };

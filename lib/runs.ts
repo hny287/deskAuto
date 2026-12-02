@@ -143,7 +143,7 @@ async function drive(s: Session, stream: ReadableStream<Chunk>, abort: AbortCont
         continue;
       }
       const ev = mapChunk(value, ctx);
-      if (ev) s.events.push(redact(ev, secrets));
+      if (ev) s.events.push(redact(ev, s.sensitive?.size ? [...secrets, ...s.sensitive] : secrets));
       if (ev?.type === 'error') failed = true;
       if (ev?.type === 'usage') {
         tokens += ev.inputTokens + ev.outputTokens;

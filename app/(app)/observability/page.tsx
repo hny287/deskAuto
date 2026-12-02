@@ -13,6 +13,7 @@ import { PageHeader, isAdmin, useMe } from '@/components/desk/top-bar';
 import { api } from '@/lib/client';
 import type { Turn } from '@/lib/observe';
 import { cn } from '@/lib/utils';
+import { Panel, TurnsSheet, pct, secs, tok, usd } from '@/components/desk/turns';
 
 type T = { cost: number; unpriced: number; inputTokens: number; outputTokens: number; cachedTokens: number; turns: number; toolCalls: number; toolErrors: number; p50ms: number | null; p95ms: number | null };
 type Data = {
@@ -25,10 +26,6 @@ type Data = {
   sessions: { sessionId: string; title: string; userName?: string; totals: T }[];
 };
 
-const usd = (n: number | null | undefined) => (n == null ? '—' : n === 0 ? '$0' : n < 0.01 ? `$${n.toFixed(4)}` : `$${n.toFixed(2)}`);
-const tok = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)}k` : String(n));
-const secs = (ms: number | null | undefined) => (ms == null ? '—' : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
-const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '—');
 const shortDay = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
 const costChart = { cost: { label: 'Cost (USD)', color: 'var(--chart-1)' } } satisfies ChartConfig;
@@ -37,7 +34,6 @@ const tokenChart = {
   cached: { label: 'Cached input', color: 'var(--chart-3)' },
   output: { label: 'Output', color: 'var(--chart-2)' },
 } satisfies ChartConfig;
-const contextChart = { input: { label: 'Context sent (input tokens)', color: 'var(--chart-1)' } } satisfies ChartConfig;
 
 function Tile({ label, value, sub }: { label: string; value: string; sub?: React.ReactNode }) {
   return (
@@ -49,77 +45,6 @@ function Tile({ label, value, sub }: { label: string; value: string; sub?: React
   );
 }
 
-function Panel({ title, children, action, className }: { title: string; children: React.ReactNode; action?: React.ReactNode; className?: string }) {
-  return (
-    <section className={cn('flex min-w-0 flex-col gap-3 rounded-2xl border bg-card p-4', className)}>
-      <div className="flex items-center gap-2"><h2 className="text-base font-bold">{title}</h2>{action && <div className="ml-auto">{action}</div>}</div>
-      {children}
-    </section>
-  );
-}
-
-/** One session, turn by turn: what went in, what came out, cost, time and tools; compactions marked. */
-function TurnsSheet({ id, title, onClose }: { id: string | null; title: string; onClose: () => void }) {
-  const [turns, setTurns] = useState<Turn[] | null>(null);
-  useEffect(() => { setTurns(null); if (id) api<{ turns: Turn[] }>(`/api/observability/sessions/${id}`).then((r) => setTurns(r.turns), (e) => toast.error(e.message)); }, [id]);
-  const data = (turns ?? []).map((t) => ({ n: t.n, input: t.inputTokens }));
-  const compactions = (turns ?? []).filter((t) => t.compacted);
-  return (
-    <Sheet open={!!id} onOpenChange={(o) => !o && onClose()}>
-      <SheetContent className="w-full overflow-y-auto sm:max-w-4xl">
-        <SheetHeader>
-          <SheetTitle className="font-display text-xl">{title}</SheetTitle>
-          <SheetDescription>Every model call (turn): the context it was sent, what it produced, its cost and time, and the tools it ran.</SheetDescription>
-        </SheetHeader>
-        <div className="grid gap-4 px-4 pb-6">
-          {!turns ? <Skeleton className="h-64 rounded-2xl" /> : (<>
-            <Panel title="Context per turn">
-              <ChartContainer config={contextChart} className="aspect-auto h-56 w-full">
-                <LineChart data={data} margin={{ left: 4, right: 12, top: 8 }}>
-                  <CartesianGrid vertical={false} />
-                  <XAxis dataKey="n" tickLine={false} axisLine={false} tickMargin={8} />
-                  <YAxis tickLine={false} axisLine={false} width={44} tickFormatter={tok} />
-                  <ChartTooltip content={<ChartTooltipContent labelFormatter={(_, p) => `Turn ${p?.[0]?.payload?.n}`} />} />
-                  {compactions.map((t) => <ReferenceLine key={t.n} x={t.n} stroke="var(--memory)" strokeDasharray="4 4" />)}
-                  <Line dataKey="input" stroke="var(--color-input)" strokeWidth={2} dot={false} />
-                </LineChart>
-              </ChartContainer>
-              <p className="text-xs text-muted-foreground">Dashed lines: memory compaction folded older steps, so later turns send less context.</p>
-            </Panel>
-            <div className="overflow-x-auto rounded-2xl border bg-card">
-              <Table>
-                <TableHeader><TableRow className="hover:bg-transparent">
-                  <TableHead className="pl-4">#</TableHead><TableHead>Model</TableHead><TableHead className="text-right">In</TableHead><TableHead className="text-right">Cached</TableHead>
-                  <TableHead className="text-right">Out</TableHead><TableHead className="text-right">Cost</TableHead><TableHead className="text-right">Time</TableHead><TableHead className="pr-4">Tools</TableHead>
-                </TableRow></TableHeader>
-                <TableBody>
-                  {turns.map((t) => (
-                    <TableRow key={t.n} className="align-top">
-                      <TableCell className="pl-4 font-mono">{t.n}{t.compacted && <Badge variant="secondary" className="ml-1.5 text-memory">compacted</Badge>}</TableCell>
-                      <TableCell className="font-mono text-xs text-muted-foreground">{t.model?.split(':').pop() ?? '—'}</TableCell>
-                      <TableCell className="text-right font-mono">{tok(t.inputTokens)}</TableCell>
-                      <TableCell className="text-right font-mono text-muted-foreground">{t.cachedTokens ? tok(t.cachedTokens) : '—'}</TableCell>
-                      <TableCell className="text-right font-mono">{tok(t.outputTokens)}</TableCell>
-                      <TableCell className="text-right font-mono">{usd(t.cost)}</TableCell>
-                      <TableCell className="text-right font-mono text-muted-foreground">{secs(t.ms)}</TableCell>
-                      <TableCell className="max-w-72 pr-4">
-                        <span className="flex flex-wrap gap-1">
-                          {t.tools.map((x, i) => <span key={i} className={cn('rounded-md bg-muted px-1.5 py-0.5 font-mono text-[11px]', x.ok === false && 'bg-destructive/15 text-destructive')}>{x.name}{x.ok === false ? ' ✕' : ''}</span>)}
-                          {!t.tools.length && t.text && <span className="line-clamp-2 text-xs text-muted-foreground">“{t.text}”</span>}
-                        </span>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                  {!turns.length && <TableRow><TableCell colSpan={8} className="py-8 text-center text-muted-foreground">No model calls recorded for this session.</TableCell></TableRow>}
-                </TableBody>
-              </Table>
-            </div>
-          </>)}
-        </div>
-      </SheetContent>
-    </Sheet>
-  );
-}
 
 export default function ObservabilityPage() {
   const me = useMe();

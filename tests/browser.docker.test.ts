@@ -8,10 +8,11 @@ describe.skipIf(!process.env.DOCKER_TESTS)('browser tools on the desktop Chrome'
   const sid = `b${Date.now()}`;
   let sb: DockerDesktopSandbox;
   let tools: Record<string, T>;
+  const sensitive: string[] = [];
   beforeAll(async () => {
     sb = new DockerDesktopSandbox({ sessionId: sid });
     await sb.start();
-    tools = browserTools({ id: sid, sandbox: sb }) as unknown as Record<string, T>;
+    tools = browserTools({ id: sid, sandbox: sb, onSensitive: async (v) => { sensitive.push(v); } }) as unknown as Record<string, T>;
   }, 120_000);
   afterAll(async () => { await closeBrowser(sid); await sb?.destroy(); }, 60_000);
 
@@ -24,6 +25,16 @@ describe.skipIf(!process.env.DOCKER_TESTS)('browser tools on the desktop Chrome'
     expect((await tools.browser_read.execute({})).elements).toContain('value="ana@example.com"');
     await tools.browser_click.execute({ ref: 'e2' });
     expect((await tools.browser_read.execute({})).title).toBe('Clicked');
+  }, 60_000);
+
+  it('refuses to type into a password field and reports the value as sensitive', async () => {
+    await tools.browser_open.execute({ url: 'data:text/html,<title>Login</title><input type="password" aria-label="Password">' });
+    await tools.browser_read.execute({});
+    const r = await tools.browser_fill.execute({ ref: 'e1', text: 'Hunter2-pass!' });
+    expect(r).toMatchObject({ ok: false });
+    expect(String((r as { error: string }).error)).toContain('type_secret');
+    expect(sensitive).toEqual(['Hunter2-pass!']);
+    expect((await tools.browser_read.execute({})).elements).not.toContain('Hunter2'); // nothing was typed
   }, 60_000);
 
   it('acts on the same Chrome window the live view shows', async () => {

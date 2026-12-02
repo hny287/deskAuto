@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { AUTONOMY } from '@/lib/autonomy';
 import { Desktop } from '@/components/desk/desktop';
 import { PendingCard } from '@/components/desk/ask';
+import { SessionMetrics } from '@/components/desk/turns';
 import { Markdown } from '@/components/desk/markdown';
 import { StatusBadge } from '@/components/desk/status';
 import { StepFeed } from '@/components/desk/steps';
@@ -123,6 +124,7 @@ function OpenSession({ s }: { s: SessionView }) {
         <Tabs defaultValue="steps" className="flex min-h-0 flex-1 flex-col gap-0">
           <TabsList className="m-3 mb-2 w-[calc(100%-1.5rem)]">
             <TabsTrigger value="steps">Activity</TabsTrigger>
+            <TabsTrigger value="metrics">Metrics</TabsTrigger>
             <TabsTrigger value="notebook">Notebook</TabsTrigger>
             <TabsTrigger value="instructions">Instructions</TabsTrigger>
             <TabsTrigger value="prompt">Prompt</TabsTrigger>
@@ -130,6 +132,7 @@ function OpenSession({ s }: { s: SessionView }) {
           <TabsContent value="steps" className="flex min-h-0 flex-1 flex-col">
             <StepFeed sessionId={s.id} events={events} running={live === 'running'} pendingBelow className="min-h-0 flex-1 px-3" />
           </TabsContent>
+          <TabsContent value="metrics" className="min-h-0 flex-1 overflow-y-auto px-3"><SessionMetrics sessionId={s.id} title={s.title} refresh={sum.steps} /></TabsContent>
           <TabsContent value="notebook" className="min-h-0 flex-1 overflow-y-auto px-3"><Notebook events={events} /></TabsContent>
           <TabsContent value="instructions" className="min-h-0 flex-1 overflow-y-auto px-3"><Instructions id={s.id} initial={s.instructions} /></TabsContent>
           <TabsContent value="prompt" className="min-h-0 flex-1 overflow-y-auto px-3"><PromptPreview id={s.id} /></TabsContent>
@@ -168,11 +171,8 @@ function ClosedSession({ r, reload }: { r: PastSession; reload: () => void }) {
         <section className="grid gap-4 rounded-2xl border bg-card p-5">
           <div className="flex items-center gap-2"><StatusBadge status={r.status} closed /><span className="text-sm text-muted-foreground">Closed {r.closedAt ? new Date(r.closedAt).toLocaleString() : ''}</span></div>
           {r.goal && <p className="leading-relaxed"><span className="text-muted-foreground">Task:</span> {r.goal}</p>}
-          <dl className="grid grid-cols-3 gap-3">
-            {[['Steps', r.steps], ['Tokens', `${(sum.tokens / 1000).toFixed(0)}k`], ['Profile', r.profile ?? 'throwaway']].map(([k, v]) => (
-              <div key={k}><dt className="text-xs text-muted-foreground">{k}</dt><dd className="font-mono">{v}</dd></div>
-            ))}
-          </dl>
+          <p className="text-xs text-muted-foreground">Profile: <span className="font-mono text-foreground">{r.profile ?? 'throwaway'}</span></p>
+          <SessionMetrics sessionId={r.sessionId} title={r.title} refresh={events.length} />
           <div className="flex flex-wrap gap-2">
             <Button size="lg" disabled={busy} onClick={async () => {
               setBusy(true);
@@ -188,12 +188,13 @@ function ClosedSession({ r, reload }: { r: PastSession; reload: () => void }) {
           <Notebook events={events} />
         </section>
       </main>
-      <aside className="flex min-w-0 flex-[1_1_520px] flex-col gap-3 self-start rounded-2xl border bg-card p-5">
+      {/* The step log scrolls inside its own panel, at the window's height, instead of growing the page. */}
+      <aside className="sticky top-20 flex h-[calc(100vh-6.5rem)] min-w-0 flex-[1_1_520px] flex-col gap-3 self-start rounded-2xl border bg-card p-5">
         <div className="flex items-baseline gap-3">
           <h2 className="text-base font-bold">Step log</h2>
-          <span className="text-sm text-muted-foreground">Screenshots are not kept after a session ends.</span>
+          <span className="text-sm text-muted-foreground">{sum.steps} turns · screenshots are not kept after a session ends</span>
         </div>
-        <StepFeed sessionId={r.sessionId} events={events} running={false} />
+        <StepFeed sessionId={r.sessionId} events={events} running={false} className="min-h-0 flex-1 pr-1" />
       </aside>
     </div>
   );

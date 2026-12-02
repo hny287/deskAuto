@@ -3,7 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { DockerDesktopSandbox, dockerClient } from './sandbox/docker';
 import { EventBuffer } from './events';
 import { HttpError } from './http';
-import { appendEvent, loadRun, saveRun, updateRun } from './persist';
+import { appendEvent, loadRun, saveRun, scrubEvents, updateRun } from './persist';
+import { redact } from './secrets';
 import { touchProfile } from './profiles';
 import { closeBrowser } from './tools/browser';
 import { WITHHELD } from './context';
@@ -37,6 +38,8 @@ export type Session = {
   withholdNextScreenshot?: boolean;
   /** tool call ids whose screenshots were withheld */
   withheld?: Set<string>;
+  /** values typed where they should not be (password fields): blanked from the log like vault secrets */
+  sensitive?: Set<string>;
 };
 
 export type NewSession = { userId?: string; title?: string; profile?: string; presetId?: string; modelConfigId?: string; integrationIds?: string[]; autonomy?: Autonomy };
@@ -108,6 +111,17 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
 }
 
 export const getSession = (id: string) => sessions.get(id);
+
+/**
+ * A value that must not stay in the log (a password typed where only type_secret belongs): blanked in
+ * the live log, in stored events, and in everything the run logs after this.
+ */
+export async function markSensitive(s: Session, value: string): Promise<void> {
+  if (value.length < 4) return;
+  (s.sensitive ??= new Set()).add(value);
+  for (const e of s.events.since(0)) Object.assign(e, redact(e, [value]));
+  await scrubEvents(s.id, value).catch((err) => console.error('[cua] could not scrub the log:', (err as Error).message));
+}
 /** Open desktops; with userId, only that person's. */
 export const listSessions = (userId?: string) => [...sessions.values()].filter((s) => !userId || s.userId === userId);
 

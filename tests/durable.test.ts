@@ -162,3 +162,18 @@ describe('autonomy', () => {
     expect(again.autonomy).toBe('irreversible');
   });
 });
+
+describe('sensitive values in the log', () => {
+  it('a password typed into the wrong tool is blanked in the live log and in stored events', async () => {
+    const { markSensitive } = await import('@/lib/sessions');
+    const s = await createSession({ userId: 'u1', title: 'login' });
+    s.events.push({ type: 'tool', callId: 'f1', name: 'browser_fill', args: { ref: 'e16', text: 'Hunter2-pass!' } });
+    await flushEvents(s.id);
+    expect(JSON.stringify(await loadEvents(s.id))).toContain('Hunter2-pass!');
+    await markSensitive(s, 'Hunter2-pass!');
+    expect(JSON.stringify(s.events.since(0))).not.toContain('Hunter2-pass!');
+    const stored = JSON.stringify(await loadEvents(s.id));
+    expect(stored).not.toContain('Hunter2-pass!');
+    expect(stored).toContain('[secret]');
+  });
+});

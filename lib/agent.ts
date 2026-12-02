@@ -14,6 +14,7 @@ import { askUser } from './tools/ask-user';
 import { browserTools } from './tools/browser';
 import { typeSecret } from './tools/type-secret';
 import { present } from './tools/present';
+import { markSensitive } from './sessions';
 import { integrationTools } from './integrations';
 import type { Session } from './sessions';
 import type { Preset } from './types';
@@ -62,7 +63,7 @@ export async function buildAgent(session: Session, preset?: Preset): Promise<Age
   // Preset tool rules: turn tools off, or make them ask first. Mastra's own desktop/shell tools can only be turned off.
   type AnyTool = Parameters<typeof gate>[0];
   const own: Record<string, AnyTool> = {
-    ...integrations, ...notebookTools(session), ...browserTools(session), ask_user: askUser(session), present: present(), type_secret: typeSecret(session, session.userId ? await listSecrets(session.userId).catch(() => []) : []),
+    ...integrations, ...notebookTools(session), ...browserTools({ id: session.id, sandbox: session.sandbox, onSensitive: (v) => markSensitive(session, v) }), ask_user: askUser(session), present: present(), type_secret: typeSecret(session, session.userId ? await listSecrets(session.userId).catch(() => []) : []),
   } as Record<string, AnyTool>;
   const tools = Object.fromEntries(Object.entries(own)
     .filter(([name]) => overrides[name]?.enabled !== false)
