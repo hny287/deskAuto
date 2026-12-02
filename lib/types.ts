@@ -49,7 +49,7 @@ export type SessionEvent = { seq: number; at: string } & (
   | { type: 'tool_result'; callId: string; ok: boolean; summary: string; screenshotId?: string }
   | { type: 'approval'; callId: string; name: string; args: unknown }
   | { type: 'ask_user'; callId: string; question: string; choices?: string[]; secretName?: string }
-  | { type: 'usage'; inputTokens: number; outputTokens: number; step: number; cachedTokens?: number; reasoningTokens?: number; model?: string; ms?: number }
+  | { type: 'usage'; inputTokens: number; outputTokens: number; step: number; cachedTokens?: number; cacheWriteTokens?: number; reasoningTokens?: number; model?: string; ms?: number }
   | { type: 'compaction'; before: number; after: number; folded: number }
   | { type: 'notebook'; markdown: string }
   | { type: 'error'; message: string }

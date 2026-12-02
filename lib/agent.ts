@@ -3,7 +3,7 @@ import { createTool } from '@mastra/core/tools';
 import { Workspace } from '@mastra/core/workspace';
 import type { LanguageModel } from 'ai';
 import { z } from 'zod';
-import { dropEarlierReasoning, offloadLarge, pruneScreenshots, stripModelOutputCopies, withheldResults, type Prompt } from './context';
+import { dropEarlierReasoning, offloadLarge, pruneScreenshots, stripModelOutputCopies, withheldResults, type Prompt, markCache } from './context';
 import { buildMemory } from './memory';
 import { instructionsFor, readNotebook, writeNotebook } from './notebook';
 import { assemblePrompt } from './prompts';
@@ -76,8 +76,9 @@ export async function buildAgent(session: Session, preset?: Preset): Promise<Age
   const agent = new Agent({
     id: `cua-${session.id}`,
     name: 'desk-agent',
-    // re-read each step, so the notebook and edited session instructions are always current
-    instructions: () => instructionsFor(session.id, assemblePrompt({ preset, sessionInstructions: session.instructions, autonomy })),
+    // Fixed for the whole run so the prompt cache holds (lib/context.ts markCache); the notebook's later
+    // changes reach the model through its own notebook_update calls, and the next run starts from the new notebook.
+    instructions: await instructionsFor(session.id, assemblePrompt({ preset, sessionInstructions: session.instructions, autonomy })),
     model: model as never, // AI SDK model; Mastra bundles its own copy of the provider types
     workspace: new Workspace({
       sandbox: session.sandbox,
@@ -90,7 +91,7 @@ export async function buildAgent(session: Session, preset?: Preset): Promise<Age
       // On the final prompt of every model call: newest 3 screenshots as images, big outputs as a file path + preview.
       // Stored secret values are replaced with [secret] wherever they appear (e.g. a field value from browser_read).
       processLLMRequest: async ({ prompt }: { prompt: Prompt }) => ({
-        prompt: redact(await offloadLarge(pruneScreenshots(withheldResults(stripModelOutputCopies(dropEarlierReasoning(prompt)), session.withheld ?? new Set())), (p, t) => writeIntoDesktop(session, p, t), offloaded), await secretValues(session.userId)),
+        prompt: markCache(redact(await offloadLarge(pruneScreenshots(withheldResults(stripModelOutputCopies(dropEarlierReasoning(prompt)), session.withheld ?? new Set())), (p, t) => writeIntoDesktop(session, p, t), offloaded), await secretValues(session.userId))),
       }),
     } as never],
   });

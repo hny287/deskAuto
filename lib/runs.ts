@@ -41,11 +41,14 @@ export function mapChunk(chunk: Chunk, ctx: Ctx): NewEvent | null {
     case 'tool-error':
       return { type: 'tool_result', callId: String(p.toolCallId), ok: false, summary: short(message(p.error)) };
     case 'step-finish': {
-      const u = ((p.output as { usage?: Record<string, number> } | undefined)?.usage ?? p.usage ?? {}) as Record<string, number>;
+      const u = ((p.output as { usage?: Record<string, number> } | undefined)?.usage ?? p.usage ?? {}) as Record<string, number> & { inputTokenDetails?: { cacheReadTokens?: number; cacheWriteTokens?: number } };
+      const cacheRead = u.inputTokenDetails?.cacheReadTokens ?? u.cachedInputTokens ?? 0;
+      const cacheWrite = u.inputTokenDetails?.cacheWriteTokens ?? u.cacheCreationInputTokens ?? 0;
       const now = Date.now();
       const ev: NewEvent = {
         type: 'usage', inputTokens: u.inputTokens ?? 0, outputTokens: u.outputTokens ?? 0, step: ctx.step,
-        ...(u.cachedInputTokens ? { cachedTokens: u.cachedInputTokens } : {}),
+        ...(cacheRead ? { cachedTokens: cacheRead } : {}),
+        ...(cacheWrite ? { cacheWriteTokens: cacheWrite } : {}),
         ...(u.reasoningTokens ? { reasoningTokens: u.reasoningTokens } : {}),
         ...(ctx.model ? { model: ctx.model } : {}),
         ...(ctx.stepStartedAt ? { ms: now - ctx.stepStartedAt } : {}),
@@ -97,7 +100,8 @@ export async function startRun(sessionId: string, text: string, o: { goal?: stri
       // Claude signs thinking against everything before it; we trim old screenshots and outputs,
       // so let the API drop blocks whose history changed instead of rejecting the request.
       // display 'summarized': Claude's reasoning comes back as readable summaries (for the trace); same cost.
-      providerOptions: { anthropic: { thinking: { type: 'adaptive', display: 'summarized', blockBinding: { prefixMismatchBehavior: 'drop_block' } } } },
+      // cacheControl: automatic prompt caching of the conversation (the breakpoint moves forward each step).
+      providerOptions: { anthropic: { cacheControl: { type: 'ephemeral' }, thinking: { type: 'adaptive', display: 'summarized', blockBinding: { prefixMismatchBehavior: 'drop_block' } } } },
     });
     stream = (out as unknown as { fullStream: ReadableStream<Chunk> }).fullStream;
     await saveRun({

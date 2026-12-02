@@ -5,6 +5,12 @@
  * compacts the rest.
  */
 export const KEEP_SCREENSHOTS = 3;
+/**
+ * Screenshots leave the window in steps of this many, not one per new screenshot: every change to an
+ * earlier message breaks the prompt cache from that point on, so the model sees 3-6 screenshots and the
+ * cache breaks once per 4 screenshots instead of on every step.
+ */
+export const SCREENSHOT_STEP = 4;
 const LIMIT = 4096;
 const PREVIEW = 1024;
 const OUT = '/home/user/.agent/out';
@@ -35,13 +41,14 @@ function mapResults(prompt: Prompt, fn: (r: ToolResult) => Output): Prompt {
   });
 }
 
-export function pruneScreenshots<P extends Prompt>(prompt: P, keep = KEEP_SCREENSHOTS): P {
+export function pruneScreenshots<P extends Prompt>(prompt: P, keep = KEEP_SCREENSHOTS, step = SCREENSHOT_STEP): P {
   let total = 0;
   mapResults(prompt, (r) => { if (isImageOutput(r.output)) total++; return r.output; });
-  if (total <= keep) return prompt;
+  const drop = total > keep ? Math.floor((total - keep) / step) * step : 0; // moves only every `step` screenshots
+  if (!drop) return prompt;
   let seen = 0;
   return mapResults(prompt, (r) => {
-    if (!isImageOutput(r.output) || ++seen > total - keep) return r.output;
+    if (!isImageOutput(r.output) || ++seen > drop) return r.output;
     const caption = (r.output.value as Part[]).filter((p) => p.type === 'text').map((p) => p.text).join(' ');
     return { type: 'text', value: `[earlier screenshot, no longer shown] ${caption}`.trim() };
   }) as P;
@@ -121,4 +128,18 @@ export function dropEarlierReasoning<P extends Prompt>(prompt: P): P {
     else if (content.length) out.push({ ...m, content });
   });
   return out as P;
+}
+
+const EPHEMERAL = { anthropic: { cacheControl: { type: 'ephemeral' } } };
+
+/**
+ * Prompt caching (Anthropic): a cache breakpoint after the leading system messages (tools + instructions,
+ * fixed for the run). The growing conversation is cached by the request's automatic breakpoint
+ * (providerOptions.anthropic.cacheControl in lib/runs.ts). Other providers ignore the marker.
+ */
+export function markCache<P extends Prompt>(prompt: P): P {
+  let last = -1;
+  while (prompt[last + 1]?.role === 'system') last++;
+  if (last < 0) return prompt;
+  return prompt.map((m, i) => (i === last ? { ...m, providerOptions: { ...(m as { providerOptions?: object }).providerOptions, ...EPHEMERAL } } : m)) as P;
 }

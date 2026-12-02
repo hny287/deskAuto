@@ -60,7 +60,7 @@ export function turns(events: SessionEvent[], price: (model: string | null) => P
       out.push({
         n: out.length + 1, at: e.at, model, ms: e.ms ?? null,
         inputTokens: e.inputTokens, outputTokens: e.outputTokens, cachedTokens: e.cachedTokens ?? 0, reasoningTokens: e.reasoningTokens ?? 0,
-        cost: costOf(price(model), { inputTokens: e.inputTokens, outputTokens: e.outputTokens, cachedTokens: e.cachedTokens }),
+        cost: costOf(price(model), { inputTokens: e.inputTokens, outputTokens: e.outputTokens, cachedTokens: e.cachedTokens, cacheWriteTokens: e.cacheWriteTokens }),
         tools, text: text.trim().slice(0, 500), ...(compacted ? { compacted } : {}),
         thinking: thinking.trim(), actions,
         // Model time: from the turn's start to its first action (or its end); tools and the user's answers take the rest.

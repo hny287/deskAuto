@@ -7,7 +7,7 @@ const outputs = (p: ReturnType<typeof tool>[]) => p.map((m) => m.content[0].outp
 
 describe('pruneScreenshots', () => {
   it('keeps the newest 3 screenshots as images and captions the older ones', () => {
-    const out = pruneScreenshots([1, 2, 3, 4, 5].map((n) => tool(`c${n}`, shot(n))) as never) as unknown as ReturnType<typeof tool>[];
+    const out = pruneScreenshots([1, 2, 3, 4, 5].map((n) => tool(`c${n}`, shot(n))) as never, 3, 1) as unknown as ReturnType<typeof tool>[];
     const o = outputs(out);
     expect(o.slice(2)).toEqual([shot(3), shot(4), shot(5)]);
     expect(o[0]).toEqual({ type: 'text', value: '[earlier screenshot, no longer shown] Screen 1' });
@@ -54,5 +54,25 @@ describe('dropEarlierReasoning', () => {
     expect(text).toContain('"current"');
     expect(out.filter((m) => m.role === 'assistant')).toHaveLength(2); // the thinking-only message is gone
     expect(JSON.stringify(prompt)).toContain('"old"'); // input untouched
+  });
+});
+
+describe('stepped screenshot window (keeps the prompt cache)', () => {
+  const tool = (id: string, n: number) => ({ role: 'tool', content: [{ type: 'tool-result', toolCallId: id, output: { type: 'content', value: [{ type: 'image-data', data: `img${n}` }] } }] });
+  const shown = (p: unknown[]) => (p as ReturnType<typeof tool>[]).filter((m) => m.content[0].output.type === 'content').length;
+  it('drops the oldest screenshots 4 at a time, so earlier messages change only every 4 screenshots', async () => {
+    const { pruneScreenshots } = await import('@/lib/context');
+    const counts = [3, 4, 5, 6, 7, 8, 10, 11].map((n) => shown(pruneScreenshots(Array.from({ length: n }, (_, i) => tool(`c${i}`, i)) as never) as never));
+    expect(counts).toEqual([3, 4, 5, 6, 3, 4, 6, 3]);
+  });
+});
+
+describe('cache breakpoint', () => {
+  it('marks the last leading system message for Anthropic prompt caching', async () => {
+    const { markCache } = await import('@/lib/context');
+    const out = markCache([{ role: 'system', content: 'a' }, { role: 'system', content: 'b' }, { role: 'user', content: 'hi' }]) as { providerOptions?: unknown }[];
+    expect(out[0].providerOptions).toBeUndefined();
+    expect(out[1].providerOptions).toEqual({ anthropic: { cacheControl: { type: 'ephemeral' } } });
+    expect(out[2].providerOptions).toBeUndefined();
   });
 });

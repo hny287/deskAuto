@@ -32,9 +32,13 @@ export function priceFor(model: string | undefined, own?: Partial<Price>): Price
   return LIST.find(([re]) => re.test(model))?.[1] ?? null;
 }
 
-/** Dollars for one call. Cached input tokens are part of the input count and billed at the cached rate. */
-export function costOf(p: Price | null, u: { inputTokens: number; outputTokens: number; cachedTokens?: number }): number | null {
+/**
+ * Dollars for one call. Cache reads and writes are part of the input count: reads at the cached rate,
+ * writes at 1.25x input (5-minute cache entries).
+ */
+export function costOf(p: Price | null, u: { inputTokens: number; outputTokens: number; cachedTokens?: number; cacheWriteTokens?: number }): number | null {
   if (!p) return null;
   const cached = Math.min(u.cachedTokens ?? 0, u.inputTokens);
-  return ((u.inputTokens - cached) * p.input + cached * (p.cached ?? p.input) + u.outputTokens * p.output) / 1e6;
+  const written = Math.min(u.cacheWriteTokens ?? 0, u.inputTokens - cached);
+  return ((u.inputTokens - cached - written) * p.input + written * p.input * 1.25 + cached * (p.cached ?? p.input) + u.outputTokens * p.output) / 1e6;
 }

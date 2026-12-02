@@ -24,8 +24,10 @@ export function memoryOptions(o: { contextWindow: number; observer: LanguageMode
     observationalMemory: {
       model: o.observer as never,
       // observeAttachments off: screenshots (possibly showing a typed secret) never go to the observer model
-      observation: { messageTokens: Math.round(0.3 * o.contextWindow), observeAttachments: false },
-      reflection: { observationTokens: Math.round(0.2 * o.contextWindow) },
+      // Compact at 30% of the window, but never later than 60k / 40k tokens: a 1M window would otherwise
+      // resend up to 300k tokens of history on every step. ponytail: fixed caps; per-preset if it matters.
+      observation: { messageTokens: Math.min(Math.round(0.3 * o.contextWindow), 60_000), observeAttachments: false },
+      reflection: { observationTokens: Math.min(Math.round(0.2 * o.contextWindow), 40_000) },
       retrieval: { vector: o.canEmbed, scope: 'resource' as const },
     },
     workingMemory: { enabled: true, scope: 'resource' as const, template: LONG_TERM_TEMPLATE },

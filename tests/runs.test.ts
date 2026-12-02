@@ -103,3 +103,11 @@ describe('thinking', () => {
     expect(mapChunk({ type: 'reasoning-delta', payload: { text: '' } }, ctx)).toBeNull();
   });
 });
+
+describe('prompt cache usage', () => {
+  it('records cache reads and writes from the step usage', async () => {
+    const { mapChunk } = await import('@/lib/runs');
+    const ev = mapChunk({ type: 'step-finish', payload: { output: { usage: { inputTokens: 3000, outputTokens: 10, cachedInputTokens: 2000, cacheCreationInputTokens: 900 } } } }, { step: 1, saveImage: () => 'x' });
+    expect(ev).toMatchObject({ type: 'usage', inputTokens: 3000, cachedTokens: 2000, cacheWriteTokens: 900 });
+  });
+});

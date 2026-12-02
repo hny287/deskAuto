@@ -67,7 +67,7 @@ export function fromSpans(spans: SpanRow[], events: SessionEvent[], price: (mode
     const task = [...log.users].reverse().find((u) => u.at <= r0 + 2000)?.text ?? '';
     const steps = under(r.spanId, 'model_step').sort((a, b) => t(a.startedAt) - t(b.startedAt)).map((s, j): TraceStep => {
       const a = s.attributes ?? {};
-      const u = (a.usage ?? {}) as { inputTokens?: number; outputTokens?: number; inputDetails?: { cacheRead?: number }; outputDetails?: { reasoning?: number } };
+      const u = (a.usage ?? {}) as { inputTokens?: number; outputTokens?: number; inputDetails?: { cacheRead?: number; cacheWrite?: number }; outputDetails?: { reasoning?: number } };
       const inf = under(s.spanId, 'model_inference')[0];
       const s0 = t(s.startedAt), s1 = s.endedAt ? t(s.endedAt) : null;
       const model = (a.model as string) ?? null;
@@ -85,7 +85,7 @@ export function fromSpans(spans: SpanRow[], events: SessionEvent[], price: (mode
       return {
         n: j + 1, startMs: s0 - r0, ms: s1 === null ? null : s1 - s0,
         inferenceStartMs: inf ? t(inf.startedAt) - r0 : null, inferenceMs: inf?.endedAt ? t(inf.endedAt) - t(inf.startedAt) : null,
-        model, ...usage, reasoningTokens: num(u.outputDetails?.reasoning), cost: costOf(price(model), usage),
+        model, ...usage, reasoningTokens: num(u.outputDetails?.reasoning), cost: costOf(price(model), { ...usage, cacheWriteTokens: num(u.inputDetails?.cacheWrite) }),
         finishReason: (a.finishReason as string) ?? null, text: String((s.output as { text?: unknown } | null)?.text ?? '').trim(),
         thinking: log.thinking.filter((k) => k.at >= s0 && k.at <= (s1 ?? Infinity) + 500).map((k) => k.text).join('').trim(),
         tools,
