@@ -1,17 +1,17 @@
 'use client';
-/** A session's numbers: cost, turns and tokens, and the turn-by-turn view. Shared by Observability and the session pages. */
+/** A session's numbers and its agent trace (thinking, actions, waits). Shared by Observability and the session pages. */
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { BarChart3 } from 'lucide-react';
+import { BarChart3, Brain, ChevronRight, Hand, Repeat } from 'lucide-react';
 import { CartesianGrid, Line, LineChart, ReferenceLine, XAxis, YAxis } from 'recharts';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { api } from '@/lib/client';
-import type { Turn } from '@/lib/observe';
+import type { Action, AgentStats, Turn } from '@/lib/observe';
 import { percentile } from '@/lib/observe';
 import { cn } from '@/lib/utils';
 
@@ -31,62 +31,165 @@ export function Panel({ title, children, action, className }: { title: string; c
   );
 }
 
-/** One session, turn by turn: what went in, what came out, cost, time and tools; compactions marked. */
+
+type Trace = { turns: Turn[]; agent: AgentStats };
+const span = (ms: number) => (ms < 60_000 ? `${Math.round(ms / 1000)} s` : ms < 3_600_000 ? `${Math.round(ms / 60_000)} min` : `${(ms / 3_600_000).toFixed(1)} h`);
+const OUTCOME: Record<string, string> = { finished: 'text-primary', stopped: 'text-muted-foreground', failed: 'text-destructive', limit: 'text-needs-you', running: 'text-info' };
+
+function useTrace(id: string | null, refresh = 0) {
+  const [t, setT] = useState<Trace | null>(null);
+  useEffect(() => {
+    if (!id) { setT(null); return; }
+    const h = setTimeout(() => api<Trace>(`/api/observability/sessions/${id}`).then(setT, (e) => { toast.error(e.message); setT({ turns: [], agent: null as unknown as AgentStats }); }), t ? 1500 : 0);
+    return () => clearTimeout(h);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, refresh]);
+  return t;
+}
+
+/** Where the time went: thinking (model), doing (tools), waiting on you. */
+export function TimeSplit({ model, tool, wait }: { model: number; tool: number; wait: number }) {
+  const all = model + tool + wait;
+  if (!all) return null;
+  const parts = [['Thinking', model, 'var(--chart-1)'], ['Doing', tool, 'var(--chart-3)'], ['Waiting on you', wait, 'var(--needs-you)']] as const;
+  return (
+    <div className="grid gap-1.5">
+      <div className="flex h-2 overflow-hidden rounded-full bg-muted" role="img" aria-label={parts.map(([l, v]) => `${l} ${pct(v, all)}`).join(', ')}>
+        {parts.map(([l, v, c]) => v > 0 && <span key={l} style={{ width: `${(v / all) * 100}%`, background: c }} />)}
+      </div>
+      <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground">
+        {parts.map(([l, v, c]) => <span key={l} className="flex items-center gap-1"><span className="size-2 rounded-full" style={{ background: c }} />{l} {span(v)} ({pct(v, all)})</span>)}
+      </div>
+    </div>
+  );
+}
+
+function ActionRow({ a, sessionId }: { a: Action; sessionId: string }) {
+  if (a.name === 'ask_user') return (
+    <div className="grid gap-0.5 rounded-lg border border-needs-you/30 bg-background px-2.5 py-1.5 text-[13px]">
+      <span className="flex items-center gap-1.5 text-needs-you"><Hand className="size-3.5" />Asked you{a.ms !== null && <span className="ml-auto font-mono text-[11px] text-muted-foreground">waited {span(a.ms)}</span>}</span>
+      <span>{a.question ?? String((a.args as { question?: string })?.question ?? '')}</span>
+      {a.answer !== undefined && <span className="text-muted-foreground">→ {a.answer}</span>}
+    </div>
+  );
+  return (
+    <Collapsible>
+      <CollapsibleTrigger className="group flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left text-[13px] hover:bg-muted">
+        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-90" />
+        <span className={cn('font-mono', a.ok === false && 'text-destructive')}>{a.name}{a.ok === false ? ' ✕' : ''}</span>
+        <span className="min-w-0 flex-1 truncate text-muted-foreground">{JSON.stringify(a.args)}</span>
+        <span className="font-mono text-[11px] text-muted-foreground">{secs(a.ms)}</span>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="grid gap-2 py-1.5 pl-7">
+        <pre className="max-h-40 overflow-auto rounded-lg bg-muted p-2 font-mono text-[11px] whitespace-pre-wrap">{JSON.stringify(a.args, null, 2)}</pre>
+        {a.summary && <p className={cn('max-h-40 overflow-auto font-mono text-[11px] whitespace-pre-wrap', a.ok === false && 'text-destructive')}>{a.summary}</p>}
+        {a.screenshotId && (
+          <a href={`/api/sessions/${sessionId}/screenshots/${a.screenshotId}`} target="_blank" rel="noreferrer" className="w-fit">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={`/api/sessions/${sessionId}/screenshots/${a.screenshotId}`} alt="The screen after this action" className="h-28 w-auto rounded-lg border" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+          </a>
+        )}
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+function TurnCard({ t, sessionId }: { t: Turn; sessionId: string }) {
+  return (
+    <article className="grid gap-2 rounded-2xl border bg-card p-3">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        <span className="font-display text-sm font-bold text-foreground">Turn {t.n}</span>
+        {t.compacted && <Badge variant="secondary" className="text-memory">memory compacted {t.compacted.before}→{t.compacted.after}</Badge>}
+        <span className="font-mono">{new Date(t.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
+        <span className="ml-auto flex flex-wrap gap-x-3 font-mono">
+          <span title="Model time">think {secs(t.modelMs)}</span>
+          {t.toolMs > 0 && <span title="Tool time">do {secs(t.toolMs)}</span>}
+          {t.waitMs > 0 && <span className="text-needs-you" title="Waiting on you">wait {span(t.waitMs)}</span>}
+          <span>{tok(t.inputTokens)} in · {tok(t.outputTokens)} out</span>
+          <span className="text-foreground">{usd(t.cost)}</span>
+        </span>
+      </header>
+      {t.thinking && (
+        <Collapsible defaultOpen={t.thinking.length < 400}>
+          <CollapsibleTrigger className="group flex items-center gap-1.5 text-xs font-medium text-memory">
+            <Brain className="size-3.5" />Thinking<ChevronRight className="size-3 transition-transform group-data-[state=open]:rotate-90" />
+          </CollapsibleTrigger>
+          <CollapsibleContent><p className="mt-1 border-l-2 border-memory/40 pl-3 text-[13px] leading-relaxed whitespace-pre-wrap text-muted-foreground italic">{t.thinking}</p></CollapsibleContent>
+        </Collapsible>
+      )}
+      {t.text && <p className="text-[13px] leading-relaxed"><span className="text-muted-foreground">Said: </span>{t.text}</p>}
+      {t.actions.length > 0 && <div className="grid gap-0.5">{t.actions.map((a) => <ActionRow key={a.callId} a={a} sessionId={sessionId} />)}</div>}
+    </article>
+  );
+}
+
+/** Agent behaviour in one session: outcomes, turns per run, questions, failures, loops and the time split. */
+function AgentPanel({ a }: { a: AgentStats }) {
+  const tiles: [string, string, string?][] = [
+    ['Runs finished', a.ended ? `${a.finished}/${a.ended}` : '—', a.ended ? pct(a.finished, a.ended) : undefined],
+    ['Turns per run', a.turnsPerRun ? a.turnsPerRun.toFixed(1) : '—'],
+    ['Asked you', String(a.questions), a.medianWaitMs !== null ? `median answer ${span(a.medianWaitMs)}` : undefined],
+    ['Actions failed', a.actions ? pct(a.failed, a.actions) : '—', `${a.failed} of ${a.actions}`],
+  ];
+  return (
+    <div className="grid gap-2">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {tiles.map(([label, value, sub]) => (
+          <div key={label} className="grid gap-0.5 rounded-xl border bg-background p-3">
+            <span className="text-[11px] font-medium text-muted-foreground">{label}</span>
+            <span className="font-display text-lg font-bold leading-tight">{value}</span>
+            {sub && <span className="truncate text-[11px] text-muted-foreground">{sub}</span>}
+          </div>
+        ))}
+      </div>
+      {a.loops > 0 && <p className="flex items-center gap-1.5 text-xs text-needs-you"><Repeat className="size-3.5" />Repeated the same action 3+ times in a row {a.loops === 1 ? 'once' : `${a.loops} times`}: it may have been stuck.</p>}
+      <TimeSplit model={a.modelMs} tool={a.toolMs} wait={a.waitMs} />
+      {a.runs.length > 0 && (
+        <ol className="grid gap-1 text-[13px]">
+          {a.runs.map((r) => (
+            <li key={r.n} className="flex items-baseline gap-2">
+              <span className={cn('w-16 shrink-0 font-mono text-[11px]', OUTCOME[r.outcome])}>{r.outcome}</span>
+              <span className="min-w-0 flex-1 truncate">{r.task}</span>
+              <span className="font-mono text-[11px] text-muted-foreground">{r.turns} turns</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
+/** One session's trace: every turn with what it thought, said and did, and the agent's behaviour overall. */
 export function TurnsSheet({ id, title, onClose }: { id: string | null; title: string; onClose: () => void }) {
-  const [turns, setTurns] = useState<Turn[] | null>(null);
-  useEffect(() => { setTurns(null); if (id) api<{ turns: Turn[] }>(`/api/observability/sessions/${id}`).then((r) => setTurns(r.turns), (e) => toast.error(e.message)); }, [id]);
-  const data = (turns ?? []).map((t) => ({ n: t.n, input: t.inputTokens }));
-  const compactions = (turns ?? []).filter((t) => t.compacted);
+  const trace = useTrace(id);
+  const turns = trace?.turns ?? [];
   return (
     <Sheet open={!!id} onOpenChange={(o) => !o && onClose()}>
       <SheetContent className="w-full overflow-y-auto sm:max-w-4xl">
         <SheetHeader>
           <SheetTitle className="font-display text-xl">{title}</SheetTitle>
-          <SheetDescription>Every model call (turn): the context it was sent, what it produced, its cost and time, and the tools it ran.</SheetDescription>
+          <SheetDescription>The agent’s trace: for every model call, what it thought, said and did, how long each part took and what it cost.</SheetDescription>
         </SheetHeader>
-        <div className="grid gap-4 px-4 pb-6">
-          {!turns ? <Skeleton className="h-64 rounded-2xl" /> : (<>
-            <Panel title="Context per turn">
-              <ChartContainer config={contextChart} className="aspect-auto h-56 w-full">
-                <LineChart data={data} margin={{ left: 4, right: 12, top: 8 }}>
-                  <CartesianGrid vertical={false} />
-                  <XAxis dataKey="n" tickLine={false} axisLine={false} tickMargin={8} />
-                  <YAxis tickLine={false} axisLine={false} width={44} tickFormatter={tok} />
-                  <ChartTooltip content={<ChartTooltipContent labelFormatter={(_, p) => `Turn ${p?.[0]?.payload?.n}`} />} />
-                  {compactions.map((t) => <ReferenceLine key={t.n} x={t.n} stroke="var(--memory)" strokeDasharray="4 4" />)}
-                  <Line dataKey="input" stroke="var(--color-input)" strokeWidth={2} dot={false} />
-                </LineChart>
-              </ChartContainer>
-              <p className="text-xs text-muted-foreground">Dashed lines: memory compaction folded older steps, so later turns send less context.</p>
-            </Panel>
-            <div className="overflow-x-auto rounded-2xl border bg-card">
-              <Table>
-                <TableHeader><TableRow className="hover:bg-transparent">
-                  <TableHead className="pl-4">#</TableHead><TableHead>Model</TableHead><TableHead className="text-right">In</TableHead><TableHead className="text-right">Cached</TableHead>
-                  <TableHead className="text-right">Out</TableHead><TableHead className="text-right">Cost</TableHead><TableHead className="text-right">Time</TableHead><TableHead className="pr-4">Tools</TableHead>
-                </TableRow></TableHeader>
-                <TableBody>
-                  {turns.map((t) => (
-                    <TableRow key={t.n} className="align-top">
-                      <TableCell className="pl-4 font-mono">{t.n}{t.compacted && <Badge variant="secondary" className="ml-1.5 text-memory">compacted</Badge>}</TableCell>
-                      <TableCell className="font-mono text-xs text-muted-foreground">{t.model?.split(':').pop() ?? '—'}</TableCell>
-                      <TableCell className="text-right font-mono">{tok(t.inputTokens)}</TableCell>
-                      <TableCell className="text-right font-mono text-muted-foreground">{t.cachedTokens ? tok(t.cachedTokens) : '—'}</TableCell>
-                      <TableCell className="text-right font-mono">{tok(t.outputTokens)}</TableCell>
-                      <TableCell className="text-right font-mono">{usd(t.cost)}</TableCell>
-                      <TableCell className="text-right font-mono text-muted-foreground">{secs(t.ms)}</TableCell>
-                      <TableCell className="max-w-72 pr-4">
-                        <span className="flex flex-wrap gap-1">
-                          {t.tools.map((x, i) => <span key={i} className={cn('rounded-md bg-muted px-1.5 py-0.5 font-mono text-[11px]', x.ok === false && 'bg-destructive/15 text-destructive')}>{x.name}{x.ok === false ? ' ✕' : ''}</span>)}
-                          {!t.tools.length && t.text && <span className="line-clamp-2 text-xs text-muted-foreground">“{t.text}”</span>}
-                        </span>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                  {!turns.length && <TableRow><TableCell colSpan={8} className="py-8 text-center text-muted-foreground">No model calls recorded for this session.</TableCell></TableRow>}
-                </TableBody>
-              </Table>
-            </div>
+        <div className="grid gap-3 px-4 pb-6">
+          {!trace ? <Skeleton className="h-64 rounded-2xl" /> : (<>
+            {trace.agent && <Panel title="Agent"><AgentPanel a={trace.agent} /></Panel>}
+            {turns.length > 1 && (
+              <Panel title="Context per turn">
+                <ChartContainer config={contextChart} className="aspect-auto h-40 w-full">
+                  <LineChart data={turns.map((t) => ({ n: t.n, input: t.inputTokens }))} margin={{ left: 4, right: 12, top: 8 }}>
+                    <CartesianGrid vertical={false} />
+                    <XAxis dataKey="n" tickLine={false} axisLine={false} tickMargin={8} />
+                    <YAxis tickLine={false} axisLine={false} width={44} tickFormatter={tok} />
+                    <ChartTooltip content={<ChartTooltipContent labelFormatter={(_, p) => `Turn ${p?.[0]?.payload?.n}`} />} />
+                    {turns.filter((t) => t.compacted).map((t) => <ReferenceLine key={t.n} x={t.n} stroke="var(--memory)" strokeDasharray="4 4" />)}
+                    <Line dataKey="input" stroke="var(--color-input)" strokeWidth={2} dot={false} />
+                  </LineChart>
+                </ChartContainer>
+              </Panel>
+            )}
+            {turns.map((t) => <TurnCard key={t.n} t={t} sessionId={id!} />)}
+            {!turns.length && <p className="py-8 text-center text-muted-foreground">No model calls recorded for this session.</p>}
+            {turns.length > 0 && !turns.some((t) => t.thinking) && <p className="text-xs text-muted-foreground">No thinking recorded: sessions before thinking capture was turned on, or a model that does not share its reasoning.</p>}
           </>)}
         </div>
       </SheetContent>
@@ -111,19 +214,12 @@ export function sessionTotals(turns: Turn[]) {
   };
 }
 
-const span = (ms: number) => (ms < 60_000 ? `${Math.round(ms / 1000)} s` : ms < 3_600_000 ? `${Math.round(ms / 60_000)} min` : `${(ms / 3_600_000).toFixed(1)} h`);
-
-/** The session's metrics, refreshed while it runs (refresh changes as events arrive). */
+/** The session's metrics (cost, tokens, and the agent's behaviour), refreshed while it runs. */
 export function SessionMetrics({ sessionId, title, refresh = 0, className }: { sessionId: string; title: string; refresh?: number; className?: string }) {
-  const [turns, setTurns] = useState<Turn[] | null>(null);
+  const trace = useTrace(sessionId, refresh);
   const [open, setOpen] = useState(false);
-  useEffect(() => {
-    const t = setTimeout(() => api<{ turns: Turn[] }>(`/api/observability/sessions/${sessionId}`).then((r) => setTurns(r.turns), () => setTurns([])), turns ? 1500 : 0);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionId, refresh]);
-  if (!turns) return <Skeleton className={cn('h-40 rounded-2xl', className)} />;
-  const m = sessionTotals(turns);
+  if (!trace) return <Skeleton className={cn('h-40 rounded-2xl', className)} />;
+  const m = sessionTotals(trace.turns);
   const tiles: [string, string, string?][] = [
     ['Cost', usd(m.cost), m.unpriced ? `${m.unpriced} turns unpriced` : undefined],
     ['Turns', String(m.turns), m.compactions ? `${m.compactions} compactions` : 'model calls'],
@@ -145,18 +241,8 @@ export function SessionMetrics({ sessionId, title, refresh = 0, className }: { s
           </div>
         ))}
       </div>
-      {turns.length > 1 && (
-        <ChartContainer config={contextChart} className="aspect-auto h-24 w-full">
-          <LineChart data={turns.map((t) => ({ n: t.n, input: t.inputTokens }))} margin={{ left: 0, right: 4, top: 4, bottom: 0 }}>
-            <XAxis dataKey="n" hide />
-            <YAxis hide />
-            <ChartTooltip content={<ChartTooltipContent labelFormatter={(_, p) => `Turn ${p?.[0]?.payload?.n}`} />} />
-            {turns.filter((t) => t.compacted).map((t) => <ReferenceLine key={t.n} x={t.n} stroke="var(--memory)" strokeDasharray="4 4" />)}
-            <Line dataKey="input" stroke="var(--color-input)" strokeWidth={2} dot={false} />
-          </LineChart>
-        </ChartContainer>
-      )}
-      <Button variant="outline" size="sm" className="justify-self-start" onClick={() => setOpen(true)}><BarChart3 />Turn by turn</Button>
+      {trace.agent && <AgentPanel a={trace.agent} />}
+      <Button variant="outline" size="sm" className="justify-self-start" onClick={() => setOpen(true)}><BarChart3 />Agent trace, turn by turn</Button>
       <TurnsSheet id={open ? sessionId : null} title={title} onClose={() => setOpen(false)} />
     </section>
   );

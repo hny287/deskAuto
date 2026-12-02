@@ -4,7 +4,7 @@ import { db } from './db';
 import { listUsers, type User } from './auth';
 import { listConfigs } from './providers/configs';
 import { priceFor, type Price } from './pricing';
-import { rollup, turns, type SessionTurns } from './observe';
+import { rollup, turns, type SessionTurns, agentStats, agentRollup, type AgentStats } from './observe';
 import type { SessionEvent } from './types';
 
 /**
@@ -41,7 +41,7 @@ export async function observability(me: User, o: { days: number; team: boolean }
   const k = await db();
   let q = k.selectFrom('events').innerJoin('sessions', 'sessions.id', 'events.session_id')
     .select(['events.session_id as sid', 'events.data as data', 'sessions.title as title', 'sessions.user_id as uid', 'sessions.model_config_id as mid'])
-    .where(sql<string>`events.data->>'type'`, 'in', KINDS)
+    .where(sql<string>`events.data->>'type'`, 'in', [...KINDS, 'user', 'status', 'ask_user'])
     .where(sql<string>`events.data->>'at'`, '>=', since)
     .orderBy('events.session_id').orderBy('events.seq');
   if (!o.team) q = q.where('sessions.user_id', '=', me.id);
@@ -54,17 +54,22 @@ export async function observability(me: User, o: { days: number; team: boolean }
     const s = bySession.get(r.sid) ?? bySession.set(r.sid, { title: r.title, uid: r.uid, mid: r.mid, events: [] }).get(r.sid)!;
     s.events.push(r.data as SessionEvent);
   }
-  const sessions: SessionTurns[] = [...bySession].map(([sessionId, s]) => ({
-    sessionId, title: s.title, userName: names ? names.get(s.uid ?? '') ?? 'Unknown' : undefined, turns: turns(withModel(s.events, guess(s.mid)), price),
-  }));
-  return { rangeDays: o.days, team: o.team, ...rollup(sessions) };
+  const agents: AgentStats[] = [];
+  const sessions: SessionTurns[] = [...bySession].map(([sessionId, s]) => {
+    const ts = turns(withModel(s.events, guess(s.mid)), price);
+    agents.push(agentStats(s.events, ts));
+    return { sessionId, title: s.title, userName: names ? names.get(s.uid ?? '') ?? 'Unknown' : undefined, turns: ts };
+  });
+  return { rangeDays: o.days, team: o.team, ...rollup(sessions), agent: agentRollup(agents) };
 }
 
-/** Every turn of one session, with the agent's words (for the turn-by-turn view). */
-export async function sessionTurns(sessionId: string) {
+/** One session's trace: every turn with its thinking, words and actions, and the agent's behaviour overall. */
+export async function sessionTrace(sessionId: string) {
   const k = await db();
   const rows = await k.selectFrom('events').select('data').where('session_id', '=', sessionId)
-    .where(sql<string>`data->>'type'`, 'in', [...KINDS, 'text']).orderBy('seq').execute();
+    .where(sql<string>`data->>'type'`, 'in', [...KINDS, 'text', 'thinking', 'user', 'status', 'ask_user']).orderBy('seq').execute();
   const mid = (await k.selectFrom('sessions').select('model_config_id').where('id', '=', sessionId).executeTakeFirst())?.model_config_id ?? null;
-  return turns(withModel(rows.map((r) => r.data as SessionEvent), (await modelGuess())(mid)), await pricer());
+  const events = rows.map((r) => r.data as SessionEvent);
+  const ts = turns(withModel(events, (await modelGuess())(mid)), await pricer());
+  return { turns: ts, agent: agentStats(events, ts) };
 }

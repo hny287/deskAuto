@@ -94,3 +94,12 @@ describe('usage per model call', () => {
     expect(ctx.stepStartedAt).toBeGreaterThan(Date.now() - 100); // the next call is timed from here
   });
 });
+
+describe('thinking', () => {
+  it('keeps the model’s reasoning as thinking events', async () => {
+    const { mapChunk } = await import('@/lib/runs');
+    const ctx = { step: 0, saveImage: () => 'x' };
+    expect(mapChunk({ type: 'reasoning-delta', payload: { text: 'The login page wants the root email.' } }, ctx)).toEqual({ type: 'thinking', delta: 'The login page wants the root email.' });
+    expect(mapChunk({ type: 'reasoning-delta', payload: { text: '' } }, ctx)).toBeNull();
+  });
+});

@@ -38,7 +38,7 @@ describe('mapChunk', () => {
     expect(mapChunk({ type: 'error', payload: { error: new Error('rate limited') } }, ctx().c)).toEqual({ type: 'error', message: 'rate limited' });
   });
   it('ignores chunk types the UI does not show', () => {
-    expect(mapChunk({ type: 'reasoning-delta', payload: { text: 'hmm' } }, ctx().c)).toBeNull();
+    expect(mapChunk({ type: 'reasoning-delta', payload: { text: 'hmm' } }, ctx().c)).toEqual({ type: 'thinking', delta: 'hmm' }); // thinking is kept for the trace
     expect(mapChunk({ type: 'start' }, ctx().c)).toBeNull();
   });
 });

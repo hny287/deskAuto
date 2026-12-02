@@ -34,6 +34,7 @@ type Tool = { kind: 'tool'; key: string; n: number; at: string; name: string; ar
 type Row =
   | { kind: 'user'; key: string; text: string }
   | { kind: 'agent'; key: string; text: string }
+  | { kind: 'thinking'; key: string; at: string; text: string }
   | Tool
   | { kind: 'pending'; key: string; item: Pending; done: boolean }
   | { kind: 'note'; key: string; at: string; text: string; tone: 'muted' | 'danger' }
@@ -51,7 +52,11 @@ function rows(events: SessionEvent[]): Row[] {
     last = e.at;
     if (e.type === 'desktop') out.push({ kind: 'divider', key: `d${e.seq}`, at: e.at, text: e.reason === 'reopened' ? 'Reopened on a new desktop' : 'Resumed after a restart' });
     else if (e.type === 'user') out.push({ kind: 'user', key: `u${e.seq}`, text: e.text });
-    else if (e.type === 'text') {
+    else if (e.type === 'thinking') {
+      const last = out.at(-1);
+      if (last?.kind === 'thinking') last.text += e.delta;
+      else out.push({ kind: 'thinking', key: `k${e.seq}`, at: e.at, text: e.delta });
+    } else if (e.type === 'text') {
       const last = out.at(-1);
       if (last?.kind === 'agent') last.text += e.delta;
       else out.push({ kind: 'agent', key: `t${e.seq}`, text: e.delta });
@@ -127,6 +132,18 @@ export function StepFeed({ sessionId, events, running, pendingBelow, className }
             if (r.name === 'ask_user') return null; // shown as its question card / "Asked:" line instead
             return <Step key={r.key} r={r} sessionId={sessionId} running={running} />;
           }
+          if (r.kind === 'thinking') return (
+            <TraceCollapsible key={r.key}>
+              <TraceCollapsibleTrigger>
+                <TraceLine>
+                  <TraceIcon className="text-memory"><Brain /></TraceIcon>
+                  <TraceTitle className="text-muted-foreground italic"><span className="line-clamp-1">Thinking: {r.text.trim()}</span></TraceTitle>
+                  <TraceDescription className="font-mono">{clock(r.at)}</TraceDescription>
+                </TraceLine>
+              </TraceCollapsibleTrigger>
+              <TraceCollapsibleContent><p className="text-[13px] leading-relaxed whitespace-pre-wrap text-muted-foreground italic">{r.text.trim()}</p></TraceCollapsibleContent>
+            </TraceCollapsible>
+          );
           if (r.kind === 'user' || r.kind === 'agent') return r.kind === 'user'
             ? <Bubble key={r.key} align="end"><BubbleContent>{r.text}</BubbleContent></Bubble>
             : <Bubble key={r.key} variant="muted" className="max-w-full"><BubbleContent><Markdown text={r.text} /></BubbleContent></Bubble>;

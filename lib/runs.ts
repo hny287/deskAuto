@@ -26,6 +26,8 @@ export function mapChunk(chunk: Chunk, ctx: Ctx): NewEvent | null {
   switch (chunk.type) {
     case 'text-delta':
       return { type: 'text', delta: String(p.text ?? '') };
+    case 'reasoning-delta':
+      return p.text ? { type: 'thinking', delta: String(p.text) } : null;
     case 'tool-call':
       return { type: 'tool', callId: String(p.toolCallId), name: String(p.toolName), args: p.args ?? {} };
     case 'tool-result': {
@@ -94,7 +96,8 @@ export async function startRun(sessionId: string, text: string, o: { goal?: stri
       abortSignal: abort.signal,
       // Claude signs thinking against everything before it; we trim old screenshots and outputs,
       // so let the API drop blocks whose history changed instead of rejecting the request.
-      providerOptions: { anthropic: { thinking: { type: 'adaptive', blockBinding: { prefixMismatchBehavior: 'drop_block' } } } },
+      // display 'summarized': Claude's reasoning comes back as readable summaries (for the trace); same cost.
+      providerOptions: { anthropic: { thinking: { type: 'adaptive', display: 'summarized', blockBinding: { prefixMismatchBehavior: 'drop_block' } } } },
     });
     stream = (out as unknown as { fullStream: ReadableStream<Chunk> }).fullStream;
     await saveRun({

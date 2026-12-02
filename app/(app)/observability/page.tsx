@@ -1,8 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, XAxis, YAxis } from 'recharts';
-import { Badge } from '@/components/ui/badge';
+import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts';
 import { Button } from '@/components/ui/button';
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -13,7 +12,7 @@ import { PageHeader, isAdmin, useMe } from '@/components/desk/top-bar';
 import { api } from '@/lib/client';
 import type { Turn } from '@/lib/observe';
 import { cn } from '@/lib/utils';
-import { Panel, TurnsSheet, pct, secs, tok, usd } from '@/components/desk/turns';
+import { Panel, TimeSplit, TurnsSheet, pct, secs, tok, usd } from '@/components/desk/turns';
 
 type T = { cost: number; unpriced: number; inputTokens: number; outputTokens: number; cachedTokens: number; turns: number; toolCalls: number; toolErrors: number; p50ms: number | null; p95ms: number | null };
 type Data = {
@@ -24,6 +23,7 @@ type Data = {
   people: (T & { person: string })[];
   tools: { name: string; calls: number; errors: number }[];
   sessions: { sessionId: string; title: string; userName?: string; totals: T }[];
+  agent: ReturnType<typeof import('@/lib/observe').agentRollup>;
 };
 
 const shortDay = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
@@ -88,6 +88,18 @@ export default function ObservabilityPage() {
           <Tile label="Tool calls" value={t.toolCalls.toLocaleString()} sub={`${pct(t.toolErrors, t.toolCalls)} failed`} />
           <Tile label="Turn time" value={secs(t.p50ms)} sub={`median · p95 ${secs(t.p95ms)}`} />
         </div>
+
+        {data.agent && (
+          <Panel title="Agent">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <Tile label="Runs finished" value={data.agent.ended ? pct(data.agent.finished, data.agent.ended) : '—'} sub={`${data.agent.finished} of ${data.agent.ended} runs (the rest stopped, failed or hit a limit)`} />
+              <Tile label="Turns per run" value={data.agent.turnsPerRun ? data.agent.turnsPerRun.toFixed(1) : '—'} sub={`${data.agent.runs} runs`} />
+              <Tile label="Asked you" value={String(data.agent.questions)} sub={data.agent.runs ? `${(data.agent.questions / data.agent.runs).toFixed(1)} questions per run` : undefined} />
+              <Tile label="Possibly stuck" value={String(data.agent.stuckSessions)} sub="sessions that repeated an action 3+ times in a row" />
+            </div>
+            <TimeSplit model={data.agent.modelMs} tool={data.agent.toolMs} wait={data.agent.waitMs} />
+          </Panel>
+        )}
 
         <div className="grid gap-4 xl:grid-cols-2">
           <Panel title="Cost per day" action={tableToggle('cost')}>

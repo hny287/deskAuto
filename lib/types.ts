@@ -43,6 +43,8 @@ export type SessionEvent = { seq: number; at: string } & (
   /** the session came back on a new desktop: reopened by its owner, or resumed after a restart */
   | { type: 'desktop'; reason: 'reopened' | 'resumed' }
   | { type: 'text'; delta: string }
+  /** the model's (summarised) reasoning before it acts */
+  | { type: 'thinking'; delta: string }
   | { type: 'tool'; callId: string; name: string; args: unknown }
   | { type: 'tool_result'; callId: string; ok: boolean; summary: string; screenshotId?: string }
   | { type: 'approval'; callId: string; name: string; args: unknown }
