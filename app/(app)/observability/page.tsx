@@ -1,18 +1,17 @@
 'use client';
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { toast } from 'sonner';
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts';
 import { Button } from '@/components/ui/button';
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart';
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { PageHeader, isAdmin, useMe } from '@/components/desk/top-bar';
 import { api } from '@/lib/client';
-import type { Turn } from '@/lib/observe';
 import { cn } from '@/lib/utils';
-import { Panel, TimeSplit, TurnsSheet, pct, secs, tok, usd } from '@/components/desk/turns';
+import { Panel, TimeSplit, pct, secs, tok, usd } from '@/components/desk/turns';
 
 type T = { cost: number; unpriced: number; inputTokens: number; outputTokens: number; cachedTokens: number; turns: number; toolCalls: number; toolErrors: number; p50ms: number | null; p95ms: number | null };
 type Data = {
@@ -21,7 +20,7 @@ type Data = {
   days: (T & { day: string })[];
   models: (T & { model: string })[];
   people: (T & { person: string })[];
-  tools: { name: string; calls: number; errors: number }[];
+  tools: { name: string; calls: number; errors: number; p50ms?: number | null; p95ms?: number | null }[];
   sessions: { sessionId: string; title: string; userName?: string; totals: T }[];
   agent: ReturnType<typeof import('@/lib/observe').agentRollup>;
 };
@@ -52,7 +51,6 @@ export default function ObservabilityPage() {
   const [team, setTeam] = useState(false);
   const [data, setData] = useState<Data | null>(null);
   const [tables, setTables] = useState({ cost: false, tokens: false });
-  const [open, setOpen] = useState<{ id: string; title: string } | null>(null);
   useEffect(() => {
     setData(null);
     api<Data>(`/api/observability?days=${days}${team ? '&team=1' : ''}`).then(setData, (e) => toast.error(e.message));
@@ -156,13 +154,13 @@ export default function ObservabilityPage() {
           </Panel>
           <Panel title="Tools">
             <Table>
-              <TableHeader><TableRow className="hover:bg-transparent"><TableHead>Tool</TableHead><TableHead className="text-right">Calls</TableHead><TableHead className="text-right">Failed</TableHead></TableRow></TableHeader>
+              <TableHeader><TableRow className="hover:bg-transparent"><TableHead>Tool</TableHead><TableHead className="text-right">Calls</TableHead><TableHead className="text-right">p50</TableHead><TableHead className="text-right">p95</TableHead><TableHead className="text-right">Failed</TableHead></TableRow></TableHeader>
               <TableBody>
                 {data.tools.slice(0, 12).map((x) => (
-                  <TableRow key={x.name}><TableCell className="font-mono text-[13px]">{x.name}</TableCell><TableCell className="text-right font-mono">{x.calls}</TableCell>
+                  <TableRow key={x.name}><TableCell className="font-mono text-[13px]">{x.name}</TableCell><TableCell className="text-right font-mono">{x.calls}</TableCell><TableCell className="text-right font-mono text-muted-foreground">{x.p50ms == null ? '—' : secs(x.p50ms)}</TableCell><TableCell className="text-right font-mono text-muted-foreground">{x.p95ms == null ? '—' : secs(x.p95ms)}</TableCell>
                     <TableCell className={cn('text-right font-mono', x.errors && 'text-destructive')}>{x.errors ? `${x.errors} (${pct(x.errors, x.calls)})` : '—'}</TableCell></TableRow>
                 ))}
-                {!data.tools.length && <TableRow><TableCell colSpan={3} className="text-muted-foreground">No tool calls in this range.</TableCell></TableRow>}
+                {!data.tools.length && <TableRow><TableCell colSpan={5} className="text-muted-foreground">No tool calls in this range.</TableCell></TableRow>}
               </TableBody>
             </Table>
           </Panel>
@@ -185,7 +183,7 @@ export default function ObservabilityPage() {
           )}
         </div>
 
-        <Panel title="Sessions" action={<span className="text-xs text-muted-foreground">Most expensive first. Open one to see it turn by turn.</span>}>
+        <Panel title="Sessions" action={<span className="text-xs text-muted-foreground">Most expensive first. Open one to see its trace.</span>}>
           <div className="overflow-x-auto">
             <Table>
               <TableHeader><TableRow className="hover:bg-transparent">
@@ -202,7 +200,7 @@ export default function ObservabilityPage() {
                     <TableCell className="text-right font-mono">{usd(s.totals.cost)}</TableCell>
                     <TableCell className="text-right font-mono text-muted-foreground">{secs(s.totals.p50ms)}</TableCell>
                     <TableCell className={cn('text-right font-mono', s.totals.toolErrors && 'text-destructive')}>{s.totals.toolErrors || '—'}</TableCell>
-                    <TableCell className="text-right"><Button size="sm" variant="outline" onClick={() => setOpen({ id: s.sessionId, title: s.title })}>Turns</Button></TableCell>
+                    <TableCell className="text-right"><Button size="sm" variant="outline" asChild><Link href={`/s/${s.sessionId}/trace`}>Trace</Link></Button></TableCell>
                   </TableRow>
                 ))}
                 {!data.sessions.length && <TableRow><TableCell colSpan={8} className="py-8 text-center text-muted-foreground">No model calls in this range yet.</TableCell></TableRow>}
@@ -211,7 +209,6 @@ export default function ObservabilityPage() {
           </div>
         </Panel>
       </>)}
-      <TurnsSheet id={open?.id ?? null} title={open?.title ?? ''} onClose={() => setOpen(null)} />
     </main>
   );
 }

@@ -15,6 +15,7 @@ import { browserTools } from './tools/browser';
 import { typeSecret } from './tools/type-secret';
 import { present } from './tools/present';
 import { markSensitive } from './sessions';
+import { traceSecrets, tracing } from './tracing';
 import { integrationTools } from './integrations';
 import type { Session } from './sessions';
 import type { Preset } from './types';
@@ -71,7 +72,8 @@ export async function buildAgent(session: Session, preset?: Preset): Promise<Age
   const workspaceTools = Object.fromEntries(Object.entries(overrides)
     .filter(([name, o]) => name.startsWith('mastra_workspace_') && o.enabled === false)
     .map(([name]) => [name, { enabled: false }]));
-  return new Agent({
+  traceSecrets(await secretValues(session.userId).catch(() => []));
+  const agent = new Agent({
     id: `cua-${session.id}`,
     name: 'desk-agent',
     // re-read each step, so the notebook and edited session instructions are always current
@@ -92,4 +94,6 @@ export async function buildAgent(session: Session, preset?: Preset): Promise<Age
       }),
     } as never],
   });
+  agent.__registerMastra(tracing()); // runs are traced (lib/tracing.ts)
+  return agent;
 }

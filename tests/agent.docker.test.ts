@@ -49,5 +49,17 @@ describe.skipIf(!process.env.DOCKER_TESTS)('agent run on a real desktop (scripte
     expect(shot?.screenshotId).toBeTruthy();
     expect(s.screenshots.get(shot!.screenshotId!)!.subarray(0, 4)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
     expect(ev.some((e) => e.type === 'text' && e.delta.includes('Done'))).toBe(true);
+
+    // Mastra traced the run under this session: 3 steps, the two tools with exact timings, and no screenshot stored.
+    const { loadSpans, fromSpans } = await import('@/lib/trace');
+    let spans: Awaited<ReturnType<typeof loadSpans>> = [];
+    for (let i = 0; i < 50 && !spans.some((x) => x.spanType === 'agent_run' && x.endedAt); i++) { await new Promise((r) => setTimeout(r, 200)); spans = await loadSpans(s.id); }
+    const trace = fromSpans(spans, ev, () => null);
+    expect(trace.runs).toHaveLength(1);
+    expect(trace.runs[0].outcome).toBe('finished');
+    expect(trace.runs[0].steps).toHaveLength(3);
+    expect(trace.runs[0].steps.flatMap((x) => x.tools.map((t) => t.name))).toEqual(['run_command', 'mastra_workspace_computer_screenshot']);
+    expect(trace.runs[0].steps[0].tools[0].ms).toBeGreaterThan(0);
+    expect(JSON.stringify(spans)).not.toMatch(/iVBORw0KGgo|"type":"processor_run"/); // no PNG data, no prompt copies
   }, 120_000);
 });

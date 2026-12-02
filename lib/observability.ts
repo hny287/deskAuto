@@ -1,10 +1,12 @@
 /** Loads turns from the database for the Observability page. */
 import { sql } from 'kysely';
-import { db } from './db';
+import { fromEvents, fromSpans, loadSpans } from './trace';
+import { db, dbSchema } from './db';
+import { toolLabel } from './steps';
 import { listUsers, type User } from './auth';
 import { listConfigs } from './providers/configs';
 import { priceFor, type Price } from './pricing';
-import { rollup, turns, type SessionTurns, agentStats, agentRollup, type AgentStats } from './observe';
+import { percentile, rollup, turns, type SessionTurns, agentStats, agentRollup, type AgentStats } from './observe';
 import type { SessionEvent } from './types';
 
 /**
@@ -60,7 +62,28 @@ export async function observability(me: User, o: { days: number; team: boolean }
     agents.push(agentStats(s.events, ts));
     return { sessionId, title: s.title, userName: names ? names.get(s.uid ?? '') ?? 'Unknown' : undefined, turns: ts };
   });
-  return { rangeDays: o.days, team: o.team, ...rollup(sessions), agent: agentRollup(agents) };
+  const r = rollup(sessions);
+  const agent = agentRollup(agents);
+  // Exact timings from Mastra's spans (runs traced since tracing was turned on).
+  const spans = await sql<{ type: string; name: string; ms: number; err: boolean }>`
+    select sp."spanType" as type, sp.name, extract(epoch from sp."endedAt" - sp."startedAt") * 1000 as ms, sp.error is not null as err
+    from ${sql.table(`${dbSchema()}.mastra_ai_spans`)} sp join sessions s on s.id = sp."threadId"
+    where sp."startedAt" >= ${since} and sp."endedAt" is not null and sp."spanType" in ('model_inference', 'tool_call', 'mcp_tool_call')
+    ${o.team ? sql`` : sql`and s.user_id = ${me.id}`}`.execute(k).then((x) => x.rows, () => []);
+  if (spans.length) {
+    const toolMs = new Map<string, number[]>();
+    let model = 0, tool = 0, wait = 0;
+    for (const sp of spans) {
+      const ms = Number(sp.ms);
+      if (sp.type === 'model_inference') { model += ms; continue; }
+      const name = toolLabel(/'(.+)'/.exec(sp.name)?.[1] ?? sp.name);
+      if (name === 'ask_user') wait += ms; else tool += ms;
+      (toolMs.get(name) ?? toolMs.set(name, []).get(name)!).push(ms);
+    }
+    Object.assign(agent, { modelMs: model, toolMs: tool, waitMs: wait, timed: 'spans' });
+    for (const t of r.tools) { const ms = toolMs.get(t.name); if (ms) Object.assign(t, { p50ms: percentile(ms, 50), p95ms: percentile(ms, 95) }); }
+  }
+  return { rangeDays: o.days, team: o.team, ...r, agent };
 }
 
 /** One session's trace: every turn with its thinking, words and actions, and the agent's behaviour overall. */
@@ -70,6 +93,13 @@ export async function sessionTrace(sessionId: string) {
     .where(sql<string>`data->>'type'`, 'in', [...KINDS, 'text', 'thinking', 'user', 'status', 'ask_user']).orderBy('seq').execute();
   const mid = (await k.selectFrom('sessions').select('model_config_id').where('id', '=', sessionId).executeTakeFirst())?.model_config_id ?? null;
   const events = rows.map((r) => r.data as SessionEvent);
-  const ts = turns(withModel(events, (await modelGuess())(mid)), await pricer());
-  return { turns: ts, agent: agentStats(events, ts) };
+  const price = await pricer();
+  const ts = turns(withModel(events, (await modelGuess())(mid)), price);
+  const agent = agentStats(events, ts);
+  const spans = await loadSpans(sessionId);
+  const trace = spans.length ? fromSpans(spans, events, price) : fromEvents(events, ts);
+  if (trace.source === 'events') trace.runs.forEach((r, i) => { r.outcome = agent.runs[i]?.outcome ?? r.outcome; });
+  // Spans time every inference and tool call exactly: they replace the step log's estimate of where the time went.
+  if (trace.source === 'spans') Object.assign(agent, { modelMs: trace.split.model, toolMs: trace.split.tool, waitMs: trace.split.wait });
+  return { turns: ts, agent, trace };
 }

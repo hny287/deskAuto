@@ -21,6 +21,7 @@
     "@mastra/core": "^1.86.0",
     "@mastra/mcp": "^2.11.0",
     "@mastra/memory": "^1.41.3",
+    "@mastra/observability": "1.24.3",
     "@mastra/pg": "^1.38.0",
     "@shadcn/react": "^0.3.1",
     "ai": "^7.0.185",
