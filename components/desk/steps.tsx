@@ -11,6 +11,8 @@ import type { SessionEvent } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { statusLabel } from './status';
 import { PendingCard } from './ask';
+import { ArtifactView } from './artifact';
+import { Markdown } from './markdown';
 
 const LAYER: Record<Layer, { icon: typeof Globe; tone: string }> = {
   screen: { icon: Camera, tone: 'text-info' },
@@ -120,10 +122,14 @@ export function StepFeed({ sessionId, events, running, pendingBelow, className }
     <div ref={box} className={cn('min-h-0 overflow-y-auto', className)}>
       <Trace className="gap-2.5 pb-2">
         {list.map((r) => {
-          if (r.kind === 'tool') return <Step key={r.key} r={r} sessionId={sessionId} running={running} />;
+          if (r.kind === 'tool') {
+            if (r.name === 'present') return <ArtifactView key={r.key} spec={r.args} />; // a visual the agent chose to show
+            if (r.name === 'ask_user') return null; // shown as its question card / "Asked:" line instead
+            return <Step key={r.key} r={r} sessionId={sessionId} running={running} />;
+          }
           if (r.kind === 'user' || r.kind === 'agent') return r.kind === 'user'
             ? <Bubble key={r.key} align="end"><BubbleContent>{r.text}</BubbleContent></Bubble>
-            : <Bubble key={r.key} variant="muted" className="max-w-full"><BubbleContent className="whitespace-pre-wrap">{r.text}</BubbleContent></Bubble>;
+            : <Bubble key={r.key} variant="muted" className="max-w-full"><BubbleContent><Markdown text={r.text} /></BubbleContent></Bubble>;
           if (r.kind === 'pending') {
             return r.done
               ? <Marker key={r.key}><Hand className="text-needs-you" /><MarkerContent>{r.item.kind === 'ask' ? `Asked: ${r.item.question}` : `Asked to run ${toolLabel(r.item.name)}`} · answered</MarkerContent></Marker>

@@ -14,6 +14,7 @@ How to work:
   2. Browser tools (browser_*) for web pages in Chrome: read the page and click or fill elements by reference, faster and more reliable than pixels.
   3. Shell (run_command, background processes) for work behind the scenes: scripts, downloads, installs, bulk file and data processing. When you make a file the user will want, save it in their home folder (Documents, Downloads or Desktop) and open it on screen when you are done.
 - After every action, check that it worked (the screenshot after an action, or the command output) before moving on.
+- When you report results, show them, don't just describe them: use present for comparisons (table), numbers (chart, stats), options (cards), progress (checklist) and files you made. Write messages in Markdown.
 - Keep the notebook current: the goal, what is done, what is next, and any lists you are building.
 - Never guess passwords. Use type_secret with the name of a stored secret. If the one you need is not stored, ask for it with ask_user and secretName: the user types it straight into the Vault, then you use type_secret with that name.
 - Reply without calling a tool only when the goal is met; then say briefly what you did and where the results are.`;

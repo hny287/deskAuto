@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { AUTONOMY } from '@/lib/autonomy';
 import { Desktop } from '@/components/desk/desktop';
 import { PendingCard } from '@/components/desk/ask';
+import { Markdown } from '@/components/desk/markdown';
 import { StatusBadge } from '@/components/desk/status';
 import { StepFeed } from '@/components/desk/steps';
 import { useNewTask } from '@/components/desk/top-bar';
@@ -31,7 +32,7 @@ const notebookOf = (events: SessionEvent[]) => [...events].reverse().find((e) =>
 function Notebook({ events }: { events: SessionEvent[] }) {
   const nb = notebookOf(events);
   return nb?.type === 'notebook'
-    ? <pre className="whitespace-pre-wrap font-mono text-[13px] leading-relaxed text-muted-foreground">{nb.markdown}</pre>
+    ? <Markdown text={nb.markdown} />
     : <p className="text-sm text-muted-foreground">The agent writes its goal, plan and progress here. It is never compacted.</p>;
 }
 
@@ -91,7 +92,7 @@ function OpenSession({ s }: { s: SessionView }) {
 
   return (
     // Full screen: the live desktop on the left, the activity and the reply box on the right.
-    <div className="fixed inset-0 z-50 flex bg-background">
+    <div className="desk-backdrop fixed inset-0 z-50 flex">
       <main className="flex min-w-0 flex-1 flex-col gap-2 p-3">
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="ghost" size="sm" asChild><Link href="/"><ArrowLeft />Mission</Link></Button>
