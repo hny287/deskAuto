@@ -207,6 +207,7 @@ html{scroll-behavior:smooth}
     <li><a href="#providers"><span>8</span>Providers &amp; models</a></li>
     <li><a href="#security"><span>9</span>Security</a></li>
     <li><a href="#delivery"><span>10</span>Delivery</a></li>
+    <li><a href="#since"><span>11</span>Since Phase 1</a></li>
   </ol>
 </nav>
 
@@ -230,7 +231,7 @@ html{scroll-behavior:smooth}
   </div>
 
   <div class="grid g3">
-    <div class="panel stripe-accent"><span class="tag t-accent">Who</span><h3>One person, own machine</h3><p>No login, tenants, quotas or billing. One optional APP_PASSWORD gate. Several desktop sessions run in parallel.</p></div>
+    <div class="panel stripe-accent"><span class="tag t-accent">Who</span><h3>A team on one Desk</h3><p>Accounts with roles (owner, admin, member) and one-time invite links. Models, integrations and presets are shared; sessions, profiles, memory and vault are private. Hosted on port 3100 under pm2; several desktops run in parallel.</p></div>
     <div class="panel stripe-accent"><span class="tag t-accent">What</span><h3>Open-ended desktop work</h3><p>Runs last until the goal is met or the user presses Stop, for hours or days. Presets and prompts carry the specifics; the agent is generic.</p></div>
     <div class="panel stripe-accent"><span class="tag t-accent">How</span><h3>Shell, browser, screen on one desktop</h3><p>The agent picks the cheapest tool layer per step, remembers across sessions per profile, and survives app restarts.</p></div>
   </div>
@@ -547,7 +548,7 @@ stateDiagram-v2
   </figure>
 
   <div class="grid g2">
-    <div class="panel"><h3>Screenshot pruning: last 3 as images</h3>
+    <div class="panel"><h3>Screenshot window: 3–6 images, stepped by 4</h3>
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center" aria-label="Five screenshots: the two oldest become captions, the three newest stay images">
         <span class="chip" style="color:var(--muted)">[screenshot s1: caption]</span>
         <span class="chip" style="color:var(--muted)">[screenshot s2: caption]</span>
@@ -555,7 +556,7 @@ stateDiagram-v2
         <span class="wf-thumb" style="width:48px;height:30px;border-color:var(--screen)"></span>
         <span class="wf-thumb" style="width:48px;height:30px;border-color:var(--screen)"></span>
       </div>
-      <p>Observational Memory works on text, so one <code>processInputStep</code> processor keeps the newest 3 screenshots as images and turns older ones into one-line captions. The UI keeps the last 50 as JPEG thumbnails, served by id and never inlined in SSE.</p></div>
+      <p>Older screenshots become one-line captions, 4 at a time, so the model sees 3–6 images and earlier messages change only once per 4 screenshots (prompt caching stays valid in between). The UI keeps the last 50 as JPEG thumbnails, served by id and never inlined in SSE.</p></div>
     <div class="panel"><h3>Big outputs go to disk: over 4 KB</h3>
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
         <span class="chip">tool result 5 MB</span><span class="muted">→</span>
@@ -759,22 +760,13 @@ stateDiagram-v2
 
   <h3>Storage</h3>
   <div class="grid g3">
-    <div class="panel"><span class="tag t-accent">data/app.db · LibSQL</span>
-      <p><b>Mastra Memory</b>: threads (= sessions), messages, observations, working memory per resource (= profile), vectors via LibSQLVector.</p>
-      <p><code>runs(session_id PK, status, profile, preset_id, model_config_id, goal, steps, updated_at)</code></p>
-      <p><code>events(session_id, seq, json)</code></p>
-      <p><code>notebooks(session_id PK, markdown, updated_at)</code></p>
-      <p>Written every step.</p></div>
-    <div class="panel"><span class="tag t-accent">data/config.json</span>
-      <pre class="code" style="padding:10px;font-size:11.5px">{
-  models:       ModelConfig[],
-  integrations: IntegrationConfig[],
-  presets:      Preset[],
-  templates:    Template[],
-  secrets:      { name: "enc:v1:…" },
-  profiles:     string[]
-}</pre>
-      <p>Atomic write (tmp + rename), serialized through one in-process promise chain. Secrets sealed AES-256-GCM.</p></div>
+    <div class="panel"><span class="tag t-accent">Postgres 16 · Kysely</span>
+      <p>Everything in one database: <code>users</code>, <code>model_configs</code>, <code>integrations</code>, <code>presets</code>, <code>templates</code>, <code>profiles</code>, <code>sessions</code>, <code>events</code> (jsonb), <code>notebooks</code>, <code>secrets</code>.</p>
+      <p><b>Mastra Memory</b> and traces in the same database through <code>@mastra/pg</code> + PgVector.</p>
+      <p>Screenshots are never stored: kept in memory while the desktop is open, gone when it closes.</p></div>
+    <div class="panel"><span class="tag t-accent">Secrets vault</span>
+      <p>Per user, sealed AES-256-GCM with a key derived by scrypt. The agent types a secret by name with <code>type_secret</code> and never sees its value.</p>
+      <p><code>browser_fill</code> refuses password fields; any value typed where it should not be is blanked from the live log and stored events.</p></div>
     <div class="panel"><span class="tag t-accent">Docker volumes</span>
       <p><code>cua-profile-&lt;name&gt;</code> mounted at <code>/home/user</code>: Chrome user data, cookies, downloads, files, <code>.agent/out/</code> offloads, <code>.agent/proc/</code> logs.</p>
       <p>No profile = anonymous volume, thrown away with the container.</p>
@@ -936,14 +928,26 @@ stateDiagram-v2
       <tr><td>D2</td><td>Agent runtime</td><td>Mastra Agent</td><td>Hand-written screenshot→action loop</td></tr>
       <tr><td>D3</td><td>Desktop sandbox</td><td>Own Docker image + DockerDesktopSandbox extends MastraSandbox</td><td>E2B Desktop, self-hosted E2B, Daytona</td></tr>
       <tr><td>D4</td><td>Model access</td><td>memlane catalogue trimmed to 7 via AI SDK factories</td><td>Mastra provider/model strings only</td></tr>
-      <tr><td>D5</td><td>Users</td><td>Single user, many concurrent sessions</td><td>Multi-user hosted</td></tr>
-      <tr><td>D6</td><td>Access</td><td>Bind 127.0.0.1; optional APP_PASSWORD</td><td>Full login</td></tr>
+      <tr><td>D5</td><td>Users</td><td><s>Single user</s> → superseded by D14</td><td>Multi-user hosted</td></tr>
+      <tr><td>D6</td><td>Access</td><td><s>Bind 127.0.0.1</s> → superseded by D14, D24</td><td>Full login</td></tr>
       <tr><td>D7</td><td>Live channel</td><td>SSE per session; commands as POSTs</td><td>WebSocket</td></tr>
       <tr><td>D8</td><td>Run lifecycle</td><td>Runs detached from requests; per-session buffer</td><td>Run inside the request handler</td></tr>
-      <tr><td>D9</td><td>Storage</td><td>LibSQL file + config.json with sealed secrets</td><td>Postgres</td></tr>
+      <tr><td>D9</td><td>Storage</td><td><s>LibSQL file + config.json</s> → superseded by D13</td><td>Postgres</td></tr>
       <tr><td>D10</td><td>Layout</td><td>pnpm, single package: app/ + lib/ + docker/desktop/</td><td>Monorepo</td></tr>
       <tr><td>D11</td><td>Where models run</td><td>Cloud-hosted only (dev machine: 4 cores, 15 GB, no GPU)</td><td>Local Ollama</td></tr>
-      <tr><td>D12</td><td>Agent memory</td><td>Mastra Memory: Observational, working memory, recall on LibSQL</td><td>Own compaction processor</td></tr>
+      <tr><td>D12</td><td>Agent memory</td><td>Mastra Memory: Observational, working memory, recall on Postgres + PgVector</td><td>Own compaction processor</td></tr>
+      <tr><td>D13</td><td>Database</td><td>Existing Postgres 16 via Kysely for everything; Mastra memory on @mastra/pg + PgVector</td><td>LibSQL file; raw pg; an ORM</td></tr>
+      <tr><td>D14</td><td>Users</td><td>Accounts, roles, invites; shared models/integrations/presets; private sessions, profiles, memory, vault</td><td>Single user + basic auth</td></tr>
+      <tr><td>D15</td><td>Secrets vault</td><td>AES-256-GCM, scrypt key; type_secret; password fields refused</td><td>Argon2 (native dependency)</td></tr>
+      <tr><td>D16</td><td>Screenshots</td><td>Never in the database or traces; memory only while open</td><td>Stored screenshots</td></tr>
+      <tr><td>D17</td><td>Autonomy and asking</td><td>3 levels, default only when truly blocked; quick replies</td><td>Approval on every tool; free text only</td></tr>
+      <tr><td>D18</td><td>Desktop</td><td>Ubuntu 24.04 GNOME at 1920×1080; model sees 1280×720</td><td>XFCE; a choice of environments</td></tr>
+      <tr><td>D19</td><td>Interface</td><td>shadcn (radix-nova) in the Desk design language</td><td>The first hand-built UI</td></tr>
+      <tr><td>D20</td><td>Generative UI</td><td>present tool, fixed validated vocabulary; react-markdown</td><td>assistant-ui runtime</td></tr>
+      <tr><td>D21</td><td>Observability</td><td>Mastra tracing into Postgres with a span filter; trace page</td><td>Timestamp estimates; external OTel backend</td></tr>
+      <tr><td>D22</td><td>Thinking</td><td>Adaptive, display summarized; drop_block on changed history</td><td>Hidden thinking</td></tr>
+      <tr><td>D23</td><td>Prompt caching</td><td>System breakpoint + automatic caching; prompt fixed per run; stepped window; 60k/40k compaction</td><td>No caching; per-step prompt rebuild</td></tr>
+      <tr><td>D24</td><td>Hosting</td><td>pm2 on 0.0.0.0:3100; server.mjs proxies /live/&lt;id&gt;/ with ownership checks</td><td>localhost only</td></tr>
     </tbody></table></div>
 
   <div class="grid g2">
@@ -954,12 +958,38 @@ stateDiagram-v2
       • Prompt versioning and A/B comparison (candidate).<br>
       • Possibly a cloud desktop backend (E2B, Daytona), one file behind the same sandbox interface.</p></div>
     <div class="panel"><h3>Open questions</h3>
-      <p>• Does noVNC's <code>view_only</code> toggle without a reconnect? Else reload the iframe. Checked in P1.2.<br>
+      <p>• HTTPS for the public address (still plain HTTP on port 3100).<br>
+      • Does noVNC's <code>view_only</code> toggle without a reconnect? Else reload the iframe. Checked in P1.2.<br>
       • Ollama Cloud's current vision + tool-calling models; does <code>ollama-ai-provider-v2</code> send the key? Checked in P1.4.<br>
       • Default grounder for decoupled mode (no Gemini access): Azure gpt-4.1, Ollama Cloud Qwen-VL, or hosted UI-TARS.<br>
       • Is a cloud desktop backend worth adding in Phase 2?<br>
       • If Mastra rejects <code>lastMessages: false</code> with Observational Memory, use its default and log it in DEVIATIONS.md.</p></div>
   </div>
+</section>
+
+<section id="since">
+  <div class="sec-head"><div class="eyebrow">11 · Since Phase 1</div><h2>Decisions made while building</h2>
+  <p class="lede">What changed on 1–2 Dec 2026 after the plan. Decisions D13–D24 above.</p></div>
+  <div class="grid g3">
+    <div class="panel stripe-screen"><span class="tag t-screen">desktop</span><h3>Full Ubuntu GNOME</h3><p>Ubuntu 24.04 GNOME session at 1920×1080 (TigerVNC), scaled to the browser window. The model sees 1280×720 and its clicks are scaled ×1.5. Chrome, Files, LibreOffice, Terminal; 3 GB and 2 CPUs each.</p></div>
+    <div class="panel stripe-human"><span class="tag t-human">human</span><h3>Autonomy and asking</h3><p>Three levels: only when truly blocked (default), before irreversible steps, often. <code>ask_user</code> offers up to 6 quick replies plus "Decide yourself", and can ask for a password straight into the Vault (<code>secretName</code>). The agent knows you watch its screen but cannot use it.</p></div>
+    <div class="panel stripe-accent"><span class="tag t-accent">chat</span><h3>Generative UI</h3><p><code>present</code> shows an artifact in the chat from a fixed, validated vocabulary: stats, table, bar/line chart, cards, checklist, links, files, markdown. Messages render as Markdown (react-markdown, no raw HTML, no unsafe links).</p></div>
+    <div class="panel stripe-browser"><span class="tag t-browser">observability</span><h3>Traces and metrics</h3><p>Mastra tracing into Postgres; a filter drops prompts, images, chunks and Vault values first. Trace page: execution timeline + decisions (thinking, words, tool I/O). Session metrics, and an Observability page for cost, tokens, cache share, tool p50/p95, runs finished, loops. Thinking shown as summaries.</p></div>
+    <div class="panel stripe-shell"><span class="tag t-shell">cost</span><h3>Prompt caching and context</h3><p>A cache breakpoint after the system prompt plus automatic caching of the conversation. The system prompt is fixed for a run; the notebook updates through its own tool calls. Screenshots leave 4 at a time. Observational Memory compacts by 60k message / 40k observation tokens.</p></div>
+    <div class="panel stripe-accent"><span class="tag t-accent">design</span><h3>Design language</h3><p>Bricolage Grotesque headings, Inter body, Inconsolata mono (Google Fonts). Dark "8b": black + soft orange <code>#ff8a4c</code> (default); light "4": paper + green <code>#1f7a4d</code>. A 32px grid with drifting orange glows; shadcn (radix-nova) with solid controls over the grid.</p></div>
+  </div>
+  <h3>Screens</h3>
+  <div class="tbl"><table>
+    <thead><tr><th>screen</th><th>what it is for</th></tr></thead>
+    <tbody>
+      <tr><td>Mission control</td><td>Every desktop as a tile with its pending question; filters; activity feed</td></tr>
+      <tr><td>Session (full screen)</td><td>Live desktop scaled to the window; right panel with Activity / Metrics / Notebook tabs and the reply box</td></tr>
+      <tr><td>Trace</td><td>Per run: execution timeline with a waterfall, and a decisions panel for the selected step</td></tr>
+      <tr><td>Observability</td><td>Cost, tokens, cache share, turn time, agent behaviour, tools, models, people, sessions</td></tr>
+      <tr><td>Sessions · Prompts · Models · Integrations · Memory · Profiles</td><td>Past sessions; presets and templates; model configs with prices; tools; memory per profile</td></tr>
+      <tr><td>Vault · Team · Account</td><td>Secrets (reveal); members, roles, invites; password and sign-out everywhere</td></tr>
+      <tr><td>Login · Setup · Invite</td><td>Sign in; first owner with the setup code; accept an invite</td></tr>
+    </tbody></table></div>
 </section>
 
 </main>
