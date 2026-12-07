@@ -3,7 +3,7 @@ import { createTool } from '@mastra/core/tools';
 import { Workspace } from '@mastra/core/workspace';
 import type { LanguageModel } from 'ai';
 import { z } from 'zod';
-import { dropEarlierReasoning, offloadLarge, pruneScreenshots, stripModelOutputCopies, withheldResults, type Prompt, markCache } from './context';
+import { dropEarlierReasoning, dropEmptyImages, offloadLarge, pruneScreenshots, stripModelOutputCopies, withheldResults, type Prompt, markCache } from './context';
 import { buildMemory } from './memory';
 import { instructionsFor, readNotebook, writeNotebook } from './notebook';
 import { assemblePrompt } from './prompts';
@@ -91,7 +91,7 @@ export async function buildAgent(session: Session, preset?: Preset): Promise<Age
       // On the final prompt of every model call: newest 3 screenshots as images, big outputs as a file path + preview.
       // Stored secret values are replaced with [secret] wherever they appear (e.g. a field value from browser_read).
       processLLMRequest: async ({ prompt }: { prompt: Prompt }) => ({
-        prompt: markCache(redact(await offloadLarge(pruneScreenshots(withheldResults(stripModelOutputCopies(dropEarlierReasoning(prompt)), session.withheld ?? new Set())), (p, t) => writeIntoDesktop(session, p, t), offloaded), await secretValues(session.userId))),
+        prompt: markCache(redact(await offloadLarge(pruneScreenshots(dropEmptyImages(withheldResults(stripModelOutputCopies(dropEarlierReasoning(prompt)), session.withheld ?? new Set()))), (p, t) => writeIntoDesktop(session, p, t), offloaded), await secretValues(session.userId))),
       }),
     } as never],
   });

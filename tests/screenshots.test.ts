@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pruneScreenshots } from '@/lib/context';
+import { pruneScreenshots, dropEmptyImages } from '@/lib/context';
 
 const shot = (n: number) => ({ type: 'content', value: [{ type: 'text', text: `Screen ${n}` }, { type: 'file', data: { type: 'data', data: 'AAAA' }, mediaType: 'image/png' }] });
 const tool = (id: string, output: unknown) => ({ role: 'tool', content: [{ type: 'tool-result', toolCallId: id, toolName: 'mastra_workspace_computer_screenshot', output }] });
@@ -75,4 +75,12 @@ describe('cache breakpoint', () => {
     expect(out[1].providerOptions).toEqual({ anthropic: { cacheControl: { type: 'ephemeral' } } });
     expect(out[2].providerOptions).toBeUndefined();
   });
+});
+
+it('an empty screenshot becomes text, so the provider does not reject the whole prompt', () => {
+  const img = (data: string) => ({ role: 'tool', content: [{ type: 'tool-result', toolCallId: 'c', output: { type: 'content', value: [{ type: 'text', text: 'x' }, { type: 'media', data, mediaType: 'image/png' }] } }] });
+  const [bad] = dropEmptyImages([img('')]) as any;
+  expect(bad.content[0].output).toEqual({ type: 'text', value: '[screenshot failed]' });
+  const ok = [img('AAAA')];
+  expect(dropEmptyImages(ok)).toEqual(ok);
 });

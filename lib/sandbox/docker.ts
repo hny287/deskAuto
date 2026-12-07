@@ -127,6 +127,8 @@ export class DockerDesktopSandbox extends MastraSandbox {
       screenshot: async () => {
         const resize = v.scale > 1 ? ` && convert /tmp/s.png -resize ${v.width}x${v.height}! png:-` : ' && cat /tmp/s.png';
         const r = await this.run(['bash', '-c', `scrot -o -p /tmp/s.png${resize}`]);
+        // an empty image is rejected by the provider and stays in history; throwing makes Mastra send text instead
+        if (r.exitCode !== 0 || !r.stdout.length) throw new Error(`screenshot failed: ${r.stderr.trim()}`);
         return { data: new Uint8Array(r.stdout), mediaType: 'image/png' as const };
       },
       leftClick: (cx, cy) => x('mousemove', ...at(cx, cy), 'click', '1'),

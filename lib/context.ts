@@ -102,6 +102,14 @@ export function stripModelOutputCopies<P extends Prompt>(prompt: P): P {
   }) as P;
 }
 
+/** A screenshot with no bytes (captured before the screenshot fix) is rejected by the provider on every later call: send text instead. */
+export function dropEmptyImages<P extends Prompt>(prompt: P): P {
+  return mapResults(prompt, (r) =>
+    isImageOutput(r.output) && (r.output.value as Part[]).some((p) => p.type !== 'text' && !p.data)
+      ? { type: 'text', value: '[screenshot failed]' }
+      : r.output) as P;
+}
+
 export const WITHHELD = '[screenshot withheld after type_secret]';
 
 /** Screens taken right after type_secret may show the secret: the model sees a notice instead. */
