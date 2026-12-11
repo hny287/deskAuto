@@ -10,6 +10,7 @@ Published on the host's 127.0.0.1 only (no authentication, like the Playwright s
 """
 import asyncio
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -19,7 +20,10 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-PORTS = range(9300, 9320)  # published; each forwards to one Chromium's DevTools on 127.0.0.1:(port + 100)
+# One slot per browser (SLOTS = DeskAuto's MAX_BROWSER_SESSIONS). Each slot's port is published and forwards to its
+# Chromium's DevTools on 127.0.0.1:(port + 10000).
+PORTS = range(9300, 9300 + int(os.environ.get('SLOTS') or 30))
+INNER = 10000
 browsers: dict[str, dict] = {}
 lock = threading.Lock()
 
@@ -39,7 +43,7 @@ async def _forwarders():
     async def serve(port):
         async def handle(r, w):
             try:
-                r2, w2 = await asyncio.open_connection('127.0.0.1', port + 100)
+                r2, w2 = await asyncio.open_connection('127.0.0.1', port + INNER)
             except OSError:
                 w.close()
                 return
@@ -63,12 +67,12 @@ def launch(width: int, height: int) -> dict:
     b = browsers[bid]
     b['proc'] = subprocess.Popen([
         'chromium', '--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--no-first-run', '--no-default-browser-check',
-        f"--user-data-dir={b['dir']}", f'--remote-debugging-port={port + 100}', '--remote-debugging-address=127.0.0.1',
+        f"--user-data-dir={b['dir']}", f'--remote-debugging-port={port + INNER}', '--remote-debugging-address=127.0.0.1',
         f'--window-size={width},{height}', 'about:blank',
     ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for _ in range(100):  # ready when DevTools answers
         try:
-            urllib.request.urlopen(f'http://127.0.0.1:{port + 100}/json/version', timeout=1).read()
+            urllib.request.urlopen(f'http://127.0.0.1:{port + INNER}/json/version', timeout=1).read()
             return {'id': bid, 'port': port}
         except Exception:
             if b['proc'].poll() is not None:
@@ -99,7 +103,7 @@ def run(bid: str, body: dict) -> dict:
         return {'error': 'No such browser (it was closed).'}
     timeout = min(int(body.get('timeout') or 900), 3600)
     spec = {'task': body.get('task'), 'llm': body.get('llm') or {}, 'maxSteps': int(body.get('maxSteps') or 30),
-            'timeout': timeout, 'cdp': f"http://127.0.0.1:{b['port'] + 100}"}
+            'timeout': timeout, 'cdp': f"http://127.0.0.1:{b['port'] + INNER}"}
     try:  # the model key travels on stdin, never on a command line
         p = subprocess.run([sys.executable, '/app/run.py'], input=json.dumps(spec), capture_output=True, text=True, timeout=timeout + 120)
     except subprocess.TimeoutExpired:

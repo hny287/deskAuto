@@ -37,6 +37,7 @@ async function ensure(): Promise<string> {
   }
   if (!info) {
     await pull(PLAYWRIGHT_IMAGE);
+    // Another caller (a second task, or another process) may create it first: then use theirs.
     await docker.createContainer({
       name: NAME, Image: PLAYWRIGHT_IMAGE, User: 'pwuser', WorkingDir: '/home/pwuser',
       Cmd: ['/bin/sh', '-c', `npx -y playwright@${VERSION} run-server --port ${PORT} --host 0.0.0.0`],
@@ -46,7 +47,7 @@ async function ensure(): Promise<string> {
         Init: true, ShmSize: 1024 * 1024 * 1024, RestartPolicy: { Name: 'unless-stopped' },
         PortBindings: { [`${PORT}/tcp`]: [{ HostIp: '127.0.0.1', HostPort: '' }] },
       },
-    });
+    }).catch((e: { statusCode?: number }) => { if (e.statusCode !== 409) throw e; });
     info = await docker.getContainer(NAME).inspect();
   }
   if (!info.State.Running) {

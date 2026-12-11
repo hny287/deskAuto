@@ -105,7 +105,8 @@ Everything is in `.env` (see [`.env.example`](.env.example)):
 | `DATABASE_URL` / `TEST_DATABASE_URL` | Postgres with pgvector, for the app and for tests. |
 | `HOST`, `PORT`, `ALLOWED_HOSTS`, `PUBLIC_URL` | Where it listens, which host names it answers to, and its public address for links. |
 | `DESKTOP_IMAGE`, `DESKTOP_MEMORY_MB`, `DESKTOP_CPUS` | The desktop image and each desktop's limits. |
-| `MAX_SESSIONS`, `SESSION_IDLE_MINUTES`, `MAX_STEPS` | How many run at once, when idle desktops close, an optional step budget. |
+| `MAX_SESSIONS`, `MAX_BROWSER_SESSIONS` | How many desktops (default 3) and browser-only sessions (default 30) can be open at once, counted separately. |
+| `SESSION_IDLE_MINUTES`, `MAX_STEPS` | When idle desktops close, an optional step budget. |
 | `AGENT_MODEL`, `OBSERVER_MODEL`, `EMBED_MODEL` (+ Azure OpenAI keys) | Optional fallback models; normally you add models on the Models page. |
 
 Provider keys (models, browsers, E2B, integrations) are added in the app, sealed in Postgres, and never sent back to the browser.

@@ -12,5 +12,5 @@ COPY server.py run.py /app/
 RUN useradd -m bu
 USER bu
 WORKDIR /home/bu
-EXPOSE 8000 9300-9319
+EXPOSE 8000
 CMD ["python", "/app/server.py"]

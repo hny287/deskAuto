@@ -35,7 +35,7 @@ pnpm build && pnpm start # http://127.0.0.1:3000`}</Code>
         <><C>APP_PASSWORD</C>: the owner setup code; required to listen beyond localhost.</>,
         <><C>DATABASE_URL</C>, <C>PG_SCHEMA</C>: the Postgres database (with pgvector) and schema (default public).</>,
         <><C>PORT</C>, <C>HOST</C>, <C>ALLOWED_HOSTS</C>: where the server listens (3000 on 127.0.0.1) and which Host names it accepts.</>,
-        <><C>MAX_SESSIONS</C> (3), <C>SESSION_IDLE_MINUTES</C> (15), <C>MAX_STEPS</C> (none).</>,
+        <><C>MAX_SESSIONS</C> (3 desktops), <C>MAX_BROWSER_SESSIONS</C> (30 browser-only sessions), <C>SESSION_IDLE_MINUTES</C> (15), <C>MAX_STEPS</C> (none).</>,
         <><C>DESKTOP_IMAGE</C>, <C>DESKTOP_MEMORY_MB</C> (3072), <C>DESKTOP_CPUS</C> (2), <C>DOCKER_HOST</C>.</>,
         <><C>ALLOW_PRIVATE_NETWORK</C>: lets read_webpage reach private addresses.</>,
         <><C>AGENT_MODEL</C>, <C>OBSERVER_MODEL</C>, <C>EMBED_MODEL</C> and <C>AZURE_OPENAI_*</C>: fallback models used when no configuration on the Models page fits.</>,
@@ -112,7 +112,7 @@ pnpm build && pnpm start # http://127.0.0.1:3000`}</Code>
       <H>Browser Use on your server</H>
       <L items={[
         <>The first task builds an image from <C>docker/browseruse</C> (Chromium and <a href="https://github.com/browser-use/browser-use" className="text-primary underline underline-offset-4">browser-use</a> 1.0.12, MIT; a few minutes) and starts a container named <C>desk-browseruse</C>. Its API and each browser’s DevTools port are published on 127.0.0.1 only; it uses Docker’s default network, never the host’s.</>,
-        'Every task gets its own headless Chromium in it (up to 20 at once), closed when the task ends. DeskAuto’s agent drives it with the usual browser tools.',
+        'Every task gets its own headless Chromium in it (as many at once as MAX_BROWSER_SESSIONS), closed when the task ends. DeskAuto’s agent drives it with the usual browser tools.',
         <>The agent also gets <C>browser_use</C>: it hands a whole web task (research across sites, a long form) to the browser-use agent, which works in the same browser, with the same tabs and logins, and reports back. browser-use uses the task’s own model and key (Anthropic, OpenAI, Gemini, Azure OpenAI, Ollama Cloud or OpenAI-compatible; not Bedrock).</>,
         'browser-use cannot ask you questions or use the Vault: the agent signs in first with type_secret and never puts passwords in a browser_use task. Its own steps are not in DeskAuto’s trace; the task and its result are.',
         'browser-use writes and runs Python inside its container to drive the browser. Keep tools that change things on Ask for sensitive work, as with any agent that reads web pages.',
@@ -260,7 +260,7 @@ pnpm build && pnpm start # http://127.0.0.1:3000`}</Code>
       <H>invalid x-api-key</H>
       <P>The model provider rejected the key of the configuration the run used. Update it on the Models page and press Test.</P>
       <H>Could not start the desktop</H>
-      <P>Check Docker is running, the image exists (<C>pnpm image</C>), and MAX_SESSIONS is not reached. The session closes as failed with the reason in its step log.</P>
+      <P>Check Docker is running, the image exists (<C>pnpm image</C>), and MAX_SESSIONS (desktops) is not reached. The session closes as failed with the reason in its step log.</P>
       <H>Could not start the cloud browser</H>
       <P>The reason comes from the provider: credentials (401/403), no credit or spending cap (402, Browser Use), or a limit (429: too many browsers at once, or Cloudflare’s free-plan daily browser time). The session closes as failed with the reason in its log.</P>
       <H>The Playwright server did not start</H>

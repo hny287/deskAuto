@@ -8,11 +8,13 @@
 import { join } from 'node:path';
 import { dockerClient } from './docker';
 
-const NAME = 'desk-browseruse';
+// Tests use their own container (BROWSERUSE_CONTAINER), so they never replace the one live tasks are using.
+const containerName = () => process.env.BROWSERUSE_CONTAINER || 'desk-browseruse';
 // Bump the suffix when docker/browseruse changes: a different tag rebuilds the image and replaces the container.
-export const BROWSERUSE_IMAGE = 'deskauto-browseruse:1.0.12-1';
+export const BROWSERUSE_IMAGE = 'deskauto-browseruse:1.0.12-2';
 const API = 8000;
-const DEVTOOLS = Array.from({ length: 20 }, (_, i) => 9300 + i);
+// One published DevTools port per browser slot: as many as browser sessions may run at once (MAX_BROWSER_SESSIONS).
+const slots = () => Math.min(Math.max(Number(process.env.MAX_BROWSER_SESSIONS) || 30, 1), 500);
 
 export type BrowserUseServer = { api: string; hostPort: (containerPort: number) => number };
 let starting: Promise<BrowserUseServer> | undefined;
@@ -25,28 +27,29 @@ export function browserUseServer(): Promise<BrowserUseServer> {
 
 async function ensure(): Promise<BrowserUseServer> {
   const docker = dockerClient();
-  let info = await docker.getContainer(NAME).inspect().catch(() => null);
-  if (info && info.Config.Image !== BROWSERUSE_IMAGE) {
-    await docker.getContainer(NAME).remove({ force: true }).catch(() => {});
+  let info = await docker.getContainer(containerName()).inspect().catch(() => null);
+  if (info && (info.Config.Image !== BROWSERUSE_IMAGE || info.Config.Labels?.['desk.browseruse.slots'] !== String(slots()))) {
+    await docker.getContainer(containerName()).remove({ force: true }).catch(() => {});
     info = null;
   }
   if (!info) {
     await build();
-    const ports = [API, ...DEVTOOLS].map((p) => `${p}/tcp`);
+    const ports = [API, ...Array.from({ length: slots() }, (_, i) => 9300 + i)].map((p) => `${p}/tcp`);
+    // Another caller (a second task, or another process) may create it first: then use theirs.
     await docker.createContainer({
-      name: NAME, Image: BROWSERUSE_IMAGE,
+      name: containerName(), Image: BROWSERUSE_IMAGE, Env: [`SLOTS=${slots()}`],
       ExposedPorts: Object.fromEntries(ports.map((p) => [p, {}])),
-      Labels: { 'desk.browseruse': '1' },
+      Labels: { 'desk.browseruse': '1', 'desk.browseruse.slots': String(slots()) },
       HostConfig: {
         Init: true, ShmSize: 1024 * 1024 * 1024, RestartPolicy: { Name: 'unless-stopped' },
         PortBindings: Object.fromEntries(ports.map((p) => [p, [{ HostIp: '127.0.0.1', HostPort: '' }]])),
       },
-    });
-    info = await docker.getContainer(NAME).inspect();
+    }).catch((e: { statusCode?: number }) => { if (e.statusCode !== 409) throw e; });
+    info = await docker.getContainer(containerName()).inspect();
   }
   if (!info.State.Running) {
-    await docker.getContainer(NAME).start();
-    info = await docker.getContainer(NAME).inspect();
+    await docker.getContainer(containerName()).start();
+    info = await docker.getContainer(containerName()).inspect();
   }
   const net = info.NetworkSettings.Ports ?? {};
   const hostPort = (p: number) => {

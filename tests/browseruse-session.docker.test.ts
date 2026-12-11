@@ -1,4 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { execFileSync } from 'node:child_process';
+
+process.env.BROWSERUSE_CONTAINER = 'desk-browseruse-test'; // never the live app's container
+afterAll(() => { try { execFileSync('docker', ['rm', '-f', 'desk-browseruse-test']); } catch { /* already gone */ } });
 import { simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 

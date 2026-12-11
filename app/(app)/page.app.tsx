@@ -71,12 +71,13 @@ export default function MissionControl() {
   }, []);
 
   const list = sessions ?? [];
+  const desktops = list.filter((s) => s.kind !== 'browser').length;
   const count = (f: Filter) => list.filter((s) => matches(s, f)).length;
   const shown = list.filter((s) => matches(s, filter));
   return (
     <div className="flex flex-wrap gap-6 px-4 py-6 md:px-7">
       <main className="flex min-w-0 flex-[999_1_640px] flex-col gap-4">
-        <PageHeader title="Mission control" description={<span className="font-mono text-xs">{list.length} desktops · {count('working')} working · {count('needs')} need you · {Math.max(0, max - list.length)} of {max} slots free</span>}>
+        <PageHeader title="Mission control" description={<span className="font-mono text-xs">{count('working')} working · {count('needs')} need you · desktops {desktops} of {max.desktop} · browsers {list.length - desktops} of {max.browser}</span>}>
           <ToggleGroup type="single" value={filter} onValueChange={(v) => v && setFilter(v as Filter)} variant="outline" size="sm">
             <ToggleGroupItem value="all">All {list.length}</ToggleGroupItem>
             <ToggleGroupItem value="working">Working {count('working')}</ToggleGroupItem>
