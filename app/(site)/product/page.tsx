@@ -6,8 +6,8 @@ import { PageHead, Section, Tiles } from '@/components/site/shell';
 import { ArtifactVisual, MetricsVisual, ProductFrame, QuestionVisual, RunsOn, TraceVisual } from '@/components/site/visuals';
 
 export const metadata: Metadata = {
-  title: 'Product · Desk auto',
-  description: 'How Desk auto works: its own computer per task, three tool layers, questions you answer with a tap, results as visuals, memory that lasts and a trace of every step.',
+  title: 'Product · DeskAuto',
+  description: 'How DeskAuto works: its own computer per task, three tool layers, questions you answer with a tap, results as visuals, memory that lasts and a trace of every step.',
 };
 
 const layers: [string, React.ReactNode, React.ReactNode][] = [
@@ -26,7 +26,7 @@ export default function Product() {
   return (
     <>
       <PageHead eyebrow="Product" title="An agent that works on its own computer, while you watch.">
-        Every task gets a desktop or a browser of its own. Desk auto runs the agent until the goal is met, keeps you in the loop only where you are needed, and records everything it did.
+        Every task gets a desktop or a browser of its own. DeskAuto runs the agent until the goal is met, keeps you in the loop only where you are needed, and records everything it did.
       </PageHead>
 
       <Section eyebrow="The session screen" title="One screen for the whole task." intro="The live desktop on the left. On the right: what the agent thinks, does and says, its questions, and the results it shows. Stop, take over or close at any time.">
@@ -101,7 +101,7 @@ export default function Product() {
         ]} />
       </Section>
 
-      <Section eyebrow="Teams" title="One Desk auto for the whole team.">
+      <Section eyebrow="Teams" title="One DeskAuto for the whole team.">
         <Tiles items={[
           ['Roles', 'Owner, admins and members. Admins manage the team; members run tasks.', <Users key="i" />],
           ['Invites', 'A one-time link, valid for 7 days.', <KeyRound key="i" />],

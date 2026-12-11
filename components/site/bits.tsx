@@ -1,6 +1,6 @@
 'use client';
 /**
- * React Bits (reactbits.dev, components/bits/) tuned to Desk auto's look: soft orange #ff8a4c on the 8b black.
+ * React Bits (reactbits.dev, components/bits/) tuned to DeskAuto's look: soft orange #ff8a4c on the 8b black.
  * Every one of them stops animating for people who ask for reduced motion.
  */
 import dynamic from 'next/dynamic';
@@ -11,12 +11,16 @@ import SpotlightCard from '@/components/bits/SpotlightCard';
 import BlurText from '@/components/bits/BlurText';
 import Magnet from '@/components/bits/Magnet';
 import ClickSpark from '@/components/bits/ClickSpark';
+import { useEffect, useState } from 'react';
+import { useTheme } from 'next-themes';
 import { cn } from '@/lib/utils';
+import '@/components/AeroShards.css';
 
 // WebGL backgrounds: client only, never in the server render.
 const LightRays = dynamic(() => import('@/components/bits/LightRays'), { ssr: false });
 const Aurora = dynamic(() => import('@/components/bits/Aurora'), { ssr: false });
 const Particles = dynamic(() => import('@/components/bits/Particles'), { ssr: false });
+const AeroShards = dynamic(() => import('@/components/AeroShards'), { ssr: false });
 
 const ORANGE = '#ff8a4c';
 
@@ -47,7 +51,7 @@ export function ParticleField({ className }: { className?: string }) {
   );
 }
 
-/** Words that shimmer in Desk auto's orange. */
+/** Words that shimmer in DeskAuto's orange. */
 export function Shiny({ children, className }: { children: React.ReactNode; className?: string }) {
   return <ShinyText color={ORANGE} shineColor="#ffe2cf" speed={3} className={className}>{children}</ShinyText>;
 }
@@ -109,5 +113,32 @@ export function CountValue({ value, className }: { value: string; className?: st
       <span className="sr-only">{value}</span>
       <span aria-hidden><CountUp to={Number(m[2])} decimals={decimals} prefix={m[1]} suffix={m[3]} duration={1.2} trigger="load" /></span>
     </span>
+  );
+}
+
+/**
+ * The website's background (React Bits AeroShards, installed with `npx shadcn add @react-bits/AeroShards-JS-CSS`):
+ * glass shards in DeskAuto's orange, fixed behind every page of the site. It follows the pointer through window
+ * listeners, so it stays behind the content and never takes clicks.
+ */
+export function ShardsBackground() {
+  const { resolvedTheme } = useTheme();
+  const light = resolvedTheme === 'light';
+  // AeroShards needs WebGPU (recent Chrome/Edge on Windows and macOS, Safari 26). Without it, or if it fails to
+  // start: the grid with drifting glows and the WebGL particles.
+  const [gpu, setGpu] = useState<boolean | null>(null);
+  useEffect(() => { setGpu(typeof navigator !== 'undefined' && 'gpu' in navigator); }, []);
+  if (gpu === false) return (
+    <div aria-hidden className="desk-backdrop pointer-events-none fixed inset-0 -z-10">
+      <Particles particleCount={220} particleSpread={10} speed={0.08} particleColors={[ORANGE, '#ffb078', '#ffffff']} particleBaseSize={90} sizeRandomness={1} alphaParticles />
+    </div>
+  );
+  if (gpu === null) return <div aria-hidden className="desk-backdrop pointer-events-none fixed inset-0 -z-10" />;
+  return (
+    <div aria-hidden className="pointer-events-none fixed inset-0 -z-10">
+      <AeroShards shardColor={light ? '#e0703a' : '#ff8a4c'} accentColor={light ? '#1f7a4d' : '#ffb078'} lightMode={light}
+        count={1100} speed={0.8} glow={0.4} vignette={0.45} grain={0.05} mouseStrength={0.5} markers="plus"
+        style={{}} onError={(e: unknown) => { console.warn('AeroShards could not start; using the fallback background:', e); setGpu(false); }} />
+    </div>
   );
 }

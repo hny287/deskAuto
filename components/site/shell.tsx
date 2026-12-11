@@ -3,25 +3,26 @@ import { ArrowRight, Menu } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { NavLinks, ThemeToggle } from './nav';
 import { CopyButton } from './copy-button';
-import { AuroraBand, ParticleField, Spot } from './bits';
+import { AuroraBand, ShardsBackground, Spot } from './bits';
 
-/** The public site: what Desk auto is, how it works, how to run it. Signed-out visitors see it at "/". */
+/** The public site: what DeskAuto is, how it works, how to run it. Signed-out visitors see it at "/". */
 export const NAV: [string, string][] = [
   ['/product', 'Product'], ['/#tour', 'Tour'], ['/use-cases', 'Use cases'], ['/works-with', 'Integrations'],
   ['/docs', 'Docs'], ['/security', 'Security'], ['/faq', 'FAQ'],
 ];
 
 export const Wordmark = ({ className = '' }: { className?: string }) => (
-  <span className={`font-display text-[22px] font-extrabold tracking-tight ${className}`}>desk auto<span className="text-primary">.</span></span>
+  <span className={`font-display text-[22px] font-extrabold tracking-tight ${className}`}>Desk<span className="text-primary">Auto</span></span>
 );
 
 export function SiteShell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="desk-backdrop min-h-dvh">
+    <div className="relative isolate min-h-dvh bg-background">
+      <ShardsBackground />
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:z-50 focus:rounded-full focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground">Skip to content</a>
       <header className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-7xl items-center gap-8 px-6">
-          <Link href="/" aria-label="Desk auto home"><Wordmark /></Link>
+          <Link href="/" aria-label="DeskAuto home"><Wordmark /></Link>
           <NavLinks links={NAV} className="hidden h-full flex-1 gap-6 text-sm lg:flex"
             item="flex items-center border-b-2 border-transparent text-muted-foreground transition-colors hover:text-foreground aria-[current=page]:border-primary aria-[current=page]:text-foreground" />
           <div className="ml-auto flex items-center gap-1 lg:ml-0">
@@ -67,7 +68,6 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
 export function PageHead({ eyebrow, title, children }: { eyebrow: string; title: string; children?: React.ReactNode }) {
   return (
     <div className="relative isolate overflow-hidden border-b">
-      <ParticleField />
       <section className="mx-auto max-w-7xl px-6 pb-16 pt-20">
         <p className="font-mono text-xs uppercase tracking-widest text-primary">{eyebrow}</p>
         <h1 className="mt-4 max-w-4xl text-5xl font-bold leading-[1.05] md:text-6xl">{title}</h1>

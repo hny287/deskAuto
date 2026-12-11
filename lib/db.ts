@@ -43,6 +43,7 @@ export interface DB {
   };
   templates: { id: string; name: string; body: string; created_at: Created; updated_at: Stamp };
   secrets: { user_id: NullStr; name: string; value: string; note: Def<string>; last_used_at: ColumnType<Date | null, string | null | undefined, string | null>; created_at: Created; updated_at: Stamp };
+  api_keys: { id: string; user_id: string; name: string; prefix: string; hash: string; created_at: Created; last_used_at: ColumnType<Date | null, string | null | undefined, string | null> };
   profiles: { user_id: NullStr; name: string; notes: ColumnType<string, string | undefined, string>; created_at: Created; last_used_at: ColumnType<Date | null, string | null | undefined, string | null> };
   sessions: {
     id: string; user_id: NullStr; title: string; profile: string | null; preset_id: string | null; model_config_id: string | null;
@@ -111,6 +112,16 @@ async function migrate(db: Kysely<DB>, schema: string) {
   await ts(s.createTable('secrets').ifNotExists()
     .addColumn('name', 'text', (c) => c.primaryKey())
     .addColumn('value', 'text', (c) => c.notNull())).execute();
+  // API keys for the MCP server (/api/mcp): only a SHA-256 of each key is kept.
+  await s.createTable('api_keys').ifNotExists()
+    .addColumn('id', 'text', (c) => c.primaryKey())
+    .addColumn('user_id', 'text', (c) => c.notNull())
+    .addColumn('name', 'text', (c) => c.notNull())
+    .addColumn('prefix', 'text', (c) => c.notNull())
+    .addColumn('hash', 'text', (c) => c.notNull().unique())
+    .addColumn('created_at', 'timestamptz', (c) => c.notNull().defaultTo(now))
+    .addColumn('last_used_at', 'timestamptz')
+    .execute();
   await s.createTable('profiles').ifNotExists()
     .addColumn('name', 'text', (c) => c.primaryKey())
     .addColumn('notes', 'text', (c) => c.notNull().defaultTo(''))

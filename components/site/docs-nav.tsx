@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 
 /** The docs sidebar: sticky on wide screens; the layout wraps it in a <details> menu on small ones. */
 export function DocsNav({ docs }: { docs: { slug: string; title: string }[] }) {
-  const path = usePathname();
+  const path = usePathname() ?? '';
   const items = [{ href: '/docs', title: 'Overview' }, ...docs.map((d) => ({ href: `/docs/${d.slug}`, title: d.title }))];
   return (
     <nav aria-label="Docs" className="grid gap-0.5">

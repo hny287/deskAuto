@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { PageHead, Section, Code } from '@/components/site/shell';
 
-export const metadata: Metadata = { title: 'Get started · Desk auto', description: 'Install Desk auto on a Linux server with Docker and Postgres, create the owner account and run a first task.' };
+export const metadata: Metadata = { title: 'Get started · DeskAuto', description: 'Install DeskAuto on a Linux server with Docker and Postgres, create the owner account and run a first task.' };
 
 const env: [string, string][] = [
   ['APP_SECRET', '32+ random characters. Seals stored secrets (AES-256-GCM) and signs sign-in cookies. Keep it unchanged, or stored keys can no longer be decrypted.'],
@@ -29,7 +29,7 @@ export default function GetStarted() {
       </PageHead>
 
       <Section title="1. Install" intro="Get the code, configure it, build the desktop image and the app.">
-        <Code>{`git clone <your Desk auto repository> desk && cd desk
+        <Code>{`git clone <your DeskAuto repository> desk && cd desk
 cp .env.example .env     # set APP_SECRET, APP_PASSWORD and DATABASE_URL
 pnpm install
 pnpm image               # builds cua-desktop: Ubuntu 24.04 GNOME, Chrome, LibreOffice, noVNC (first time ~4 minutes)

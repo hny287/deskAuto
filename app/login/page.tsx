@@ -10,7 +10,7 @@ import { api } from '@/lib/client';
 
 function SignIn() {
   const router = useRouter();
-  const next = useSearchParams().get('next');
+  const next = useSearchParams()?.get('next');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { api<{ needed: boolean }>('/api/auth/setup').then((r) => r.needed && router.replace('/setup'), () => {}); }, [router]);

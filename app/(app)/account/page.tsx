@@ -10,6 +10,7 @@ import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { PageHeader, useMe } from '@/components/desk/top-bar';
 import { api } from '@/lib/client';
+import { McpKeys } from '@/components/desk/mcp-keys';
 
 export default function AccountPage() {
   const me = useMe();
@@ -58,6 +59,7 @@ export default function AccountPage() {
           Browser notification when an agent needs me (while this tab is in the background)
         </label>
       </section>
+      <McpKeys />
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" onClick={async () => { await api('/api/auth/logout', { method: 'POST' }); router.replace('/login'); }}>Sign out</Button>
         <Button variant="outline" onClick={async () => { await api('/api/auth/signout-all', { method: 'POST' }); router.replace('/login'); }}>Sign out everywhere</Button>

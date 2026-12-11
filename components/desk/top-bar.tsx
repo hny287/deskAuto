@@ -33,7 +33,7 @@ const NewTaskContext = createContext<NewTask>(() => {});
 export const useNewTask = () => useContext(NewTaskContext);
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const path = usePathname();
+  const path = usePathname() ?? '';
   const router = useRouter();
   const [me, setMe] = useState<Me | null>(null);
   useEffect(() => { api<Me>('/api/auth/me').then(setMe, () => router.replace('/login')); }, [router]);
@@ -49,7 +49,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="flex min-h-full flex-col">
         <header className="sticky top-0 z-40 border-b bg-background">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 md:px-7">
-            <Link href="/" className="font-display text-[22px] font-extrabold tracking-tight">desk auto<span className="text-primary">.</span></Link>
+            <Link href="/" className="font-display text-[22px] font-extrabold tracking-tight">Desk<span className="text-primary">Auto</span></Link>
             <nav aria-label="Main" className="flex flex-wrap gap-0.5">
               {NAV.map(([label, href]) => (
                 <Link key={href} href={href} aria-current={active(href) ? 'page' : undefined}

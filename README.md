@@ -1,4 +1,4 @@
-# Desk auto — a computer-use agent
+# DeskAuto — a computer-use agent
 
 A web app that gives AI agents real Linux computers: full Ubuntu 24.04 desktops (GNOME) at 1920x1080. You type a task, the agent works on an Ubuntu desktop in a Docker container, and you watch every step live and can stop it, answer its questions, or take over the mouse and keyboard.
 

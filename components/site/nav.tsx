@@ -6,7 +6,7 @@ import { Moon, Sun } from 'lucide-react';
 
 /** Nav links with the current page marked (aria-current + underline). */
 export function NavLinks({ links, className, item }: { links: [string, string][]; className?: string; item: string }) {
-  const path = usePathname();
+  const path = usePathname() ?? '';
   return (
     <nav aria-label="Main" className={className}>
       {links.map(([href, label]) => (

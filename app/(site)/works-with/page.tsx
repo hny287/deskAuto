@@ -7,8 +7,8 @@ import { PROVIDERS } from '@/lib/providers/catalog';
 import { cn } from '@/lib/utils';
 
 export const metadata: Metadata = {
-  title: 'Integrations · Desk auto',
-  description: 'The models, tools, browsers and desktops Desk auto works with: seven model providers, MCP servers, web search, HTTP APIs, Cloudflare, Browserbase, Browser Use, self-hosted Playwright and E2B.',
+  title: 'Integrations · DeskAuto',
+  description: 'The models, tools, browsers and desktops DeskAuto works with: seven model providers, MCP servers, web search, HTTP APIs, Cloudflare, Browserbase, Browser Use, self-hosted Playwright and E2B.',
 };
 
 const CONTROL: Record<string, [string, string]> = {
@@ -60,7 +60,7 @@ export default function WorksWith() {
           ['Cloudflare Browser Run', 'An account ID and an API token with Browser Run → Edit (Read cannot start a browser). Watched as the page, refreshed every 2 s.', <Globe key="i" />],
           ['Browserbase', 'An API key (project ID optional). Comes with Browserbase’s live view, embedded in the session, which you can take over.', <Globe key="i" />],
           ['Browser Use', 'An API key from the Browser Use cloud. Comes with its live view, embedded in the session, which you can take over.', <Globe key="i" />],
-          ['Playwright (self-hosted)', 'No key: Desk auto runs one Playwright server container on your machine and gives every task its own fresh browser in it.', <Plug key="i" />],
+          ['Playwright (self-hosted)', 'No key: DeskAuto runs one Playwright server container on your machine and gives every task its own fresh browser in it.', <Plug key="i" />],
         ]} />
         <p className="mt-4 text-sm text-muted-foreground">Test on each opens a real browser and closes it, and shows the provider’s own error if it refuses. When a task ends, its browser is ended at the provider so it stops billing.</p>
       </Section>

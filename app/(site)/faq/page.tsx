@@ -2,10 +2,10 @@ import type { Metadata } from 'next';
 import { ChevronDown } from 'lucide-react';
 import { PageHead } from '@/components/site/shell';
 
-export const metadata: Metadata = { title: 'FAQ · Desk auto', description: 'Answers about Desk auto: desktops and cloud browsers, models, data, secrets, limits and costs.' };
+export const metadata: Metadata = { title: 'FAQ · DeskAuto', description: 'Answers about DeskAuto: desktops and cloud browsers, models, data, secrets, limits and costs.' };
 
 const faq: [string, React.ReactNode][] = [
-  ['What is Desk auto?', 'A self-hosted web app that gives an AI agent its own computer for each task: a full Ubuntu 24.04 desktop (GNOME, Chrome, LibreOffice, a shell) in a Docker container or on E2B, or just a browser (Cloudflare, Browserbase, Browser Use, or a Playwright server on your own machine). You watch it work live, answer its questions, and see every step it took.'],
+  ['What is DeskAuto?', 'A self-hosted web app that gives an AI agent its own computer for each task: a full Ubuntu 24.04 desktop (GNOME, Chrome, LibreOffice, a shell) in a Docker container or on E2B, or just a browser (Cloudflare, Browserbase, Browser Use, or a Playwright server on your own machine). You watch it work live, answer its questions, and see every step it took.'],
   ['Desktop or browser only: which should I pick?', 'Desktop when the task needs apps, files or the shell, or when you want to take over the mouse; it stays open for follow-ups. Browser only for web tasks: it needs no Docker capacity on your server and closes as soon as the task is done.'],
   ['Which models can drive it?', 'Anthropic, OpenAI, Azure OpenAI, Google Gemini, Amazon Bedrock, Ollama Cloud and any OpenAI-compatible server. The agent’s model must be able to see images. Keys are added on the Models page, encrypted, and tested before use.'],
   ['Does it need a GPU?', 'No. The models run at the provider; your server runs the app, Postgres and the desktops (about 1 GB of memory per desktop in use, capped at 3 GB and 2 CPUs by default).'],
