@@ -49,3 +49,21 @@ describe('a browser that fails to start', () => {
     expect(JSON.stringify(await loadEvents(row.sessionId))).toContain('401: Authentication error');
   });
 });
+
+describe('browser actions run one at a time per session', () => {
+  it('a slow action finishes before the next one starts, in the order they were asked for', async () => {
+    const { serial } = await import('@/lib/tools/browser');
+    const log: string[] = [];
+    const slow = serial('s1', async () => { log.push('fill start'); await new Promise((r) => setTimeout(r, 50)); log.push('fill end'); });
+    const click = serial('s1', async () => { log.push('click'); });
+    const other = serial('s2', async () => { log.push('other session'); });
+    await Promise.all([slow, click, other]);
+    expect(log.indexOf('click')).toBeGreaterThan(log.indexOf('fill end'));
+    expect(log.indexOf('other session')).toBeLessThan(log.indexOf('fill end')); // other sessions are not held up
+  });
+  it('a failed action does not block the ones after it', async () => {
+    const { serial } = await import('@/lib/tools/browser');
+    await expect(serial('s3', async () => { throw new Error('boom'); })).rejects.toThrow('boom');
+    await expect(serial('s3', async () => 'next')).resolves.toBe('next');
+  });
+});

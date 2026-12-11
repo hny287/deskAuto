@@ -20,7 +20,9 @@ import { defaultApproval, type Autonomy } from '../autonomy';
 import { CloudBrowser } from '../sandbox/cloud-browser';
 
 export type IntegrationKind = 'mcp' | 'search' | 'http' | 'browser';
-export type BrowserSettings = { provider: 'cloudflare'; accountId: string };
+export type BrowserSettings = { provider: 'cloudflare'; accountId: string; viewport?: { width: number; height: number } };
+/** The page size browser-only sessions use unless the integration sets one (the same as the desktops). */
+export const DEFAULT_VIEWPORT = { width: 1920, height: 1080 };
 export type McpSettings = { transport: 'http'; url: string } | { transport: 'stdio'; command: string; args: string[] };
 export type IntegrationConfig = {
   id: string; kind: IntegrationKind; name: string; slug: string; enabled: boolean;
@@ -70,7 +72,10 @@ export async function saveIntegration(i: IntegrationInput & { id?: string }): Pr
     const accountId = String((config as BrowserSettings).accountId ?? '').trim();
     if (!/^[0-9a-f]{32}$/i.test(accountId)) throw new HttpError(400, 'The Cloudflare account ID is 32 hex characters (dashboard → Account home → Account ID).');
     if (!prev && !i.secrets?.apiKey?.trim()) throw new HttpError(400, 'An API token with the "Browser Run - Edit" permission is required.');
-    Object.assign(config, { provider: 'cloudflare', accountId });
+    const vp = (config as BrowserSettings).viewport ?? (prev?.config as BrowserSettings | undefined)?.viewport ?? DEFAULT_VIEWPORT;
+    const width = Math.round(Number(vp.width)), height = Math.round(Number(vp.height));
+    if (!(width >= 800 && width <= 2560 && height >= 600 && height <= 1600)) throw new HttpError(400, 'The window size must be 800–2560 × 600–1600.');
+    Object.assign(config, { provider: 'cloudflare', accountId, viewport: { width, height } });
   }
   const merged: Secrets = { ...(prev ? secretsOf(prev) : {}) };
   if (i.secrets?.apiKey?.trim()) merged.apiKey = i.secrets.apiKey.trim();
@@ -151,11 +156,12 @@ async function toolsOf(c: IntegrationConfig): Promise<{ name: string; tool: AnyT
 }
 
 /** A cloud browser account for a browser-only session: the one asked for, else the first enabled one. */
-export async function browserAccount(id?: string): Promise<{ id: string; name: string; accountId: string; token: string } | null> {
+export async function browserAccount(id?: string): Promise<{ id: string; name: string; accountId: string; token: string; viewport: { width: number; height: number } } | null> {
   const all = (await listIntegrations()).filter((c) => c.kind === 'browser' && c.enabled);
   const c = (id && all.find((x) => x.id === id)) || all[0];
   const token = c && secretsOf(c).apiKey;
-  return c && token ? { id: c.id, name: c.name, accountId: (c.config as BrowserSettings).accountId, token } : null;
+  const cfg = c?.config as BrowserSettings | undefined;
+  return c && token ? { id: c.id, name: c.name, accountId: cfg!.accountId, token, viewport: cfg!.viewport ?? DEFAULT_VIEWPORT } : null;
 }
 
 /** Tools for a session: the chosen integrations (all enabled ones when none were chosen), gated where they change things. */

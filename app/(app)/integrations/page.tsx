@@ -23,6 +23,9 @@ type View = {
 };
 type ToolInfo = { name: string; description: string; write: boolean };
 type Probe = { ok: boolean; tools: ToolInfo[]; error?: string };
+/** Page sizes for Cloudflare browsers (what sites see as the window, and what the agent's screenshots show). */
+const SIZES = ['1920x1080', '1600x900', '1440x900', '1366x768', '1280x800'];
+const sizeOf = (s: string) => { const [width, height] = s.split('x').map(Number); return { width, height }; };
 const KIND: Record<Kind, string> = { mcp: 'MCP server', search: 'Web search', http: 'HTTP API', browser: 'Cloudflare browser' };
 
 function AddDialog({ kind, onClose }: { kind: Kind | null; onClose: (saved: boolean) => void }) {
@@ -39,7 +42,7 @@ function AddDialog({ kind, onClose }: { kind: Kind | null; onClose: (saved: bool
       config: transport === 'stdio' ? { transport: 'stdio', command: v('command'), args: v('args') ? v('args').split(/\s+/) : [] } : { transport: 'http', url: v('url') },
       secrets: transport === 'stdio' ? { env: v('envName') ? { [v('envName')]: v('envValue') } : undefined } : { headers: header },
     } : kind === 'search' ? { kind, name: v('name') || 'Web', config: { provider }, secrets: { apiKey: v('apiKey') || undefined } }
-      : kind === 'browser' ? { kind, name: v('name') || 'Cloudflare', config: { provider: 'cloudflare', accountId: v('accountId') }, secrets: { apiKey: v('apiKey') } }
+      : kind === 'browser' ? { kind, name: v('name') || 'Cloudflare', config: { provider: 'cloudflare', accountId: v('accountId'), viewport: sizeOf(v('size')) }, secrets: { apiKey: v('apiKey') } }
       : { kind, name: v('name'), config: { baseUrl: v('baseUrl'), methods: f.getAll('methods').map(String), description: v('description') }, secrets: { headers: header } };
     setBusy(true);
     try { await api('/api/integrations', { method: 'POST', json: body }); toast.success('Integration added'); onClose(true); }
@@ -76,6 +79,8 @@ function AddDialog({ kind, onClose }: { kind: Kind | null; onClose: (saved: bool
           {kind === 'browser' && (<>
             <F id="accountId" label="Account ID" placeholder="32 hex characters" required pattern="[0-9a-fA-F]{32}" className="font-mono" />
             <F id="apiKey" label="API token" type="password" required />
+            <Field><FieldLabel htmlFor="size">Window size</FieldLabel>
+              <select id="size" name="size" defaultValue="1920x1080" className="h-9 rounded-md border bg-card px-3 text-sm">{SIZES.map((s) => <option key={s} value={s}>{s.replace('x', ' × ')}</option>)}</select></Field>
             <FieldDescription>Browser-only tasks run on this account’s Cloudflare Browser Run. Create a custom token with the “Browser Run → Edit” permission (Read is not enough); the account ID is on the dashboard’s Account home. Add one per account or key, then pick one in New task.</FieldDescription>
           </>)}
           {kind === 'http' && (<>
@@ -159,6 +164,15 @@ export default function IntegrationsPage() {
             <Button size="sm" variant="ghost" className="text-destructive" onClick={async () => { await api(`/api/integrations/${current.id}`, { method: 'DELETE' }); setSelected(null); await load(); }}>Delete</Button>
           </PageHeader>
           {p && p !== 'running' && !p.ok && <p className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{p.error}</p>}
+          {current.kind === 'browser' && (
+            <label className="flex w-fit items-center gap-3 rounded-xl border bg-card p-3 text-sm">Window size
+              <select value={`${(current.config.viewport as { width: number } | undefined)?.width ?? 1920}x${(current.config.viewport as { height: number } | undefined)?.height ?? 1080}`}
+                onChange={(e) => patch(current, { config: { ...current.config, viewport: sizeOf(e.target.value) } })} className="h-8 rounded-md border bg-background px-2">
+                {SIZES.map((s) => <option key={s} value={s}>{s.replace('x', ' × ')}</option>)}
+              </select>
+              <span className="text-xs text-muted-foreground">for new tasks</span>
+            </label>
+          )}
           {current.kind === 'browser' && <p className="rounded-xl border bg-card p-3 text-sm text-muted-foreground">Browser-only tasks run here: pick “Browser only” in New task (and this account, if you have several). Test opens a real browser on the account and closes it, which uses a few seconds of browser time.</p>}
           {p && p !== 'running' && p.ok && current.kind !== 'browser' && (
             <div className="overflow-hidden rounded-2xl border bg-card">

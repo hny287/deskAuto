@@ -37,6 +37,25 @@ describe.skipIf(!process.env.DOCKER_TESTS)('browser tools on the desktop Chrome'
     expect((await tools.browser_read.execute({})).elements).not.toContain('Hunter2'); // nothing was typed
   }, 60_000);
 
+  it('a secret sent together with the Submit click arrives whole (actions run in order, the fill is one step)', async () => {
+    const { fillSecret } = await import('@/lib/tools/browser');
+    const page = `data:text/html,<title>Login</title><input type="password" aria-label="Password"><button onclick="document.title='got:'+document.querySelector('input').value">Sign in</button>`;
+    await tools.browser_open.execute({ url: page });
+    await tools.browser_read.execute({});
+    const secret = 'Aa1@' + 'x'.repeat(60) + '#Zz9!';
+    const owner = { id: sid, cdp: desktopCdp(sb) };
+    // what the model did: type_secret and the click in the same step
+    await Promise.all([fillSecret(owner, secret, 'e1'), tools.browser_click.execute({ ref: 'e2' })]);
+    expect((await tools.browser_read.execute({})).title).toBe(`got:${secret}`);
+  }, 60_000);
+
+  it('applies the session window size to its pages', async () => {
+    const sized = browserTools({ id: `${sid}-vp`, cdp: desktopCdp(sb), viewport: { width: 1280, height: 800 } }) as unknown as Record<string, T>;
+    await sized.browser_open.execute({ url: 'data:text/html,<title>Size</title><script>document.title=innerWidth+"x"+innerHeight</script>', newTab: true });
+    expect((await sized.browser_read.execute({})).title).toBe('1280x800');
+    await closeBrowser(`${sid}-vp`);
+  }, 60_000);
+
   it('acts on the same Chrome window the live view shows', async () => {
     await tools.browser_open.execute({ url: 'data:text/html,<title>Seen on the desktop</title>' });
     const r = await sb.executeCommand!('sh', ['-c', 'DISPLAY=:1 xdotool getactivewindow getwindowname']);

@@ -118,7 +118,7 @@ function OpenSession({ s }: { s: SessionView }) {
           </span>
         </div>
         <div className="grid min-h-0 flex-1 place-items-center" style={{ containerType: 'size' }}>
-          {browser ? <PageView sessionId={s.id} title={s.title} fill /> : <Desktop url={s.streamUrl} title={s.title} control={control} fill />}
+          {browser ? <PageView sessionId={s.id} title={s.title} viewport={s.viewport} fill /> : <Desktop url={s.streamUrl} title={s.title} control={control} fill />}
         </div>
       </main>
       <aside className="flex w-[min(440px,40vw)] min-w-[340px] flex-col border-l bg-card">

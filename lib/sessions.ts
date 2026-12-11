@@ -31,6 +31,8 @@ export type Session = {
   cloud?: CloudBrowser;
   /** the "Cloudflare browser" integration a browser session runs on */
   browserId?: string;
+  /** the page size of a browser session (from its integration) */
+  viewport?: { width: number; height: number };
   events: EventBuffer;
   screenshots: Map<string, Buffer>;
   lastActiveAt: number;
@@ -88,7 +90,7 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
   const s: Session = {
     id, userId: i.userId, title: i.title?.trim() || 'Untitled session', status: 'starting',
     profile: i.profile, presetId: i.presetId, modelConfigId: i.modelConfigId, integrationIds: i.integrationIds,
-    kind, browserId: i.browserId,
+    kind, browserId: i.browserId, viewport: account?.viewport,
     ...(account ? { cloud: new CloudBrowser({ accountId: account.accountId, token: account.token }) } : { sandbox: new DockerDesktopSandbox({ sessionId: id, profile: i.profile }) }),
     events: new EventBuffer(restore?.history), screenshots: new Map(), lastActiveAt: Date.now(),
   };
@@ -219,7 +221,7 @@ async function viewerUrl(s: Session): Promise<string> {
 /** What the browser sees: no sandbox internals. */
 export async function view(s: Session) {
   return {
-    id: s.id, kind: s.kind, title: s.title, status: s.status, profile: s.profile ?? null,
+    id: s.id, kind: s.kind, viewport: s.viewport ?? null, title: s.title, status: s.status, profile: s.profile ?? null,
     presetId: s.presetId ?? null, modelConfigId: s.modelConfigId ?? null, integrationIds: s.integrationIds ?? null,
     streamUrl: await viewerUrl(s), lastActiveAt: s.lastActiveAt, instructions: s.instructions ?? '',
     autonomy: s.autonomy ?? null, runStartedAt: s.run?.startedAt ?? null, ...summarize(s.events.since(0)),

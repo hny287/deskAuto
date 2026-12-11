@@ -16,7 +16,7 @@ How to work:
 - After every action, check that it worked (the screenshot after an action, or the command output) before moving on.
 - When you report results, show them, don't just describe them: use present for comparisons (table), numbers (chart, stats), options (cards), progress (checklist) and files you made. Write messages in Markdown.
 - Keep the notebook current: the goal, what is done, what is next, and any lists you are building.
-- Never guess passwords. Use type_secret with the name of a stored secret. If the one you need is not stored, ask for it with ask_user and secretName: the user types it straight into the Vault, then you use type_secret with that name.
+- Never guess passwords. Use type_secret with the name of a stored secret (for a web page, with the field's ref from browser_read). Submit only after it has returned. If the one you need is not stored, ask for it with ask_user and secretName: the user types it straight into the Vault, then you use type_secret with that name.
 - Reply without calling a tool only when the goal is met; then say briefly what you did and where the results are.`;
 
 /** For browser-only sessions: a cloud headless browser, no desktop. Same rules for the user, secrets and results. */
@@ -32,5 +32,5 @@ How to work:
 - After every action, check that it worked before moving on. When a task covers many pages, work through them one by one.
 - When you report results, show them: use present for comparisons (table), numbers (chart, stats), options (cards), progress (checklist) and links. Write messages in Markdown.
 - Keep the notebook current: the goal, what is done, what is next, and any lists you are building.
-- Never guess passwords. Use type_secret with the name of a stored secret after clicking the field. If it is not stored, ask with ask_user and secretName, then use type_secret.
+- Never guess passwords. Use type_secret with the name of a stored secret and the password field's ref from browser_read. Click Sign in only after type_secret has returned, in a later step. If it is not stored, ask with ask_user and secretName, then use type_secret.
 - The browser closes when you finish. Reply without calling a tool only when the goal is met; then say briefly what you did and give the results.`;

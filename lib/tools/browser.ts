@@ -9,7 +9,8 @@ import type { DockerDesktopSandbox } from '../sandbox/docker';
 
 export type Element = { ref: string; role: string; name: string; value?: string };
 /** cdp: the session's browser (desktopCdp for a desktop, CloudBrowser.get for a browser-only session). */
-type Owner = { id: string; cdp: () => Promise<Browser>; onSensitive?: (value: string) => Promise<void> };
+type Owner = { id: string; cdp: () => Promise<Browser>; onSensitive?: (value: string) => Promise<void>; viewport?: Viewport };
+export type Viewport = { width: number; height: number };
 type Conn = { browser: Browser; active?: Page };
 
 const NAME_MAX = 100;
@@ -92,15 +93,51 @@ async function conn(o: Owner): Promise<Conn> {
 
 const pages = (c: Conn) => c.browser.contexts().flatMap((ctx) => ctx.pages());
 
-async function activePage(c: Conn): Promise<Page> {
-  if (c.active && !c.active.isClosed()) return c.active;
-  c.active = pages(c).at(-1) ?? await (c.browser.contexts()[0] ?? await c.browser.newContext()).newPage();
+const sized = new WeakSet<Page>();
+async function activePage(c: Conn, viewport?: Viewport): Promise<Page> {
+  if (!c.active || c.active.isClosed()) c.active = pages(c).at(-1) ?? await (c.browser.contexts()[0] ?? await c.browser.newContext()).newPage();
+  if (viewport && !sized.has(c.active)) { await c.active.setViewportSize(viewport).catch(() => {}); sized.add(c.active); } // the session's window size
   return c.active;
 }
 
-/** The page the agent is on (for the browser-only live view and type_secret). */
+/** The page the agent is on (for the browser-only live view). */
 export async function currentPage(o: Owner): Promise<Page> {
-  return activePage(await conn(o));
+  return activePage(await conn(o), o.viewport);
+}
+
+/**
+ * One browser action at a time per session, in the order the model asked for them. The model often sends
+ * several calls in one step (type the password, click Sign in); run in parallel, the click landed while
+ * the password was still being typed, and a partial password was submitted.
+ */
+const queues = new Map<string, Promise<unknown>>();
+export function serial<T>(sessionId: string, fn: () => Promise<T>): Promise<T> {
+  const run = (queues.get(sessionId) ?? Promise.resolve()).then(fn, fn);
+  const tail = run.catch(() => {});
+  queues.set(sessionId, tail);
+  void tail.then(() => { if (queues.get(sessionId) === tail) queues.delete(sessionId); });
+  return run;
+}
+function inOrder<T extends Record<string, { execute?: (...a: never[]) => unknown }>>(o: Owner, tools: T): T {
+  for (const t of Object.values(tools)) {
+    const ex = t.execute;
+    if (ex) t.execute = ((...a: never[]) => serial(o.id, async () => ex(...a))) as typeof t.execute;
+  }
+  return tools;
+}
+
+/**
+ * Put a secret into a field in one step (no keystrokes to interleave with): the field by its ref from
+ * browser_read, else the focused element. In order with the session's other browser actions.
+ */
+export function fillSecret(o: Owner, value: string, ref?: string): Promise<void> {
+  return serial(o.id, async () => {
+    const page = await activePage(await conn(o), o.viewport);
+    if (ref) { await byRef(page, ref).fill(value, { timeout: 10_000 }); return; }
+    const focused = page.locator('*:focus');
+    if (await focused.count()) await focused.fill(value, { timeout: 10_000 });
+    else await page.keyboard.insertText(value);
+  });
 }
 
 export async function closeBrowser(sessionId: string): Promise<void> {
@@ -114,15 +151,16 @@ const byRef = (page: Page, ref: string) => page.locator(`[data-cua-ref="${ref.re
 const settle = (page: Page) => page.waitForLoadState('domcontentloaded', { timeout: 10_000 }).catch(() => {});
 
 export function browserTools(o: Owner) {
-  return {
+  return inOrder(o, {
     browser_open: createTool({
       id: 'browser_open',
       description: 'Open a URL in the browser (current tab, or a new tab). Then use browser_read to see the page.',
       inputSchema: z.object({ url: z.string().min(1), newTab: z.boolean().optional() }),
       execute: async ({ url, newTab }) => {
         const c = await conn(o);
-        const page = newTab ? await (c.browser.contexts()[0] ?? await c.browser.newContext()).newPage() : await activePage(c);
+        const page = newTab ? await (c.browser.contexts()[0] ?? await c.browser.newContext()).newPage() : await activePage(c, o.viewport);
         c.active = page;
+        if (o.viewport && !sized.has(page)) { await page.setViewportSize(o.viewport).catch(() => {}); sized.add(page); }
         await page.goto(/^[a-z]+:/i.test(url) ? url : `https://${url}`, { waitUntil: 'domcontentloaded', timeout: 30_000 });
         await page.bringToFront();
         return { title: await page.title(), url: page.url() };
@@ -133,7 +171,7 @@ export function browserTools(o: Owner) {
       description: 'Read the current page: its text and its interactive elements, each with a ref (e1, e2, …) to use with browser_click and browser_fill. Refs change after each read.',
       inputSchema: z.object({ maxChars: z.number().int().min(500).max(50_000).optional() }),
       execute: async ({ maxChars }) => {
-        const page = await activePage(await conn(o));
+        const page = await activePage(await conn(o), o.viewport);
         const snap = await page.evaluate(snapshotInPage, maxChars ?? 8000);
         return { url: page.url(), title: await page.title(), text: snap.text, elements: formatElements(snap.elements) };
       },
@@ -143,7 +181,7 @@ export function browserTools(o: Owner) {
       description: 'Click an element by its ref from the latest browser_read.',
       inputSchema: z.object({ ref: z.string() }),
       execute: async ({ ref }) => {
-        const page = await activePage(await conn(o));
+        const page = await activePage(await conn(o), o.viewport);
         await byRef(page, ref).click({ timeout: 10_000 });
         await settle(page);
         return { ok: true, url: page.url() };
@@ -154,12 +192,12 @@ export function browserTools(o: Owner) {
       description: 'Type text into a field by its ref from the latest browser_read, replacing what is there. Set submit to press Enter afterwards.',
       inputSchema: z.object({ ref: z.string(), text: z.string(), submit: z.boolean().optional() }),
       execute: async ({ ref, text, submit }) => {
-        const page = await activePage(await conn(o));
+        const page = await activePage(await conn(o), o.viewport);
         const el = byRef(page, ref);
         // Passwords only ever go in through the Vault (type_secret), so they never reach the log.
         if (await el.getAttribute('type', { timeout: 5_000 }).catch(() => null) === 'password') {
           await o.onSensitive?.(text);
-          return { ok: false, error: 'This is a password field. Never type passwords yourself. If the password is stored, click the field and use type_secret with its name; if not, ask the user with ask_user and secretName, then use type_secret.' };
+          return { ok: false, error: `This is a password field. Never type passwords yourself. If the password is stored, use type_secret with its name and ref "${ref}"; if not, ask the user with ask_user and secretName, then use type_secret.` };
         }
         await el.fill(text, { timeout: 10_000 });
         if (submit) { await el.press('Enter'); await settle(page); }
@@ -178,11 +216,11 @@ export function browserTools(o: Owner) {
           c.active = all[switchTo];
           await c.active.bringToFront();
         }
-        const active = await activePage(c);
+        const active = await activePage(c, o.viewport);
         return { tabs: await Promise.all(all.map(async (p, index) => ({ index, title: await p.title(), url: p.url(), active: p === active }))) };
       },
     }),
-  };
+  });
 }
 
 /**
@@ -199,12 +237,12 @@ export function pageTools(o: Owner) {
     const m = out as { __workspaceMedia?: boolean; text: string; data: string; mediaType: string };
     return m?.__workspaceMedia ? { type: 'content', value: [{ type: 'text', text: m.text }, { type: 'media', data: m.data, mediaType: m.mediaType }] } : undefined;
   };
-  return {
+  return inOrder(o, {
     browser_screenshot: createTool({
       id: 'browser_screenshot',
       description: 'See the current page as an image (layout, images, charts, anything browser_read text misses).',
       inputSchema: z.object({}),
-      execute: async () => { const page = await activePage(await conn(o)); return shot(page, `${await page.title()} (${page.url()})`); },
+      execute: async () => { const page = await activePage(await conn(o), o.viewport); return shot(page, `${await page.title()} (${page.url()})`); },
       toModelOutput,
     }),
     browser_press: createTool({
@@ -212,7 +250,7 @@ export function pageTools(o: Owner) {
       description: 'Press a key or shortcut on the current page, e.g. Enter, Escape, Tab, ArrowDown, Control+A.',
       inputSchema: z.object({ key: z.string().min(1).max(40) }),
       execute: async ({ key }) => {
-        const page = await activePage(await conn(o));
+        const page = await activePage(await conn(o), o.viewport);
         await page.keyboard.press(key);
         await settle(page);
         return { ok: true, url: page.url() };
@@ -223,11 +261,11 @@ export function pageTools(o: Owner) {
       description: 'Scroll the current page up or down by about one screen, then use browser_read or browser_screenshot.',
       inputSchema: z.object({ direction: z.enum(['up', 'down']) }),
       execute: async ({ direction }) => {
-        const page = await activePage(await conn(o));
+        const page = await activePage(await conn(o), o.viewport);
         await page.mouse.wheel(0, direction === 'down' ? 700 : -700);
         await page.waitForTimeout(300);
         return { ok: true };
       },
     }),
-  };
+  });
 }

@@ -45,9 +45,10 @@ export function Desktop({ url, title, control = false, interactive = true, fill 
  * The live view of a browser-only session: the page the agent is on, refreshed every 2 s (the previous frame
  * stays until the next one has loaded, so it never flickers), with the page's address above it.
  */
-export function PageView({ sessionId, title, fill = false, className, children }: {
-  sessionId: string; title: string; fill?: boolean; className?: string; children?: React.ReactNode;
+export function PageView({ sessionId, title, fill = false, viewport, className, children }: {
+  sessionId: string; title: string; fill?: boolean; viewport?: { width: number; height: number } | null; className?: string; children?: React.ReactNode;
 }) {
+  const ratio = viewport ? viewport.width / viewport.height : 16 / 9;
   const [frame, setFrame] = useState<{ src: string; url: string } | null>(null);
   useEffect(() => {
     let alive = true, timer = 0;
@@ -69,7 +70,7 @@ export function PageView({ sessionId, title, fill = false, className, children }
   }, [sessionId]);
   return (
     <div className={cn('relative flex flex-col overflow-hidden rounded-xl border bg-card', className)}
-      style={{ aspectRatio: '16 / 10', width: fill ? 'min(100cqw, calc(100cqh * 16 / 10))' : undefined }}>
+      style={{ aspectRatio: `${ratio}`, width: fill ? `min(100cqw, calc((100cqh - 2rem) * ${ratio}))` : undefined }}>
       <div className="flex items-center gap-2 border-b bg-muted px-3 py-1.5 text-xs text-muted-foreground">
         <Globe className="size-3.5 shrink-0" /><span className="truncate font-mono">{frame?.url || 'Cloud browser'}</span>
       </div>

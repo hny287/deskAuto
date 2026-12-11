@@ -35,7 +35,7 @@ function Tile({ s, onAnswered }: { s: SessionView; onAnswered: () => void }) {
             → {s.current ?? (s.status === 'starting' ? (s.kind === 'browser' ? 'starting the cloud browser' : 'starting the desktop') : 'waiting for a task')}
           </span>;
           return s.kind === 'browser'
-            ? <PageView sessionId={s.id} title={s.title}>{now}</PageView>
+            ? <PageView sessionId={s.id} title={s.title} viewport={s.viewport}>{now}</PageView>
             : <Desktop url={s.streamUrl} title={s.title} interactive={false}>{now}</Desktop>;
         })()}
       </Link>
