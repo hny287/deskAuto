@@ -13,6 +13,7 @@ import { resolveModel } from './providers/configs';
 import { askUser } from './tools/ask-user';
 import { browserTools, pageTools } from './tools/browser';
 import { typeSecret } from './tools/type-secret';
+import { browserUseTool } from './tools/browser-use';
 import { present } from './tools/present';
 import { markSensitive, cdpFor, hasBrowser } from './sessions';
 import { traceSecrets, tracing } from './tracing';
@@ -63,7 +64,7 @@ function notebookTools(session: Session) {
 
 /** One Mastra agent per run: the session's model, its desktop as the workspace, memory, and our tools. */
 export async function buildAgent(session: Session, preset?: Preset): Promise<Agent> {
-  const { config, model } = await resolveModel('agent', { configId: session.modelConfigId, preset });
+  const { config, model, creds } = await resolveModel('agent', { configId: session.modelConfigId, preset });
   session.model = `${config.provider}:${config.model}`;
   const memory = await buildMemory({ contextWindow: config.contextWindow, agentModel: model as LanguageModel, preset });
   const offloaded = new Set<string>();
@@ -75,7 +76,7 @@ export async function buildAgent(session: Session, preset?: Preset): Promise<Age
   type AnyTool = Parameters<typeof gate>[0];
   const page = { id: session.id, cdp: cdpFor(session), onSensitive: (v: string) => markSensitive(session, v), viewport: session.viewport };
   const own: Record<string, AnyTool> = {
-    ...integrations, ...notebookTools(session), ...(hasBrowser(session) ? browserTools(page) : {}), ...(session.cloud ? pageTools(page) : {}), ask_user: askUser(session), present: present(), type_secret: typeSecret(session, page, session.userId ? await listSecrets(session.userId).catch(() => []) : []),
+    ...integrations, ...notebookTools(session), ...(hasBrowser(session) ? browserTools(page) : {}), ...(session.cloud ? pageTools(page) : {}), ...(session.cloud?.provider === 'browseruse-local' ? { browser_use: browserUseTool(session, { provider: config.provider, model: config.model, ...creds }) } : {}), ask_user: askUser(session), present: present(), type_secret: typeSecret(session, page, session.userId ? await listSecrets(session.userId).catch(() => []) : []),
   } as Record<string, AnyTool>;
   const tools = Object.fromEntries(Object.entries(own)
     .filter(([name]) => overrides[name]?.enabled !== false)

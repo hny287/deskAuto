@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 };
 
 const facts: [string, string][] = [
-  ['6', 'places to run a task'],
+  ['7', 'places to run a task'],
   [String(PROVIDERS.length), 'model providers'],
   ['10', 'MCP tools for other platforms'],
   ['0', 'secrets ever shown to the model'],

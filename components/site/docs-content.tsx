@@ -79,7 +79,7 @@ pnpm build && pnpm start # http://127.0.0.1:3000`}</Code>
     </>,
   },
   {
-    slug: 'browser-runs', title: 'Browser-only runs', summary: 'Tasks in a browser only: Cloudflare, Browserbase, Browser Use or self-hosted Playwright.',
+    slug: 'browser-runs', title: 'Browser-only runs', summary: 'Tasks in a browser only: Cloudflare, Browserbase or Browser Use in the cloud, or Playwright or Browser Use on your own server.',
     body: <>
       <P>Pick Browser only in New task to run a task in a browser instead of a desktop. Add a browser on Integrations first; with several, New task lets you pick one per task.</P>
       <div className="overflow-x-auto rounded-xl border bg-card text-sm">
@@ -88,8 +88,9 @@ pnpm build && pnpm start # http://127.0.0.1:3000`}</Code>
           <tbody className="[&_td]:border-t [&_td]:p-3 [&_td]:align-top">
             <tr><td className="font-semibold">Cloudflare Browser Run</td><td>Account ID + API token with <strong className="text-foreground">Browser Run → Edit</strong> (Read is not enough)</td><td>REST <C>POST …/browser-run/devtools/browser</C> → session; CDP; <C>DELETE</C> at the end</td><td>The page, refreshed every 2 s</td></tr>
             <tr><td className="font-semibold">Browserbase</td><td>API key (project ID optional)</td><td><C>POST /v1/sessions</C> → <C>connectUrl</C> (CDP); released with <C>REQUEST_RELEASE</C></td><td>Browserbase’s live view; Take over</td></tr>
-            <tr><td className="font-semibold">Browser Use</td><td>API key</td><td><C>POST /api/v4/browsers</C> → <C>cdpUrl</C>; stopped with <C>PATCH</C> <C>{'{"action":"stop"}'}</C></td><td>Browser Use’s live view; Take over</td></tr>
-            <tr><td className="font-semibold">Playwright (self-hosted)</td><td>Nothing: runs on this server</td><td>One shared Playwright server container; each task connects and gets its own fresh browser in it</td><td>The page, refreshed every 2 s</td></tr>
+            <tr><td className="font-semibold">Browser Use (cloud)</td><td>API key</td><td><C>POST /api/v4/browsers</C> → <C>cdpUrl</C>; stopped with <C>PATCH</C> <C>{'{"action":"stop"}'}</C></td><td>Browser Use’s live view; Take over</td></tr>
+            <tr><td className="font-semibold">Playwright (local)</td><td>Nothing: runs on this server</td><td>One shared Playwright server container; each task connects and gets its own fresh browser in it</td><td>The page, refreshed every 2 s</td></tr>
+            <tr><td className="font-semibold">Browser Use (local)</td><td>Nothing: runs on this server</td><td>One shared container with open-source browser-use and Chromium; each task gets its own headless Chromium (CDP), and the agent can hand it whole web tasks</td><td>The page, refreshed every 2 s</td></tr>
           </tbody>
         </table>
       </div>
@@ -107,6 +108,15 @@ pnpm build && pnpm start # http://127.0.0.1:3000`}</Code>
         'The container keeps running between tasks and restarts with Docker. Every task connects and gets its own browser in it, closed when the task ends; tasks running at once do not see each other.',
         'If DeskAuto’s Playwright is upgraded, the container is replaced with the matching image on the next task.',
         <>Logs: <C>docker logs desk-playwright</C>.</>,
+      ]} />
+      <H>Browser Use on your server</H>
+      <L items={[
+        <>The first task builds an image from <C>docker/browseruse</C> (Chromium and <a href="https://github.com/browser-use/browser-use" className="text-primary underline underline-offset-4">browser-use</a> 1.0.12, MIT; a few minutes) and starts a container named <C>desk-browseruse</C>. Its API and each browser’s DevTools port are published on 127.0.0.1 only; it uses Docker’s default network, never the host’s.</>,
+        'Every task gets its own headless Chromium in it (up to 20 at once), closed when the task ends. DeskAuto’s agent drives it with the usual browser tools.',
+        <>The agent also gets <C>browser_use</C>: it hands a whole web task (research across sites, a long form) to the browser-use agent, which works in the same browser, with the same tabs and logins, and reports back. browser-use uses the task’s own model and key (Anthropic, OpenAI, Gemini, Azure OpenAI, Ollama Cloud or OpenAI-compatible; not Bedrock).</>,
+        'browser-use cannot ask you questions or use the Vault: the agent signs in first with type_secret and never puts passwords in a browser_use task. Its own steps are not in DeskAuto’s trace; the task and its result are.',
+        'browser-use writes and runs Python inside its container to drive the browser. Keep tools that change things on Ask for sensitive work, as with any agent that reads web pages.',
+        <>Telemetry, update checks and sign-in prompts are switched off in the image. Logs: <C>docker logs desk-browseruse</C>.</>,
       ]} />
       <H>Cloudflare</H>
       <P>Cloudflare closes a browser after 10 minutes without activity (keep_alive); DeskAuto keeps it alive while the agent waits for your answer.</P>
@@ -255,6 +265,8 @@ pnpm build && pnpm start # http://127.0.0.1:3000`}</Code>
       <P>The reason comes from the provider: credentials (401/403), no credit or spending cap (402, Browser Use), or a limit (429: too many browsers at once, or Cloudflare’s free-plan daily browser time). The session closes as failed with the reason in its log.</P>
       <H>The Playwright server did not start</H>
       <P>The first task pulls Microsoft’s Playwright image and fetches Playwright inside the container, which can take a few minutes. Check <C>docker logs desk-playwright</C>; it is ready when it prints “Listening on ws://0.0.0.0:3000/”.</P>
+      <H>The Browser Use server did not start</H>
+      <P>The first task builds the image (Chromium and browser-use), which takes a few minutes; check <C>docker logs desk-browseruse</C>. If browser_use says a model cannot be used, pick a non-Bedrock model for the task.</P>
       <H>E2B desktop errors</H>
       <P>Check the API key with Test on the integration. E2B desktops have no browser tools; the agent uses web pages through the screen.</P>
       <H>Refusing to listen on 0.0.0.0</H>

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const connect = vi.fn();
 vi.mock('playwright-core', () => ({ chromium: { connectOverCDP: (...a: unknown[]) => connect(...a) } }));
+vi.mock('@/lib/sandbox/browseruse-server', () => ({ browserUseServer: async () => ({ api: 'http://127.0.0.1:8100', hostPort: (p: number) => p + 30000 }) }));
 const { CloudBrowser, cloudflareError } = await import('@/lib/sandbox/cloud-browser');
 
 const acct = { accountId: 'a'.repeat(32), token: 'tok-secret' };
@@ -88,5 +89,25 @@ describe('Browserbase and Browser Use sessions', () => {
     expect(err).toBe('Browser Use: no credit or spending limit reached (402: Insufficient credits).');
     vi.stubGlobal('fetch', vi.fn(async () => res(429, { message: 'Too many sessions' })));
     expect(await new CloudBrowser({ provider: 'browserbase', apiKey: 'bb' }).get().catch((e: Error) => e.message)).toContain('Browserbase limit reached (429: Too many sessions)');
+  });
+});
+
+describe('Browser Use on this server', () => {
+  it('opens a Chromium in the container, connects to its published DevTools port, offers the agent URL, closes it', async () => {
+    const calls: [string, string, string?][] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+      calls.push([init.method ?? 'GET', url, init.body as string | undefined]);
+      return init.method === 'POST' ? res(200, { id: 'b1', port: 9301 }) : res(200, { closed: true });
+    }));
+    const browser = { isConnected: () => true, close: vi.fn(async () => {}) };
+    connect.mockResolvedValue(browser);
+    const cb = new CloudBrowser({ provider: 'browseruse-local' }, { width: 1366, height: 768 });
+    await cb.get();
+    expect(calls[0]).toEqual(['POST', 'http://127.0.0.1:8100/browsers', JSON.stringify({ width: 1366, height: 768 })]);
+    expect(connect.mock.calls[0][0]).toBe('http://127.0.0.1:39301');
+    expect(cb.provider).toBe('browseruse-local');
+    expect(cb.agentUrl).toBe('http://127.0.0.1:8100/browsers/b1/run');
+    await cb.destroy();
+    expect(calls[1].slice(0, 2)).toEqual(['DELETE', 'http://127.0.0.1:8100/browsers/b1']);
   });
 });

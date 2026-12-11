@@ -10,7 +10,8 @@ export type ConfigInput = Partial<Omit<ModelConfig, 'id' | 'credentials'>> & {
   id?: string; provider: string; model: string; credentials?: Record<string, string>;
 };
 export type ConfigView = Omit<ModelConfig, 'credentials'> & { credentialsSet: string[] };
-export type Resolved = { config: ModelConfig; model: LanguageModel | EmbeddingModel };
+/** creds: the unsealed credentials, for handing the same model to another agent (browser-use); never sent to the browser. */
+export type Resolved = { config: ModelConfig; model: LanguageModel | EmbeddingModel; creds: Credentials };
 
 export const viewConfig = ({ credentials, ...c }: ModelConfig): ConfigView => ({ ...c, credentialsSet: Object.keys(credentials).sort() });
 type Row = Awaited<ReturnType<typeof rows>>[number];
@@ -67,7 +68,7 @@ const unsealAll = (c: Record<string, string>): Credentials =>
 function build(c: ModelConfig, role: Role, creds: Credentials): Resolved {
   try {
     const model = role === 'embedder' ? buildEmbeddingModel(c.provider, c.model, creds) : buildLanguageModel(c.provider, c.model, creds);
-    return { config: c, model };
+    return { config: c, model, creds };
   } catch (e) {
     throw new HttpError(400, (e as Error).message);
   }

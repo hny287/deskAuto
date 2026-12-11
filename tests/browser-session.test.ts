@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { assemblePrompt } from '@/lib/prompts';
 import { BASE_PROMPT, BROWSER_PROMPT } from '@/lib/prompt-base';
 
@@ -79,6 +79,24 @@ describe('browser providers as integrations', () => {
     expect(await browserAccount(bb.id)).toMatchObject({ provider: 'browserbase', spec: { provider: 'browserbase', apiKey: 'bb-key', projectId: 'p1' } });
     expect(await browserAccount(bu.id)).toMatchObject({ spec: { provider: 'browseruse', apiKey: 'bu-key' } });
     expect(await browserAccount(pw.id)).toMatchObject({ spec: { provider: 'playwright' }, viewport: { width: 1920, height: 1080 } });
+    const local = await saveIntegration({ kind: 'browser', name: 'BU local', config: { provider: 'browseruse-local' } });
+    expect(await browserAccount(local.id)).toMatchObject({ provider: 'browseruse-local', spec: { provider: 'browseruse-local' } });
+  });
+  it('browser_use sends the task and the session model to the local agent, in the browser queue', async () => {
+    const { browserUseTool } = await import('@/lib/tools/browser-use');
+    const sent: { url: string; body: Record<string, unknown> }[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+      sent.push({ url, body: JSON.parse(String(init.body)) });
+      return new Response(JSON.stringify({ result: 'Example Domain', success: true, steps: 3, errors: [] }));
+    }));
+    const session = { id: 's-bu', cloud: { agentUrl: 'http://127.0.0.1:8100/browsers/b1/run', get: async () => ({}) } } as never;
+    const tool = browserUseTool(session, { provider: 'anthropic', model: 'claude-haiku-5-5', apiKey: 'k' });
+    const out = await tool.execute!({ task: 'Find the heading' } as never, {} as never);
+    expect(out).toMatchObject({ result: 'Example Domain', success: true });
+    expect(sent[0]).toMatchObject({ url: 'http://127.0.0.1:8100/browsers/b1/run', body: { task: 'Find the heading', maxSteps: 30, llm: { provider: 'anthropic', model: 'claude-haiku-5-5', apiKey: 'k' } } });
+    const none = browserUseTool({ id: 's2' } as never, {});
+    expect(await none.execute!({ task: 'abc' } as never, {} as never)).toMatchObject({ error: expect.stringContaining('Browser Use (local)') });
+    vi.unstubAllGlobals();
   });
   it('E2B desktops are integrations too, kept out of the agent tools', async () => {
     const { saveIntegration, desktopAccount, integrationTools } = await import('@/lib/integrations');

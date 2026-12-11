@@ -55,12 +55,13 @@ export default function WorksWith() {
         ]} />
       </Section>
 
-      <Section eyebrow="Browsers" title="Four places to run a browser-only task." intro={<>Add as many as you like on Integrations, each with its own window size, then pick one in New task. <Link href="/docs/browser-runs" className="text-primary underline underline-offset-4">How browser runs work</Link>.</>}>
+      <Section eyebrow="Browsers" title="Five places to run a browser-only task." intro={<>Add as many as you like on Integrations, each with its own window size, then pick one in New task. <Link href="/docs/browser-runs" className="text-primary underline underline-offset-4">How browser runs work</Link>.</>}>
         <Tiles cols="sm:grid-cols-2" items={[
           ['Cloudflare Browser Run', 'An account ID and an API token with Browser Run → Edit (Read cannot start a browser). Watched as the page, refreshed every 2 s.', <Globe key="i" />],
           ['Browserbase', 'An API key (project ID optional). Comes with Browserbase’s live view, embedded in the session, which you can take over.', <Globe key="i" />],
-          ['Browser Use', 'An API key from the Browser Use cloud. Comes with its live view, embedded in the session, which you can take over.', <Globe key="i" />],
-          ['Playwright (self-hosted)', 'No key: DeskAuto runs one Playwright server container on your machine and gives every task its own fresh browser in it.', <Plug key="i" />],
+          ['Browser Use (cloud)', 'An API key from the Browser Use cloud. Comes with its live view, embedded in the session, which you can take over.', <Globe key="i" />],
+          ['Playwright (local)', 'No key: DeskAuto runs one Playwright server container on your machine and gives every task its own fresh browser in it.', <Plug key="i" />],
+          ['Browser Use (local)', 'No key: open-source browser-use and Chromium in one container on your machine. Every task gets its own browser, and the agent can hand whole web tasks to browser-use, using the task’s own model.', <Plug key="i" />],
         ]} />
         <p className="mt-4 text-sm text-muted-foreground">Test on each opens a real browser and closes it, and shows the provider’s own error if it refuses. When a task ends, its browser is ended at the provider so it stops billing.</p>
       </Section>

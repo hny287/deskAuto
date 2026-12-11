@@ -28,13 +28,17 @@ const SIZES = ['1920x1080', '1600x900', '1440x900', '1366x768', '1280x800'];
 const sizeOf = (s: string) => { const [width, height] = s.split('x').map(Number); return { width, height }; };
 const KIND: Record<Kind, string> = { mcp: 'MCP server', search: 'Web search', http: 'HTTP API', browser: 'Browser', desktop: 'Desktop (E2B)' };
 /** Where browser-only tasks can run, and what each needs. */
-const BROWSERS: Record<string, { label: string; key?: string; help: string }> = {
+const BROWSERS: Record<string, { label: string; key?: string; help: string; local?: boolean }> = {
   cloudflare: { label: 'Cloudflare Browser Run', key: 'API token', help: 'A custom token with the “Browser Run → Edit” permission (Read is not enough); the account ID is on the dashboard’s Account home.' },
   browserbase: { label: 'Browserbase', key: 'API key', help: 'The API key from the Browserbase dashboard. The project ID is optional (the key’s project is used). Comes with a live view you can take over.' },
-  browseruse: { label: 'Browser Use', key: 'API key', help: 'The API key from the Browser Use cloud dashboard. Comes with a live view you can take over.' },
-  playwright: { label: 'Playwright (self-hosted)', help: 'DeskAuto starts one Playwright server container on this machine (Microsoft’s Playwright image) and keeps it running. Every task gets its own fresh browser in it. No key needed.' },
+  browseruse: { label: 'Browser Use (cloud)', key: 'API key', help: 'The API key from the Browser Use cloud dashboard. Comes with a live view you can take over.' },
+  playwright: { label: 'Playwright', local: true, help: 'DeskAuto starts one Playwright server container on this machine (Microsoft’s Playwright image) and keeps it running. Every task gets its own fresh browser in it. No key needed.' },
+  'browseruse-local': { label: 'Browser Use', local: true, help: 'DeskAuto builds and starts one Browser Use container on this machine (open-source browser-use with Chromium; the first build takes a few minutes). Every task gets its own headless browser, and the agent can hand whole web tasks to browser-use, which uses the task’s own model (any but Bedrock). No key needed; no live view (the page is shown instead).' },
 };
-const kindLabel = (i: { kind: Kind; config: Record<string, unknown> }) => (i.kind === 'browser' ? BROWSERS[String(i.config.provider ?? 'cloudflare')]?.label ?? 'Browser' : KIND[i.kind]);
+const kindLabel = (i: { kind: Kind; config: Record<string, unknown> }) => {
+  const b = i.kind === 'browser' ? BROWSERS[String(i.config.provider ?? 'cloudflare')] : undefined;
+  return b ? `${b.label}${b.local ? ' (local)' : ''}` : i.kind === 'browser' ? 'Browser' : KIND[i.kind];
+};
 
 function AddDialog({ kind, onClose }: { kind: Kind | null; onClose: (saved: boolean) => void }) {
   const [transport, setTransport] = useState('http');
@@ -92,7 +96,7 @@ function AddDialog({ kind, onClose }: { kind: Kind | null; onClose: (saved: bool
           </>)}
           {kind === 'browser' && (<>
             <Field><FieldLabel htmlFor="provider">Provider</FieldLabel>
-              <select id="provider" value={browser} onChange={(e) => setBrowser(e.target.value)} className="h-9 rounded-md border bg-card px-3 text-sm">{Object.entries(BROWSERS).map(([k, b]) => <option key={k} value={k}>{b.label}</option>)}</select></Field>
+              <select id="provider" value={browser} onChange={(e) => setBrowser(e.target.value)} className="h-9 rounded-md border bg-card px-3 text-sm">{([['Cloud', false], ['Local (this server)', true]] as const).map(([g, local]) => <optgroup key={g} label={g}>{Object.entries(BROWSERS).filter(([, b]) => !!b.local === local).map(([k, b]) => <option key={k} value={k}>{b.label}</option>)}</optgroup>)}</select></Field>
             {browser === 'cloudflare' && <F id="accountId" label="Account ID" placeholder="32 hex characters" required pattern="[0-9a-fA-F]{32}" className="font-mono" />}
             {browser === 'browserbase' && <F id="projectId" label="Project ID (optional)" className="font-mono" />}
             {BROWSERS[browser].key && <F id="apiKey" label={BROWSERS[browser].key!} type="password" required />}
