@@ -5,9 +5,11 @@ import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/utils';
 
 // Always say it explicitly: noVNC saves view_only in localStorage, so leaving it out keeps the last value.
+// Set (not appended): an E2B stream URL may already carry its own view_only.
 const viewUrl = (url: string, control: boolean) => {
-  const u = url.replace(/&view_only=[01]/g, '');
-  return `${u}&view_only=${control ? 0 : 1}`;
+  const u = new URL(url, 'http://same-site.invalid');
+  u.searchParams.set('view_only', control ? '0' : '1');
+  return url.startsWith('/') ? `${u.pathname}${u.search}` : u.toString(); // same as the server renders it
 };
 
 /**
@@ -45,12 +47,15 @@ export function Desktop({ url, title, control = false, interactive = true, fill 
  * The live view of a browser-only session: the page the agent is on, refreshed every 2 s (the previous frame
  * stays until the next one has loaded, so it never flickers), with the page's address above it.
  */
-export function PageView({ sessionId, title, fill = false, viewport, className, children }: {
-  sessionId: string; title: string; fill?: boolean; viewport?: { width: number; height: number } | null; className?: string; children?: React.ReactNode;
+export function PageView({ sessionId, title, fill = false, viewport, liveUrl, control = false, className, children }: {
+  sessionId: string; title: string; fill?: boolean; viewport?: { width: number; height: number } | null;
+  /** the provider's own live view (Browserbase, Browser Use): embedded instead of the refreshed page image */
+  liveUrl?: string | null; control?: boolean; className?: string; children?: React.ReactNode;
 }) {
   const ratio = viewport ? viewport.width / viewport.height : 16 / 9;
   const [frame, setFrame] = useState<{ src: string; url: string } | null>(null);
   useEffect(() => {
+    if (liveUrl) return; // the provider streams it
     let alive = true, timer = 0;
     let last = '';
     const tick = async () => {
@@ -67,15 +72,18 @@ export function PageView({ sessionId, title, fill = false, viewport, className, 
     };
     void tick();
     return () => { alive = false; clearTimeout(timer); if (last) URL.revokeObjectURL(last); };
-  }, [sessionId]);
+  }, [sessionId, liveUrl]);
   return (
     <div className={cn('relative flex flex-col overflow-hidden rounded-xl border bg-card', className)}
       style={{ aspectRatio: `${ratio}`, width: fill ? `min(100cqw, calc((100cqh - 2rem) * ${ratio}))` : undefined }}>
       <div className="flex items-center gap-2 border-b bg-muted px-3 py-1.5 text-xs text-muted-foreground">
-        <Globe className="size-3.5 shrink-0" /><span className="truncate font-mono">{frame?.url || 'Cloud browser'}</span>
+        <Globe className="size-3.5 shrink-0" /><span className="truncate font-mono">{liveUrl ? 'Live view' : frame?.url || 'Cloud browser'}</span>{control && <span className="ml-auto rounded-full bg-needs-you px-2 py-0.5 text-[11px] font-semibold text-background">You have control</span>}
       </div>
       <div className="relative min-h-0 flex-1 bg-background">
-        {frame ? (
+        {liveUrl ? (
+          <iframe src={liveUrl} title={`Live browser: ${title}`} sandbox="allow-same-origin allow-scripts" allow="clipboard-read; clipboard-write"
+            className={cn('absolute inset-0 size-full border-0', !control && 'pointer-events-none')} />
+        ) : frame ? (
           /* eslint-disable-next-line @next/next/no-img-element */
           <img src={frame.src} alt={`The page the agent is on: ${title}`} className="absolute inset-0 size-full object-contain object-top" />
         ) : (

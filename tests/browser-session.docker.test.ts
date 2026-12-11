@@ -10,7 +10,7 @@ vi.mock('@/lib/sandbox/cloud-browser', async () => {
 });
 vi.mock('@/lib/integrations', async () => {
   const real = await vi.importActual<typeof import('@/lib/integrations')>('@/lib/integrations');
-  return { ...real, browserAccount: async () => ({ id: 'cf1', name: 'Cloudflare', accountId: 'x', token: 'y' }) };
+  return { ...real, browserAccount: async () => ({ id: 'cf1', name: 'Cloudflare', provider: 'cloudflare', spec: { provider: 'cloudflare', accountId: 'x', token: 'y' }, viewport: { width: 1280, height: 800 } }) };
 });
 
 // A scripted model: open a page, look at it, finish.

@@ -25,8 +25,8 @@ describe('browser-only sessions', () => {
     await expect(saveIntegration({ kind: 'browser', name: 'No token', config: { provider: 'cloudflare', accountId: acct } })).rejects.toMatchObject({ status: 400 });
     const one = await saveIntegration({ kind: 'browser', name: 'CF main', config: { provider: 'cloudflare', accountId: acct }, secrets: { apiKey: 'tok-main' } });
     const two = await saveIntegration({ kind: 'browser', name: 'CF client', config: { provider: 'cloudflare', accountId: 'b'.repeat(32) }, secrets: { apiKey: 'tok-client' } });
-    expect(await browserAccount()).toMatchObject({ id: one.id, token: 'tok-main' }); // default: the first
-    expect(await browserAccount(two.id)).toMatchObject({ id: two.id, accountId: 'b'.repeat(32), token: 'tok-client' });
+    expect(await browserAccount()).toMatchObject({ id: one.id, spec: { provider: 'cloudflare', token: 'tok-main' } }); // default: the first
+    expect(await browserAccount(two.id)).toMatchObject({ id: two.id, spec: { provider: 'cloudflare', accountId: 'b'.repeat(32), token: 'tok-client' } });
     expect(JSON.stringify(viewIntegration(two))).not.toContain('tok-client');
     expect(Object.keys(await integrationTools(undefined, { events: { push() {} } } as never))).toEqual([]); // a runtime, not agent tools
   });
@@ -65,5 +65,26 @@ describe('browser actions run one at a time per session', () => {
     const { serial } = await import('@/lib/tools/browser');
     await expect(serial('s3', async () => { throw new Error('boom'); })).rejects.toThrow('boom');
     await expect(serial('s3', async () => 'next')).resolves.toBe('next');
+  });
+});
+
+describe('browser providers as integrations', () => {
+  it('each provider needs its own fields; Playwright needs no key', async () => {
+    const { saveIntegration, browserAccount } = await import('@/lib/integrations');
+    await expect(saveIntegration({ kind: 'browser', name: 'BB', config: { provider: 'browserbase' } })).rejects.toMatchObject({ status: 400 });
+    await expect(saveIntegration({ kind: 'browser', name: 'X', config: { provider: 'nope' as never } })).rejects.toMatchObject({ status: 400 });
+    const bb = await saveIntegration({ kind: 'browser', name: 'BB', config: { provider: 'browserbase', projectId: 'p1' }, secrets: { apiKey: 'bb-key' } });
+    const bu = await saveIntegration({ kind: 'browser', name: 'BU', config: { provider: 'browseruse' }, secrets: { apiKey: 'bu-key' } });
+    const pw = await saveIntegration({ kind: 'browser', name: 'PW', config: { provider: 'playwright' } });
+    expect(await browserAccount(bb.id)).toMatchObject({ provider: 'browserbase', spec: { provider: 'browserbase', apiKey: 'bb-key', projectId: 'p1' } });
+    expect(await browserAccount(bu.id)).toMatchObject({ spec: { provider: 'browseruse', apiKey: 'bu-key' } });
+    expect(await browserAccount(pw.id)).toMatchObject({ spec: { provider: 'playwright' }, viewport: { width: 1920, height: 1080 } });
+  });
+  it('E2B desktops are integrations too, kept out of the agent tools', async () => {
+    const { saveIntegration, desktopAccount, integrationTools } = await import('@/lib/integrations');
+    await expect(saveIntegration({ kind: 'desktop', name: 'E2B', config: { provider: 'e2b' } })).rejects.toMatchObject({ status: 400 });
+    const d = await saveIntegration({ kind: 'desktop', name: 'E2B', config: { provider: 'e2b' }, secrets: { apiKey: 'e2b-key' } });
+    expect(await desktopAccount(d.id)).toMatchObject({ provider: 'e2b', apiKey: 'e2b-key' });
+    expect(Object.keys(await integrationTools(undefined, { events: { push() {} } } as never))).toEqual([]);
   });
 });

@@ -42,3 +42,51 @@ describe('Cloudflare Browser Run session (REST create, CDP connect, DELETE)', ()
     expect(cloudflareError(404, 'Not Found')).toBe('Cloudflare Browser Run error (404: Not Found).');
   });
 });
+
+describe('Browserbase and Browser Use sessions', () => {
+  it('Browserbase: creates with the key and viewport, connects to connectUrl, embeds the live view, releases', async () => {
+    const calls: [string, string, string?][] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
+      calls.push([init.method ?? 'GET', url, init.body as string | undefined]);
+      expect((init.headers as Record<string, string>)['X-BB-API-Key']).toBe('bb-secret');
+      if (url.endsWith('/debug')) return res(200, { debuggerFullscreenUrl: 'https://www.browserbase.com/devtools-fullscreen/x' });
+      return init.method === 'POST' && url.endsWith('/sessions') ? res(201, { id: 'bb-1', connectUrl: 'wss://connect.browserbase.com/?signingKey=abc' }) : res(200, {});
+    }));
+    connect.mockResolvedValue({ isConnected: () => true, close: vi.fn(async () => {}) });
+    const cb = new CloudBrowser({ provider: 'browserbase', apiKey: 'bb-secret' }, { width: 1440, height: 900 });
+    await cb.get();
+    expect(JSON.parse(calls[0][2]!)).toEqual({ timeout: 21600, browserSettings: { viewport: { width: 1440, height: 900 } } });
+    expect(connect.mock.calls[0][0]).toBe('wss://connect.browserbase.com/?signingKey=abc');
+    expect(cb.liveUrl).toBe('https://www.browserbase.com/devtools-fullscreen/x');
+    await cb.destroy();
+    expect(calls.at(-1)?.slice(0, 2)).toEqual(['POST', 'https://api.browserbase.com/v1/sessions/bb-1']);
+    expect(JSON.parse(calls.at(-1)![2]!)).toEqual({ status: 'REQUEST_RELEASE' });
+  });
+
+  it('Browser Use: creates with the screen size, connects to cdpUrl, keeps liveUrl, stops with PATCH', async () => {
+    const calls: [string, string, string?][] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
+      calls.push([init.method ?? 'GET', url, init.body as string | undefined]);
+      expect((init.headers as Record<string, string>)['X-Browser-Use-API-Key']).toBe('bu-secret');
+      return init.method === 'POST' ? res(201, { id: 'bu-1', cdpUrl: 'wss://cdp.browser-use.com/x', liveUrl: 'https://live.browser-use.com/x' }) : res(200, {});
+    }));
+    connect.mockResolvedValue({ isConnected: () => true, close: vi.fn(async () => {}) });
+    const cb = new CloudBrowser({ provider: 'browseruse', apiKey: 'bu-secret' }, { width: 1280, height: 800 });
+    await cb.get();
+    expect(calls[0].slice(0, 2)).toEqual(['POST', 'https://api.browser-use.com/api/v4/browsers']);
+    expect(JSON.parse(calls[0][2]!)).toEqual({ timeout: 240, browserScreenWidth: 1280, browserScreenHeight: 800 });
+    expect(connect.mock.calls[0][0]).toBe('wss://cdp.browser-use.com/x');
+    expect(cb.liveUrl).toBe('https://live.browser-use.com/x');
+    await cb.destroy();
+    expect(calls.at(-1)?.slice(0, 2)).toEqual(['PATCH', 'https://api.browser-use.com/api/v4/browsers/bu-1']);
+    expect(JSON.parse(calls.at(-1)![2]!)).toEqual({ action: 'stop' });
+  });
+
+  it("passes on each provider's reason (402 credit, 429 limit) and never a key", async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => res(402, { detail: 'Insufficient credits' })));
+    const err = await new CloudBrowser({ provider: 'browseruse', apiKey: 'bu-secret' }).get().catch((e: Error) => e.message);
+    expect(err).toBe('Browser Use: no credit or spending limit reached (402: Insufficient credits).');
+    vi.stubGlobal('fetch', vi.fn(async () => res(429, { message: 'Too many sessions' })));
+    expect(await new CloudBrowser({ provider: 'browserbase', apiKey: 'bb' }).get().catch((e: Error) => e.message)).toContain('Browserbase limit reached (429: Too many sessions)');
+  });
+});

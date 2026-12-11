@@ -25,6 +25,7 @@ export const POST = route(async (req: Request) => {
     autonomy: isAutonomy(body.autonomy) ? body.autonomy : undefined,
     kind: body.kind === 'browser' ? 'browser' : 'desktop',
     browserId: typeof body.browserId === 'string' ? body.browserId : undefined,
+    desktopId: typeof body.desktopId === 'string' ? body.desktopId : undefined,
   });
   return Response.json(await view(s), { status: 201 });
 });

@@ -14,12 +14,15 @@ import { Textarea } from '@/components/ui/textarea';
 import { api, type SessionView } from '@/lib/client';
 import { AUTONOMY, type Autonomy } from '@/lib/autonomy';
 import { cn } from '@/lib/utils';
+
+const HERE = 'here';
+const PROVIDER_LABEL: Record<string, string> = { cloudflare: 'Cloudflare', browserbase: 'Browserbase', browseruse: 'Browser Use', playwright: 'Playwright (self-hosted)' };
 import { renderTemplate, templateVars } from '@/lib/templates';
 
 export { AUTONOMY, type Autonomy } from '@/lib/autonomy';
 
 type Option = { id: string; name: string };
-type Lists = { profiles: { name: string; notes: string }[]; presets: (Option & { isDefault?: boolean })[]; models: (Option & { vision: boolean; enabled: boolean })[]; integrations: (Option & { enabled: boolean; kind: string })[]; templates: (Option & { body: string })[] };
+type Lists = { profiles: { name: string; notes: string }[]; presets: (Option & { isDefault?: boolean })[]; models: (Option & { vision: boolean; enabled: boolean })[]; integrations: (Option & { enabled: boolean; kind: string; config?: { provider?: string } })[]; templates: (Option & { body: string })[] };
 const AUTO = '__auto';
 
 /** Start a task: a fresh desktop with the chosen profile, preset and model, then the task itself. */
@@ -36,6 +39,7 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
   // Where it runs: a full desktop, or only a Cloudflare headless browser (when CF_* is set up on the server).
   const [kind, setKind] = useState<'desktop' | 'browser'>('desktop');
   const [browserId, setBrowserId] = useState('');
+  const [desktopId, setDesktopId] = useState(HERE); // this server's Docker, or an E2B desktop integration
   // A template's {{blanks}}: one field each; the task is only sent once all are filled in.
   const [vars, setVars] = useState<Record<string, string>>({});
   const blanks = templateVars(task);
@@ -55,6 +59,7 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
       setPreset(prompts.presets.find((p) => p.isDefault)?.id ?? AUTO);
       setIntegrations(ints.filter((i) => i.enabled && i.kind !== 'browser').map((i) => i.id));
       setBrowserId(ints.find((i) => i.enabled && i.kind === 'browser')?.id ?? '');
+      setDesktopId(HERE);
     });
   }, [open, defaults?.task, defaults?.profile]);
 
@@ -65,9 +70,10 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
     try {
       const s = await api<SessionView>('/api/sessions', { method: 'POST', json: {
         title: (lists?.templates.find((t) => t.body === task)?.name ?? text.split(/\s+/).slice(0, 7).join(' ')).replace(/^#+\s*/, ''),
-        profile: kind === 'desktop' ? profile.trim() || undefined : undefined,
+        profile: kind === 'desktop' && !onE2B ? profile.trim() || undefined : undefined,
         kind,
         browserId: kind === 'browser' ? browserId || undefined : undefined,
+        desktopId: kind === 'desktop' && desktopId !== HERE ? desktopId : undefined,
         presetId: preset === AUTO ? undefined : preset,
         modelConfigId: model === AUTO ? undefined : model,
         integrationIds: integrations ?? undefined,
@@ -84,7 +90,9 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
   // Cloudflare browsers are integrations too; they are where a browser-only task runs, not tools to pick below.
   const browsers = (lists?.integrations ?? []).filter((i) => i.enabled && i.kind === 'browser');
   const browserReady = browsers.length > 0;
-  const tools = (lists?.integrations ?? []).filter((i) => i.enabled && i.kind !== 'browser');
+  const desktops = (lists?.integrations ?? []).filter((i) => i.enabled && i.kind === 'desktop');
+  const onE2B = kind === 'desktop' && desktopId !== HERE;
+  const tools = (lists?.integrations ?? []).filter((i) => i.enabled && i.kind !== 'browser' && i.kind !== 'desktop');
   const visionModels = (lists?.models ?? []).filter((m) => m.vision && m.enabled);
   return (
     <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
@@ -131,22 +139,35 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
               </FieldLabel>
               <FieldLabel htmlFor="kind-browser" className={cn('rounded-xl border bg-card p-3', !browserReady && 'opacity-60')}>
                 <RadioGroupItem id="kind-browser" value="browser" disabled={!browserReady} />
-                <span className="grid gap-0.5"><span className="font-semibold">Browser only (Cloudflare)</span><span className="text-xs font-normal text-muted-foreground">{browserReady ? 'A headless browser in the cloud, for web tasks. Closes when the task is done.' : 'Not set up: add a Cloudflare browser on the Integrations page.'}</span></span>
+                <span className="grid gap-0.5"><span className="font-semibold">Browser only</span><span className="text-xs font-normal text-muted-foreground">{browserReady ? 'A browser for web tasks (Cloudflare, Browserbase, Browser Use or self-hosted Playwright). Closes when the task is done.' : 'Not set up: add a browser on the Integrations page.'}</span></span>
               </FieldLabel>
             </RadioGroup>
           </Field>
+          {kind === 'desktop' && desktops.length > 0 && (
+            <Field>
+              <FieldLabel>Desktop</FieldLabel>
+              <Select value={desktopId} onValueChange={setDesktopId}>
+                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={HERE}>This server (Docker · Ubuntu GNOME)</SelectItem>
+                  {desktops.map((d) => <SelectItem key={d.id} value={d.id}>{d.name} (E2B · Ubuntu XFCE)</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <FieldDescription>{onE2B ? 'Runs on E2B: screen and shell, no browser tools and no profiles.' : 'A full desktop container on this server.'}</FieldDescription>
+            </Field>
+          )}
           {kind === 'browser' && browsers.length > 1 && (
             <Field>
-              <FieldLabel>Cloudflare browser</FieldLabel>
+              <FieldLabel>Browser</FieldLabel>
               <Select value={browserId} onValueChange={setBrowserId}>
                 <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-                <SelectContent>{browsers.map((b) => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>)}</SelectContent>
+                <SelectContent>{browsers.map((b) => <SelectItem key={b.id} value={b.id}>{b.name}{b.config?.provider ? ` · ${PROVIDER_LABEL[b.config.provider] ?? b.config.provider}` : ''}</SelectItem>)}</SelectContent>
               </Select>
-              <FieldDescription>Which account and key this task runs on.</FieldDescription>
+              <FieldDescription>Which provider and account this task runs on.</FieldDescription>
             </Field>
           )}
           <div className="grid gap-4 sm:grid-cols-2">
-            {kind === 'desktop' && <Field>
+            {kind === 'desktop' && !onE2B && <Field>
               <FieldLabel htmlFor="profile">Profile</FieldLabel>
               <Input id="profile" list="profile-names" value={profile} onChange={(e) => setProfile(e.target.value)} placeholder="Throwaway desktop" className="font-mono" pattern="[\w\-]{1,40}" />
               <datalist id="profile-names">{lists?.profiles.map((p) => <option key={p.name} value={p.name}>{p.notes}</option>)}</datalist>

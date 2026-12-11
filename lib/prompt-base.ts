@@ -34,3 +34,11 @@ How to work:
 - Keep the notebook current: the goal, what is done, what is next, and any lists you are building.
 - Never guess passwords. Use type_secret with the name of a stored secret and the password field's ref from browser_read. Click Sign in only after type_secret has returned, in a later step. If it is not stored, ask with ask_user and secretName, then use type_secret.
 - The browser closes when you finish. Reply without calling a tool only when the goal is met; then say briefly what you did and give the results.`;
+
+/**
+ * Desktops on E2B: the same rules as BASE_PROMPT, but E2B's desktop is Ubuntu 22.04 with XFCE at 1280x720, and
+ * there are no browser_* tools there (no Chrome debugging port): web pages are used through the screen.
+ */
+export const E2B_DESKTOP_PROMPT = BASE_PROMPT
+  .replace(/^You operate a full Ubuntu 24\.04 desktop \(GNOME[^)]*\)/, 'You operate an Ubuntu 22.04 desktop (XFCE: the panel, the applications menu, a file manager, LibreOffice, a text editor and a terminal)')
+  .replace(/\n  2\. Browser tools \(browser_\*\)[^\n]*/, '\n  2. Web pages through the screen tools: open a browser from the applications menu and work in it like any app (there are no browser_* tools on this desktop).');

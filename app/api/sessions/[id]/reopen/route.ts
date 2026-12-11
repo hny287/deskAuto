@@ -15,7 +15,7 @@ export const POST = route(async (_req: Request, { params }: Ctx) => {
   if (!r || r.userId !== me.id) throw new HttpError(404, 'No such session.');
   const s = await createSession(
     { userId: me.id, title: r.title, profile: r.profile ?? undefined, presetId: r.presetId ?? undefined, modelConfigId: r.modelConfigId ?? undefined,
-      integrationIds: r.integrationIds ?? undefined, autonomy: r.autonomy ?? undefined, kind: r.kind, browserId: r.browserId ?? undefined },
+      integrationIds: r.integrationIds ?? undefined, autonomy: r.autonomy ?? undefined, kind: r.kind, browserId: r.browserId ?? undefined, desktopId: r.desktopId ?? undefined },
     { id, history: await loadEvents(id), reason: 'reopened' },
   );
   return Response.json(await view(s), { status: 201 });

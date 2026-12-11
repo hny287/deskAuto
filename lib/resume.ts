@@ -15,7 +15,7 @@ export async function resumeRuns(): Promise<string[]> {
     try {
       const s = await createSession(
         { userId: r.userId ?? undefined, title: r.title, profile: r.profile ?? undefined, presetId: r.presetId ?? undefined, modelConfigId: r.modelConfigId ?? undefined,
-          integrationIds: r.integrationIds ?? undefined, autonomy: r.autonomy ?? undefined, kind: r.kind, browserId: r.browserId ?? undefined },
+          integrationIds: r.integrationIds ?? undefined, autonomy: r.autonomy ?? undefined, kind: r.kind, browserId: r.browserId ?? undefined, desktopId: r.desktopId ?? undefined },
         { id: r.sessionId, history: await loadEvents(r.sessionId), reason: 'resumed' },
       );
       if (r.instructions) s.instructions = r.instructions;

@@ -18,7 +18,7 @@ export async function api<T = unknown>(path: string, init?: RequestInit & { json
 
 /** An open desktop, as GET /api/sessions returns it. */
 export type SessionView = {
-  id: string; kind: 'desktop' | 'browser'; viewport: { width: number; height: number } | null; title: string; status: SessionStatus; profile: string | null; presetId: string | null; modelConfigId: string | null;
+  id: string; kind: 'desktop' | 'browser'; desktop: 'docker' | 'e2b' | null; liveUrl: string | null; viewport: { width: number; height: number } | null; title: string; status: SessionStatus; profile: string | null; presetId: string | null; modelConfigId: string | null;
   integrationIds: string[] | null; streamUrl: string; lastActiveAt: number; instructions: string; runStartedAt: number | null; autonomy: Autonomy | null;
   steps: number; tokens: number; current: string | null; pending: Pending[];
 };

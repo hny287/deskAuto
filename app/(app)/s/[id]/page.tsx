@@ -109,7 +109,7 @@ function OpenSession({ s }: { s: SessionView }) {
               <SelectContent>{AUTONOMY.map((a) => <SelectItem key={a.value} value={a.value}>{a.label}</SelectItem>)}</SelectContent>
             </Select>
             {running && <Button className="bg-destructive text-white hover:bg-destructive/85" onClick={() => api(`/api/sessions/${s.id}/stop`, { method: 'POST' }).then(() => toast('Stopped', { description: browser ? 'The cloud browser is closed; the session is kept under Sessions.' : 'The desktop stays open. Give it a new task, or close it.' }), (e) => toast.error(e.message))}><Square />Stop</Button>}
-            {!browser && <Button variant="outline" onClick={() => setControl((c) => !c)}><Hand />{control ? 'Give control back' : 'Take over'}</Button>}
+            {(!browser || s.liveUrl) && <Button variant="outline" onClick={() => setControl((c) => !c)}><Hand />{control ? 'Give control back' : 'Take over'}</Button>}
             <Button variant="outline" onClick={async () => {
               await api(`/api/sessions/${s.id}`, { method: 'DELETE' }).catch((e) => toast.error(e.message));
               toast(browser ? 'Browser closed' : 'Desktop closed', { description: 'The session is kept under Sessions.' });
@@ -118,7 +118,7 @@ function OpenSession({ s }: { s: SessionView }) {
           </span>
         </div>
         <div className="grid min-h-0 flex-1 place-items-center" style={{ containerType: 'size' }}>
-          {browser ? <PageView sessionId={s.id} title={s.title} viewport={s.viewport} fill /> : <Desktop url={s.streamUrl} title={s.title} control={control} fill />}
+          {browser ? <PageView sessionId={s.id} title={s.title} viewport={s.viewport} liveUrl={s.liveUrl} control={control} fill /> : <Desktop url={s.streamUrl} title={s.title} control={control} fill />}
         </div>
       </main>
       <aside className="flex w-[min(440px,40vw)] min-w-[340px] flex-col border-l bg-card">

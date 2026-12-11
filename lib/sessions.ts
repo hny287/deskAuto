@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { DockerDesktopSandbox, dockerClient } from './sandbox/docker';
 import { CloudBrowser } from './sandbox/cloud-browser';
-import { browserAccount } from './integrations';
+import { browserAccount, desktopAccount } from './integrations';
+import { E2BDesktopSandbox } from './sandbox/e2b';
 import { EventBuffer } from './events';
 import { HttpError } from './http';
 import { appendEvent, loadRun, saveRun, scrubEvents, updateRun } from './persist';
@@ -27,10 +28,12 @@ export type Session = {
   integrationIds?: string[];
   /** desktop sessions run on a Linux desktop (sandbox); browser sessions only on a Cloudflare headless browser (cloud) */
   kind: SessionKind;
-  sandbox?: DockerDesktopSandbox;
+  sandbox?: DockerDesktopSandbox | E2BDesktopSandbox;
   cloud?: CloudBrowser;
   /** the "Cloudflare browser" integration a browser session runs on */
   browserId?: string;
+  /** the desktop integration (E2B) a desktop session runs on; unset = this server's Docker */
+  desktopId?: string;
   /** the page size of a browser session (from its integration) */
   viewport?: { width: number; height: number };
   events: EventBuffer;
@@ -51,7 +54,7 @@ export type Session = {
   sensitive?: Set<string>;
 };
 
-export type NewSession = { userId?: string; title?: string; profile?: string; presetId?: string; modelConfigId?: string; integrationIds?: string[]; autonomy?: Autonomy; kind?: SessionKind; browserId?: string };
+export type NewSession = { userId?: string; title?: string; profile?: string; presetId?: string; modelConfigId?: string; integrationIds?: string[]; autonomy?: Autonomy; kind?: SessionKind; browserId?: string; desktopId?: string };
 
 // The map lives on globalThis so dev hot reload keeps live desktops attached.
 type State = { sessions: Map<string, Session>; reaper?: ReturnType<typeof setInterval> };
@@ -79,6 +82,9 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
   if (sessions.size >= maxSessions()) throw new HttpError(429, `At most ${maxSessions()} desktops can run at once (MAX_SESSIONS).`);
   const kind: SessionKind = i.kind === 'browser' ? 'browser' : 'desktop';
   const account = kind === 'browser' ? await browserAccount(i.browserId) : null;
+  const remote = kind === 'desktop' && i.desktopId ? await desktopAccount(i.desktopId) : null;
+  if (kind === 'desktop' && i.desktopId && !remote) throw new HttpError(400, 'That desktop provider is not available: check it on the Integrations page.');
+  if (remote) i = { ...i, profile: undefined }; // profiles are Docker volumes on this server
   if (kind === 'browser') {
     if (!account) throw new HttpError(400, 'No cloud browser is set up: add a Cloudflare browser on the Integrations page.');
     i = { ...i, profile: undefined, browserId: account.id }; // profiles are Chrome profiles on a desktop; a cloud browser starts clean
@@ -90,8 +96,9 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
   const s: Session = {
     id, userId: i.userId, title: i.title?.trim() || 'Untitled session', status: 'starting',
     profile: i.profile, presetId: i.presetId, modelConfigId: i.modelConfigId, integrationIds: i.integrationIds,
-    kind, browserId: i.browserId, viewport: account?.viewport,
-    ...(account ? { cloud: new CloudBrowser({ accountId: account.accountId, token: account.token }) } : { sandbox: new DockerDesktopSandbox({ sessionId: id, profile: i.profile }) }),
+    kind, browserId: i.browserId, desktopId: remote?.id, viewport: account?.viewport,
+    ...(account ? { cloud: new CloudBrowser(account.spec, account.viewport) }
+      : { sandbox: remote ? new E2BDesktopSandbox({ sessionId: id, apiKey: remote.apiKey }) : new DockerDesktopSandbox({ sessionId: id, profile: i.profile }) }),
     events: new EventBuffer(restore?.history), screenshots: new Map(), lastActiveAt: Date.now(),
   };
   // Screenshots withheld after type_secret stay withheld after a restart.
@@ -106,7 +113,7 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
     await saveRun({
       sessionId: id, userId: s.userId ?? null, title: s.title, profile: s.profile ?? null, presetId: s.presetId ?? null, modelConfigId: s.modelConfigId ?? null,
       integrationIds: s.integrationIds ?? null, instructions: s.instructions ?? '', goal: prev?.goal ?? null, status: 'starting', steps: prev?.steps ?? 0,
-      autonomy: s.autonomy ?? null, kind, browserId: s.browserId ?? null,
+      autonomy: s.autonomy ?? null, kind, browserId: s.browserId ?? null, desktopId: s.desktopId ?? null,
     });
     if (s.profile) await touchProfile(s.userId, s.profile);
   } catch (e) {
@@ -133,7 +140,9 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
 export const getSession = (id: string) => sessions.get(id);
 
 /** The session's browser for the browser tools: the desktop's Chrome, or its cloud browser. */
-export const cdpFor = (s: Session) => (s.cloud ? () => s.cloud!.get() : desktopCdp(s.sandbox!));
+export const cdpFor = (s: Session) => (s.cloud ? () => s.cloud!.get() : desktopCdp(s.sandbox as DockerDesktopSandbox));
+/** Whether the agent gets the browser_* tools: a cloud browser, or the Chrome on this server's Docker desktops (not E2B's). */
+export const hasBrowser = (s: Session) => !!s.cloud || s.sandbox instanceof DockerDesktopSandbox;
 
 /**
  * A value that must not stay in the log (a password typed where only type_secret belongs): blanked in
@@ -214,6 +223,7 @@ async function viewerUrl(s: Session): Promise<string> {
   // A desktop still starting has no viewer yet: listing it must not fail the whole list.
   if (!s.sandbox) return ''; // browser sessions are watched through /api/sessions/<id>/page.jpg
   try { s.sandbox.info(); } catch { return ''; }
+  if (s.sandbox instanceof E2BDesktopSandbox) return s.sandbox.streamUrl(false); // E2B's own noVNC; the viewer sets view_only
   const query = new URL(await s.sandbox.streamUrl()).search.slice(1);
   return `/live/${s.id}/vnc.html?${query}&path=${encodeURIComponent(`live/${s.id}/websockify`)}`;
 }
@@ -221,7 +231,7 @@ async function viewerUrl(s: Session): Promise<string> {
 /** What the browser sees: no sandbox internals. */
 export async function view(s: Session) {
   return {
-    id: s.id, kind: s.kind, viewport: s.viewport ?? null, title: s.title, status: s.status, profile: s.profile ?? null,
+    id: s.id, kind: s.kind, desktop: s.sandbox instanceof E2BDesktopSandbox ? 'e2b' : s.sandbox ? 'docker' : null, viewport: s.viewport ?? null, liveUrl: s.cloud?.liveUrl ?? null, title: s.title, status: s.status, profile: s.profile ?? null,
     presetId: s.presetId ?? null, modelConfigId: s.modelConfigId ?? null, integrationIds: s.integrationIds ?? null,
     streamUrl: await viewerUrl(s), lastActiveAt: s.lastActiveAt, instructions: s.instructions ?? '',
     autonomy: s.autonomy ?? null, runStartedAt: s.run?.startedAt ?? null, ...summarize(s.events.since(0)),

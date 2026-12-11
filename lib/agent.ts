@@ -14,8 +14,9 @@ import { askUser } from './tools/ask-user';
 import { browserTools, pageTools } from './tools/browser';
 import { typeSecret } from './tools/type-secret';
 import { present } from './tools/present';
-import { markSensitive, cdpFor } from './sessions';
+import { markSensitive, cdpFor, hasBrowser } from './sessions';
 import { traceSecrets, tracing } from './tracing';
+import { E2BDesktopSandbox } from './sandbox/e2b';
 import { integrationTools } from './integrations';
 import type { Session } from './sessions';
 import type { Preset } from './types';
@@ -23,11 +24,13 @@ import type { Preset } from './types';
 /** Write text into the desktop through stdin (large outputs never travel as command arguments). */
 async function writeIntoDesktop(session: Session, path: string, text: string) {
   if (!session.sandbox) return; // browser sessions keep big outputs inline (offloading needs a desktop)
+  const sb = session.sandbox;
+  if (sb instanceof E2BDesktopSandbox) { await sb.writeFile(path, text).catch((e: Error) => session.events.push({ type: 'error', message: `Could not save a large output to ${path}: ${e.message}` })); return; }
   const dir = path.slice(0, path.lastIndexOf('/'));
   // a failed save only loses the full copy (the model still gets the preview): report it, never fail the run
   const fail = (why: string) => session.events.push({ type: 'error', message: `Could not save a large output to ${path}: ${why}` });
   try {
-    const h = await session.sandbox.trusted.spawnTrusted(`mkdir -p '${dir}' && cat > '${path}'`);
+    const h = await sb.trusted.spawnTrusted(`mkdir -p '${dir}' && cat > '${path}'`);
     await h.sendStdin(text);
     await h.closeStdin();
     const r = await h.wait();
@@ -72,7 +75,7 @@ export async function buildAgent(session: Session, preset?: Preset): Promise<Age
   type AnyTool = Parameters<typeof gate>[0];
   const page = { id: session.id, cdp: cdpFor(session), onSensitive: (v: string) => markSensitive(session, v), viewport: session.viewport };
   const own: Record<string, AnyTool> = {
-    ...integrations, ...notebookTools(session), ...browserTools(page), ...(session.cloud ? pageTools(page) : {}), ask_user: askUser(session), present: present(), type_secret: typeSecret(session, page, session.userId ? await listSecrets(session.userId).catch(() => []) : []),
+    ...integrations, ...notebookTools(session), ...(hasBrowser(session) ? browserTools(page) : {}), ...(session.cloud ? pageTools(page) : {}), ask_user: askUser(session), present: present(), type_secret: typeSecret(session, page, session.userId ? await listSecrets(session.userId).catch(() => []) : []),
   } as Record<string, AnyTool>;
   const tools = Object.fromEntries(Object.entries(own)
     .filter(([name]) => overrides[name]?.enabled !== false)
@@ -87,7 +90,7 @@ export async function buildAgent(session: Session, preset?: Preset): Promise<Age
     name: 'desk-agent',
     // Fixed for the whole run so the prompt cache holds (lib/context.ts markCache); the notebook's later
     // changes reach the model through its own notebook_update calls, and the next run starts from the new notebook.
-    instructions: await instructionsFor(session.id, assemblePrompt({ preset, sessionInstructions: session.instructions, autonomy, kind: session.kind })),
+    instructions: await instructionsFor(session.id, assemblePrompt({ preset, sessionInstructions: session.instructions, autonomy, kind: session.kind, desktop: session.sandbox instanceof E2BDesktopSandbox ? 'e2b' : undefined })),
     model: model as never, // AI SDK model; Mastra bundles its own copy of the provider types
     // A desktop session's workspace gives Mastra's screen and shell tools; a browser session has none.
     ...(session.sandbox ? { workspace: new Workspace({

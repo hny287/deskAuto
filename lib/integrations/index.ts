@@ -17,16 +17,21 @@ import { httpTool } from './http';
 import { readWebpage, webSearch, type SearchProvider } from './web';
 import { isWriteTool } from './write-tools';
 import { defaultApproval, type Autonomy } from '../autonomy';
-import { CloudBrowser } from '../sandbox/cloud-browser';
+import { CloudBrowser, type BrowserProvider, type BrowserSpec } from '../sandbox/cloud-browser';
+import { E2BDesktopSandbox } from '../sandbox/e2b';
 
-export type IntegrationKind = 'mcp' | 'search' | 'http' | 'browser';
-export type BrowserSettings = { provider: 'cloudflare'; accountId: string; viewport?: { width: number; height: number } };
+export type IntegrationKind = 'mcp' | 'search' | 'http' | 'browser' | 'desktop';
+/** A desktop integration: where desktop sessions run instead of this server's Docker (the API key is sealed). */
+export type DesktopSettings = { provider: 'e2b' };
+/** A browser integration: where browser-only sessions run. Secrets (token / API key) are sealed separately. */
+export type BrowserSettings = { provider: BrowserProvider; accountId?: string; projectId?: string; viewport?: { width: number; height: number } };
+const BROWSER_PROVIDERS: BrowserProvider[] = ['cloudflare', 'browserbase', 'browseruse', 'playwright'];
 /** The page size browser-only sessions use unless the integration sets one (the same as the desktops). */
 export const DEFAULT_VIEWPORT = { width: 1920, height: 1080 };
 export type McpSettings = { transport: 'http'; url: string } | { transport: 'stdio'; command: string; args: string[] };
 export type IntegrationConfig = {
   id: string; kind: IntegrationKind; name: string; slug: string; enabled: boolean;
-  config: McpSettings | { provider: SearchProvider } | { baseUrl: string; methods: string[]; description: string } | BrowserSettings;
+  config: McpSettings | { provider: SearchProvider } | { baseUrl: string; methods: string[]; description: string } | BrowserSettings | DesktopSettings;
   /** sealed JSON: { headers?, apiKey?, env? } */
   secrets: string;
   disabledTools: string[];
@@ -62,20 +67,29 @@ export async function saveIntegration(i: IntegrationInput & { id?: string }): Pr
   const prev = i.id ? all.find((x) => x.id === i.id) : undefined;
   if (i.id && !prev) throw new HttpError(404, 'No such integration.');
   const kind = i.kind ?? prev?.kind;
-  if (!kind || !['mcp', 'search', 'http', 'browser'].includes(kind)) throw new HttpError(400, 'kind must be mcp, search, http or browser.');
+  if (!kind || !['mcp', 'search', 'http', 'browser', 'desktop'].includes(kind)) throw new HttpError(400, 'kind must be mcp, search, http, browser or desktop.');
   const name = i.name?.trim() || prev?.name || kind;
   const slug = slugify(i.slug ?? prev?.slug ?? name);
   if (all.some((x) => x.slug === slug && x.id !== prev?.id)) throw new HttpError(409, `Another integration already uses the name "${slug}".`);
   const config = (i.config ?? prev?.config) as IntegrationConfig['config'] | undefined;
   if (!config) throw new HttpError(400, 'config is required.');
+  if (kind === 'desktop') {
+    if ((config as DesktopSettings).provider !== 'e2b') throw new HttpError(400, 'The desktop provider must be e2b.');
+    if (!prev && !i.secrets?.apiKey?.trim()) throw new HttpError(400, 'An E2B API key is required.');
+  }
   if (kind === 'browser') {
-    const accountId = String((config as BrowserSettings).accountId ?? '').trim();
-    if (!/^[0-9a-f]{32}$/i.test(accountId)) throw new HttpError(400, 'The Cloudflare account ID is 32 hex characters (dashboard → Account home → Account ID).');
-    if (!prev && !i.secrets?.apiKey?.trim()) throw new HttpError(400, 'An API token with the "Browser Run - Edit" permission is required.');
+    const b = config as BrowserSettings;
+    const provider = b.provider ?? (prev?.config as BrowserSettings | undefined)?.provider ?? 'cloudflare';
+    if (!BROWSER_PROVIDERS.includes(provider)) throw new HttpError(400, `provider must be one of ${BROWSER_PROVIDERS.join(', ')}.`);
+    const accountId = String(b.accountId ?? '').trim();
+    const projectId = String(b.projectId ?? '').trim();
+    if (provider === 'cloudflare' && !/^[0-9a-f]{32}$/i.test(accountId)) throw new HttpError(400, 'The Cloudflare account ID is 32 hex characters (dashboard → Account home → Account ID).');
+    const needs = { cloudflare: 'An API token with the "Browser Run - Edit" permission', browserbase: 'A Browserbase API key', browseruse: 'A Browser Use API key', playwright: '' }[provider];
+    if (needs && !prev && !i.secrets?.apiKey?.trim()) throw new HttpError(400, `${needs} is required.`);
     const vp = (config as BrowserSettings).viewport ?? (prev?.config as BrowserSettings | undefined)?.viewport ?? DEFAULT_VIEWPORT;
     const width = Math.round(Number(vp.width)), height = Math.round(Number(vp.height));
     if (!(width >= 800 && width <= 2560 && height >= 600 && height <= 1600)) throw new HttpError(400, 'The window size must be 800–2560 × 600–1600.');
-    Object.assign(config, { provider: 'cloudflare', accountId, viewport: { width, height } });
+    Object.assign(config, { provider, viewport: { width, height }, accountId: provider === 'cloudflare' ? accountId : undefined, projectId: provider === 'browserbase' && projectId ? projectId : undefined });
   }
   const merged: Secrets = { ...(prev ? secretsOf(prev) : {}) };
   if (i.secrets?.apiKey?.trim()) merged.apiKey = i.secrets.apiKey.trim();
@@ -156,18 +170,31 @@ async function toolsOf(c: IntegrationConfig): Promise<{ name: string; tool: AnyT
 }
 
 /** A cloud browser account for a browser-only session: the one asked for, else the first enabled one. */
-export async function browserAccount(id?: string): Promise<{ id: string; name: string; accountId: string; token: string; viewport: { width: number; height: number } } | null> {
+export async function browserAccount(id?: string): Promise<{ id: string; name: string; provider: BrowserProvider; spec: BrowserSpec; viewport: { width: number; height: number } } | null> {
   const all = (await listIntegrations()).filter((c) => c.kind === 'browser' && c.enabled);
   const c = (id && all.find((x) => x.id === id)) || all[0];
-  const token = c && secretsOf(c).apiKey;
-  const cfg = c?.config as BrowserSettings | undefined;
-  return c && token ? { id: c.id, name: c.name, accountId: cfg!.accountId, token, viewport: cfg!.viewport ?? DEFAULT_VIEWPORT } : null;
+  if (!c) return null;
+  const cfg = c.config as BrowserSettings;
+  const provider = cfg.provider ?? 'cloudflare';
+  const key = secretsOf(c).apiKey ?? '';
+  const spec: BrowserSpec | null = provider === 'cloudflare' ? (key && cfg.accountId ? { provider, accountId: cfg.accountId, token: key } : null)
+    : provider === 'browserbase' ? (key ? { provider, apiKey: key, ...(cfg.projectId ? { projectId: cfg.projectId } : {}) } : null)
+    : provider === 'browseruse' ? (key ? { provider, apiKey: key } : null)
+    : { provider: 'playwright' };
+  return spec ? { id: c.id, name: c.name, provider, spec, viewport: cfg.viewport ?? DEFAULT_VIEWPORT } : null;
+}
+
+/** A desktop provider account (E2B) for a desktop session, when one was chosen. */
+export async function desktopAccount(id: string): Promise<{ id: string; name: string; provider: 'e2b'; apiKey: string } | null> {
+  const c = (await listIntegrations()).find((x) => x.id === id && x.kind === 'desktop' && x.enabled);
+  const key = c && secretsOf(c).apiKey;
+  return c && key ? { id: c.id, name: c.name, provider: 'e2b', apiKey: key } : null;
 }
 
 /** Tools for a session: the chosen integrations (all enabled ones when none were chosen), gated where they change things. */
 export async function integrationTools(ids: string[] | undefined, owner: Owner, autonomy: Autonomy = 'blocked'): Promise<Record<string, AnyTool>> {
   // cloud browsers are where a session runs, not tools
-  const all = (await listIntegrations()).filter((c) => c.enabled && c.kind !== 'browser' && (!ids || ids.includes(c.id)));
+  const all = (await listIntegrations()).filter((c) => c.enabled && c.kind !== 'browser' && c.kind !== 'desktop' && (!ids || ids.includes(c.id)));
   const out: Record<string, AnyTool> = {};
   for (const c of all) {
     try {
@@ -186,10 +213,18 @@ export async function integrationTools(ids: string[] | undefined, owner: Owner, 
 export async function probe(id: string): Promise<{ ok: boolean; tools: { name: string; description: string; write: boolean }[]; error?: string }> {
   const c = (await listIntegrations()).find((x) => x.id === id);
   if (!c) throw new HttpError(404, 'No such integration.');
+  if (c.kind === 'desktop') { // start a real desktop on the account, take a screenshot, end it
+    const a = await desktopAccount(c.id);
+    if (!a) return { ok: false, tools: [], error: 'Enable this desktop and give it its API key.' };
+    const sb = new E2BDesktopSandbox({ sessionId: `test-${Date.now()}`, apiKey: a.apiKey });
+    try { await sb.start(); await sb.computer.screenshot(); return { ok: true, tools: [] }; }
+    catch (e) { return { ok: false, tools: [], error: `E2B: ${(e as Error).message.split(a.apiKey).join('[secret]')}` }; }
+    finally { await sb.destroy(); }
+  }
   if (c.kind === 'browser') { // open a real browser on the account and close it again
     const a = await browserAccount(c.id);
-    if (!a) return { ok: false, tools: [], error: 'Enable this browser and give it an API token.' };
-    const cb = new CloudBrowser({ accountId: a.accountId, token: a.token });
+    if (!a) return { ok: false, tools: [], error: 'Enable this browser and give it its API key or token.' };
+    const cb = new CloudBrowser(a.spec, a.viewport);
     try { await cb.get(); return { ok: true, tools: [] }; } catch (e) { return { ok: false, tools: [], error: (e as Error).message }; } finally { await cb.destroy(); }
   }
   try {
