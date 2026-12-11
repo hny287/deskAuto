@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Code, Tiles } from '@/components/site/shell';
 import { ArtifactVisual, MetricsVisual, ProductFrame, QuestionVisual, RunsOn, TraceVisual } from '@/components/site/visuals';
 import { PROVIDERS } from '@/lib/providers/catalog';
-import { Count, Gradient, Magnetic, Reveal, Shiny, Spot } from '@/components/site/bits';
+import { Count, Gradient, Reveal, Shiny, Spot } from '@/components/site/bits';
 
 export const metadata: Metadata = {
   title: 'DeskAuto: agents with their own computers',
@@ -91,8 +91,8 @@ export default function Home() {
           </h1>
           <p className="mx-auto mt-7 max-w-2xl text-lg leading-relaxed text-muted-foreground md:text-xl">DeskAuto gives every task its own Linux desktop or browser. The agent works until it is done; you watch, answer its questions with a tap, and see everything it did.</p>
           <div className="mt-9 flex flex-wrap justify-center gap-3">
-            <Magnetic><Button asChild size="lg"><Link href="/get-started">Get started <ArrowRight /></Link></Button></Magnetic>
-            <Magnetic><Button asChild size="lg" variant="outline"><a href="#tour">Take the tour</a></Button></Magnetic>
+            <Button asChild size="lg"><Link href="/get-started">Get started <ArrowRight /></Link></Button>
+            <Button asChild size="lg" variant="outline"><a href="#tour">Take the tour</a></Button>
           </div>
         </div>
         <div className="mt-16"><ProductFrame /></div>

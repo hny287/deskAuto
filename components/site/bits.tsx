@@ -9,7 +9,6 @@ import GradientText from '@/components/bits/GradientText';
 import ShinyText from '@/components/bits/ShinyText';
 import SpotlightCard from '@/components/bits/SpotlightCard';
 import BlurText from '@/components/bits/BlurText';
-import Magnet from '@/components/bits/Magnet';
 import ClickSpark from '@/components/bits/ClickSpark';
 import { useEffect, useState } from 'react';
 import { useTheme } from 'next-themes';
@@ -83,10 +82,6 @@ export function Reveal({ text, className }: { text: string; className?: string }
   return <BlurText text={text} animateBy="words" direction="top" delay={90} className={className} />;
 }
 
-/** A button (or anything) that leans toward the pointer. */
-export function Magnetic({ children }: { children: React.ReactNode }) {
-  return <Magnet padding={70} magnetStrength={3}>{children}</Magnet>;
-}
 
 /** Orange sparks wherever you click. */
 export function Sparks({ children }: { children: React.ReactNode }) {
