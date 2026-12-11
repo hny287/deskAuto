@@ -1,0 +1,41 @@
+import type { Metadata } from 'next';
+import { ChevronDown } from 'lucide-react';
+import { PageHead } from '@/components/site/shell';
+
+export const metadata: Metadata = { title: 'FAQ · Desk', description: 'Answers about Desk: desktops and cloud browsers, models, data, secrets, limits and costs.' };
+
+const faq: [string, React.ReactNode][] = [
+  ['What is Desk?', 'A self-hosted web app that gives an AI agent its own computer for each task: a full Ubuntu 24.04 desktop (GNOME, Chrome, LibreOffice, a shell) in a Docker container, or a headless Chrome on Cloudflare Browser Run. You watch it work live, answer its questions, and see every step it took.'],
+  ['Desktop or browser only: which should I pick?', 'Desktop when the task needs apps, files or the shell, or when you want to take over the mouse; it stays open for follow-ups. Browser only for web tasks: it needs no Docker capacity on your server and closes as soon as the task is done.'],
+  ['Which models can drive it?', 'Anthropic, OpenAI, Azure OpenAI, Google Gemini, Amazon Bedrock, Ollama Cloud and any OpenAI-compatible server. The agent’s model must be able to see images. Keys are added on the Models page, encrypted, and tested before use.'],
+  ['Does it need a GPU?', 'No. The models run at the provider; your server runs the app, Postgres and the desktops (about 1 GB of memory per desktop in use, capped at 3 GB and 2 CPUs by default).'],
+  ['Where does my data live?', 'In your own Postgres: accounts, settings, sessions, every step of the log, notebooks, agent memory and traces. Screenshots are never stored: they live in memory while a desktop is open and are gone when it closes.'],
+  ['Are my passwords safe?', 'Secrets sit in the Vault, sealed with AES-256-GCM. The agent types them by name with type_secret and never sees the value; they are blanked from the step log, stored events and traces. It is not allowed to type into a password field itself.'],
+  ['Can I take over?', 'On a desktop, yes: Take over gives you the mouse and keyboard in the live view, and Give control back hands it back. Browser-only sessions are watched, not driven.'],
+  ['What happens when it needs me?', 'It asks with a question card, usually with quick replies and always with “Decide yourself”. Codes and choices are a tap; passwords go straight into the Vault. Autonomy decides how often it asks: only when truly blocked (the default), before anything irreversible, or often.'],
+  ['How long can a task run?', 'There is no step limit by default: it runs until the goal is met or you press Stop. A preset can set step, time or token budgets.'],
+  ['Does a browser session close itself?', 'Yes. When a browser-only task ends (done, failed or stopped) the Cloudflare browser is ended and the session moves to Sessions. Reopen starts a fresh browser with the same notebook and memory. A desktop stays open and closes after 15 idle minutes (SESSION_IDLE_MINUTES).'],
+  ['What happens if the server restarts?', 'Runs that were working or waiting on you resume on a fresh desktop or browser, with the same session, notebook and memory. Whatever was open on the old screen is gone.'],
+  ['How many tasks can run at once?', 'MAX_SESSIONS in .env sets it (3 by default). On Cloudflare’s free plan a single account allows 3 browsers at once and 10 browser-minutes a day.'],
+  ['Can I see what it costs?', 'Yes. Every session has a Metrics tab (cost, turns, average cost per turn, tokens, cache share) and a trace page; the Observability page adds totals per day, model, tool and person. Prices come from a built-in list or the prices you set on a model.'],
+  ['Which Cloudflare token permission does a browser need?', 'Browser Run → Edit on the account you enter (older docs call it Browser Rendering – Edit). Read is not enough: starting a browser is a write. Test on the integration opens and closes a real browser to check.'],
+  ['Does it support HTTPS?', 'Not by itself yet: the app serves plain HTTP. Put it behind a reverse proxy that terminates TLS and add its host name to ALLOWED_HOSTS.'],
+];
+
+export default function Faq() {
+  return (
+    <>
+      <PageHead eyebrow="FAQ" title="Questions people ask before they give an agent a computer." />
+      <div className="mx-auto grid max-w-4xl gap-3 px-6 py-16">
+        {faq.map(([q, a]) => (
+          <details key={q} className="group rounded-2xl border bg-card">
+            <summary className="flex cursor-pointer list-none items-center gap-4 p-5 font-display text-lg font-semibold">
+              {q}<ChevronDown className="ml-auto size-5 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+            </summary>
+            <div className="px-5 pb-5 leading-relaxed text-muted-foreground">{a}</div>
+          </details>
+        ))}
+      </div>
+    </>
+  );
+}

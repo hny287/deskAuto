@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { crossSite, hostAllowed, writes } from './server/guard.mjs';
 import { COOKIE, verifyToken } from './server/token.mjs';
 
-/** Pages and endpoints that work without signing in. */
+/** Pages and endpoints that work without signing in (the app's sign-in pages, and the public site). */
 const PUBLIC = /^\/(login|setup|invite\/[^/]+|api\/auth\/(login|logout|setup|invite\/[^/]+))\/?$/;
+const SITE = /^\/(welcome|product|use-cases|works-with|security|faq|get-started|docs(\/[\w-]+)*|site\/[\w.-]+|robots\.txt|sitemap\.xml)\/?$/;
 
 export async function middleware(req: NextRequest) {
   const host = req.headers.get('host') ?? req.nextUrl.host;
@@ -12,9 +13,11 @@ export async function middleware(req: NextRequest) {
   if (writes(req.method) && crossSite(req.method, header)) return new NextResponse('Cross-site request refused.', { status: 403 });
 
   const path = req.nextUrl.pathname;
-  if (PUBLIC.test(path)) return NextResponse.next();
+  if (PUBLIC.test(path) || SITE.test(path)) return NextResponse.next();
   // The signature and expiry are checked here; route handlers also check the person still exists and is enabled.
   if (await verifyToken(req.cookies.get(COOKIE)?.value, process.env.APP_SECRET)) return NextResponse.next();
+  // Signed out at "/": the public homepage (signed in, "/" is Mission control).
+  if (path === '/') return NextResponse.rewrite(new URL('/welcome', req.url));
   if (path.startsWith('/api/')) return NextResponse.json({ error: 'Sign in first.' }, { status: 401 });
   // From the Host the browser used (validated above), not req.url, which Next may report as localhost.
   const proto = req.headers.get('x-forwarded-proto') ?? req.nextUrl.protocol.replace(':', '');
