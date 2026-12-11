@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 
 const facts: [string, string][] = [
   ['1920×1080', 'a full Ubuntu 24.04 desktop with GNOME, Chrome, LibreOffice and a shell, per task'],
-  ['2', 'places to run: your own desktops, or a headless browser on Cloudflare'],
+  ['6', 'places to run: Docker on your server or E2B for desktops; Cloudflare, Browserbase, Browser Use or self-hosted Playwright for browsers'],
   [String(PROVIDERS.length), 'model providers, from Anthropic and OpenAI to any OpenAI-compatible server'],
   ['0', 'screenshots or passwords stored in the clear: the Vault types secrets the model never sees'],
 ];
@@ -119,7 +119,7 @@ export default function Home() {
         <Tiles items={[
           ['Memory that lasts', 'Long tasks stay coherent: older steps are compacted into observations, the task notebook is never compacted, and long-term memory carries across sessions on a profile.', <Brain key="i" />],
           ['Profiles keep logins', 'A desktop profile keeps its browser logins and files between tasks, so the agent signs in once.', <RotateCcw key="i" />],
-          ['Integrations', 'MCP servers, web search, HTTP APIs and Cloudflare browsers. Set each tool to Auto, Ask or Off; with a more careful autonomy level, tools that change something ask first.', <Plug key="i" />],
+          ['Integrations', 'MCP servers, web search, HTTP APIs, four browser providers and E2B desktops. Set each tool to Auto, Ask or Off; with a more careful autonomy level, tools that change something ask first.', <Plug key="i" />],
           ['Prompting space', 'Presets with instructions, a model per role and budgets; task templates with blanks you fill in when you start.', <Wand2 key="i" />],
           ['Teams', 'Owner, admins and members, invited by link. Models and integrations are shared; sessions, memory and the Vault are private to each person.', <Users key="i" />],
           ['Survives restarts', 'A run in progress resumes after a restart on a fresh desktop, with the same notebook and memory.', <LifeBuoy key="i" />],

@@ -44,9 +44,23 @@ pnpm build && pnpm start # http://127.0.0.1:3000`}</Code>
     </>,
   },
   {
-    slug: 'desktop', title: 'Desktops', summary: 'The Ubuntu GNOME image, resolution, profiles, take over, idle close.',
+    slug: 'desktop', title: 'Desktops', summary: 'Where desktop tasks run: this server (Docker) or E2B.',
     body: <>
-      <P>Each desktop task gets its own container from <C>cua-desktop</C> (built with <C>pnpm image</C>): Ubuntu 24.04 with a full GNOME session at 1920×1080, Chrome, LibreOffice, Files and a terminal.</P>
+      <P>A desktop task runs on this server’s Docker by default. Add an E2B account on Integrations (Desktop (E2B), with its API key) and New task lets you pick it instead, per task.</P>
+      <div className="overflow-x-auto rounded-xl border bg-card text-sm">
+        <table className="w-full">
+          <thead className="bg-muted/50 text-left"><tr><th className="p-3" /><th className="p-3">This server (Docker)</th><th className="p-3">E2B</th></tr></thead>
+          <tbody className="[&_td]:border-t [&_td]:p-3 [&_td]:align-top">
+            <tr><td className="text-muted-foreground">Desktop</td><td>Ubuntu 24.04, GNOME, 1920×1080 (the model sees 1280×720)</td><td>Ubuntu 22.04, XFCE, 1280×720</td></tr>
+            <tr><td className="text-muted-foreground">Agent tools</td><td>Screen, shell, and browser tools on the desktop’s Chrome</td><td>Screen and shell; web pages through the screen (no browser tools: E2B’s image has no Chrome debugging port)</td></tr>
+            <tr><td className="text-muted-foreground">Profiles</td><td>Yes: logins and files kept between tasks</td><td>No</td></tr>
+            <tr><td className="text-muted-foreground">Live view</td><td>noVNC through Desk’s own port</td><td>E2B’s noVNC stream</td></tr>
+            <tr><td className="text-muted-foreground">Needs</td><td>Docker and the <C>cua-desktop</C> image (<C>pnpm image</C>)</td><td>An E2B API key; billed by E2B</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <H>This server (Docker)</H>
+      <P>Each task gets its own container from <C>cua-desktop</C>: Ubuntu 24.04 with a full GNOME session at 1920×1080, Chrome, LibreOffice, Files and a terminal.</P>
       <L items={[
         'The live view is noVNC through the app’s own port, scaled to your window. Take over gives you the mouse and keyboard; Give control back returns it.',
         'The model sees screenshots at 1280×720; its clicks are scaled back to the real screen.',
@@ -55,21 +69,47 @@ pnpm build && pnpm start # http://127.0.0.1:3000`}</Code>
         'A desktop stays open after a task for follow-ups and closes after SESSION_IDLE_MINUTES idle (15). Running desktops, and ones waiting for your answer, are never closed this way.',
         'The agent may not install software or run a browser of its own from the shell; it uses the browser tools for web pages.',
       ]} />
+      <H>E2B</H>
+      <L items={[
+        'Desk starts E2B’s desktop sandbox through @e2b/desktop at 1280×720, the size the model works in, so screenshots need no scaling.',
+        'Screen actions (click, type, keys, scroll up/down, drag) and shell commands go to the sandbox; large outputs are saved there as files.',
+        'E2B ends a sandbox after its timeout; Desk extends it while the session is open and ends it when the session closes.',
+        'Test on the integration starts a real desktop, takes a screenshot and ends it.',
+      ]} />
     </>,
   },
   {
-    slug: 'browser-runs', title: 'Browser-only runs', summary: 'Tasks on a Cloudflare Browser Run headless Chrome.',
+    slug: 'browser-runs', title: 'Browser-only runs', summary: 'Tasks in a browser only: Cloudflare, Browserbase, Browser Use or self-hosted Playwright.',
     body: <>
-      <P>Pick Browser only in New task to run on Cloudflare Browser Run instead of a desktop. Add the account on Integrations first: a Cloudflare browser with the account ID and an API token with <strong className="text-foreground">Browser Run → Edit</strong> (Read is not enough). Add several to use several accounts or keys, and pick one per task.</P>
-      <H>How a run works</H>
+      <P>Pick Browser only in New task to run a task in a browser instead of a desktop. Add a browser on Integrations first; with several, New task lets you pick one per task.</P>
+      <div className="overflow-x-auto rounded-xl border bg-card text-sm">
+        <table className="w-full">
+          <thead className="bg-muted/50 text-left"><tr><th className="p-3">Provider</th><th className="p-3">Needs</th><th className="p-3">How a run works</th><th className="p-3">Watching</th></tr></thead>
+          <tbody className="[&_td]:border-t [&_td]:p-3 [&_td]:align-top">
+            <tr><td className="font-semibold">Cloudflare Browser Run</td><td>Account ID + API token with <strong className="text-foreground">Browser Run → Edit</strong> (Read is not enough)</td><td>REST <C>POST …/browser-run/devtools/browser</C> → session; CDP; <C>DELETE</C> at the end</td><td>The page, refreshed every 2 s</td></tr>
+            <tr><td className="font-semibold">Browserbase</td><td>API key (project ID optional)</td><td><C>POST /v1/sessions</C> → <C>connectUrl</C> (CDP); released with <C>REQUEST_RELEASE</C></td><td>Browserbase’s live view; Take over</td></tr>
+            <tr><td className="font-semibold">Browser Use</td><td>API key</td><td><C>POST /api/v4/browsers</C> → <C>cdpUrl</C>; stopped with <C>PATCH</C> <C>{'{"action":"stop"}'}</C></td><td>Browser Use’s live view; Take over</td></tr>
+            <tr><td className="font-semibold">Playwright (self-hosted)</td><td>Nothing: runs on this server</td><td>One shared Playwright server container; each task connects and gets its own fresh browser in it</td><td>The page, refreshed every 2 s</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <H>For every provider</H>
       <L items={[
-        <>Desk creates a session over REST: <C>POST /accounts/&#123;id&#125;/browser-run/devtools/browser?keep_alive=600000&amp;targets=true</C>.</>,
-        'Playwright connects to that session over CDP and the agent drives the page with the browser tools plus page screenshot, key press and scroll.',
-        <>When the task ends (done, failed or stopped) Desk ends the session with <C>DELETE …/devtools/browser/&#123;session&#125;</C> and the session moves to Sessions. Reopen starts a fresh browser with the same notebook and memory.</>,
-        'While it waits for your answer the browser is kept alive. Cloudflare closes a browser after keep_alive (10 minutes) without activity.',
+        'The agent drives the page with the browser tools (open, read, click, fill, tabs) plus page screenshot, key press and scroll. There is no desktop, shell or files.',
+        'Browser actions run one at a time, in the order the agent asked for them; type_secret fills a password field by its ref in one step.',
+        'When the task ends (done, failed or stopped) Desk ends the browser at the provider, so it stops billing, and the session moves to Sessions. Reopen starts a fresh browser with the same notebook and memory; logins do not carry over.',
         'Window size is set per integration (1920×1080 by default; 1600×900, 1440×900, 1366×768 or 1280×800).',
-        'The live view is the page the agent is on, refreshed every 2 seconds. Logins do not carry over between runs.',
+        'Test on the integration opens a real browser and closes it. Errors give the provider’s own reason (401/403 credentials, 402 credit, 429 limits), never your key.',
       ]} />
+      <H>Self-hosted Playwright</H>
+      <L items={[
+        <>The first task starts a container named <C>desk-playwright</C> from Microsoft’s Playwright image, matching Desk’s Playwright version, running <C>playwright run-server</C>. Its port is published on 127.0.0.1 only.</>,
+        'The container keeps running between tasks and restarts with Docker. Every task connects and gets its own browser in it, closed when the task ends; tasks running at once do not see each other.',
+        'If Desk’s Playwright is upgraded, the container is replaced with the matching image on the next task.',
+        <>Logs: <C>docker logs desk-playwright</C>.</>,
+      ]} />
+      <H>Cloudflare</H>
+      <P>Cloudflare closes a browser after 10 minutes without activity (keep_alive); Desk keeps it alive while the agent waits for your answer.</P>
     </>,
   },
   {
@@ -86,13 +126,14 @@ pnpm build && pnpm start # http://127.0.0.1:3000`}</Code>
     </>,
   },
   {
-    slug: 'integrations', title: 'Integrations', summary: 'MCP servers, web search, HTTP APIs, Cloudflare browsers.',
+    slug: 'integrations', title: 'Integrations', summary: 'MCP servers, web search, HTTP APIs, browsers and E2B desktops.',
     body: <>
       <L items={[
         'MCP servers: a URL (streamable HTTP) with headers, or a local command with environment variables.',
         'Web search: DuckDuckGo with no key, or Tavily, Brave, Serper or Exa; adds web_search and read_webpage.',
         'HTTP APIs: a base URL, allowed methods, a description the agent reads, and an optional secret header.',
-        'Cloudflare browsers: where browser-only tasks run (see Browser-only runs).',
+        'Browsers: Cloudflare Browser Run, Browserbase, Browser Use or self-hosted Playwright, where browser-only tasks run (see Browser-only runs).',
+        'Desktops (E2B): run desktop tasks on E2B instead of this server (see Desktops).',
       ]} />
       <P>Secrets are sealed and never sent back to the browser. Per tool you choose Auto, Ask (wait for your approval) or Off; tools that change something ask by default unless the autonomy level allows them.</P>
     </>,
@@ -162,7 +203,7 @@ pnpm build && pnpm start # http://127.0.0.1:3000`}</Code>
       <L items={[
         <><C>server.mjs</C> runs Next.js and proxies each desktop’s live view at <C>/live/&lt;id&gt;/</C> on the same port, checking sign-in and ownership.</>,
         'Each run is a Mastra agent with the session’s model, memory and tools; its stream becomes the step log, sent to the browser over server-sent events.',
-        'Desktops are Docker containers driven through a Mastra sandbox (screen, keyboard, shell); browser tools speak CDP to the desktop’s Chrome or to Cloudflare Browser Run.',
+        'Desktops are Mastra sandboxes (screen, keyboard, shell): Docker containers on this server, or E2B desktops. Browser tools speak Playwright to the desktop’s Chrome, or to a browser from Cloudflare, Browserbase, Browser Use or the self-hosted Playwright server.',
         <>Postgres through Kysely holds <C>users</C>, <C>model_configs</C>, <C>integrations</C>, <C>presets</C>, <C>templates</C>, <C>secrets</C>, <C>profiles</C>, <C>sessions</C>, <C>notebooks</C> and <C>events</C>; Mastra adds its <C>mastra_*</C> tables (memory, vectors with pgvector, traces).</>,
         'Runs that were going when the server stopped resume on start.',
       ]} />
@@ -178,7 +219,11 @@ pnpm build && pnpm start # http://127.0.0.1:3000`}</Code>
       <H>Could not start the desktop</H>
       <P>Check Docker is running, the image exists (<C>pnpm image</C>), and MAX_SESSIONS is not reached. The session closes as failed with the reason in its step log.</P>
       <H>Could not start the cloud browser</H>
-      <P>The reason comes from Cloudflare: a token problem (401/403) or a limit (429, too many browsers or the free plan’s daily browser time). The session closes as failed with the reason in its log.</P>
+      <P>The reason comes from the provider: credentials (401/403), no credit or spending cap (402, Browser Use), or a limit (429: too many browsers at once, or Cloudflare’s free-plan daily browser time). The session closes as failed with the reason in its log.</P>
+      <H>The Playwright server did not start</H>
+      <P>The first task pulls Microsoft’s Playwright image and fetches Playwright inside the container, which can take a few minutes. Check <C>docker logs desk-playwright</C>; it is ready when it prints “Listening on ws://0.0.0.0:3000/”.</P>
+      <H>E2B desktop errors</H>
+      <P>Check the API key with Test on the integration. E2B desktops have no browser tools; the agent uses web pages through the screen.</P>
       <H>Refusing to listen on 0.0.0.0</H>
       <P>Set APP_PASSWORD before exposing the app beyond localhost, and add the host name you use to ALLOWED_HOSTS (otherwise: Unknown host).</P>
     </>,

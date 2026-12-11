@@ -64,7 +64,7 @@ pm2 save`}</Code>
           {[
             ['Create the owner account', <>Open <code className="font-mono">/setup</code>, enter the setup code (your APP_PASSWORD), and choose your name, email and password. Invite the rest of the team from Team.</>],
             ['Add a model', 'On Models, add a configuration (Anthropic, OpenAI, Azure OpenAI, Gemini, Bedrock, Ollama Cloud or any OpenAI-compatible server) and press Test. The agent’s model must see images.'],
-            ['Optional: a Cloudflare browser', <>For browser-only tasks, add a Cloudflare browser on Integrations: the account ID and an API token with <strong className="text-foreground">Browser Run → Edit</strong>. Test opens and closes a real browser.</>],
+            ['Optional: a browser or an E2B desktop', <>For browser-only tasks, add a browser on Integrations: <strong className="text-foreground">Playwright (self-hosted)</strong> needs nothing; Cloudflare needs the account ID and a token with Browser Run → Edit; Browserbase and Browser Use need an API key. To run desktops on E2B, add your E2B API key. Test checks each with a real browser or desktop.</>],
             ['Start a task', 'Press New task, describe it, pick Desktop or Browser only, and watch. Answer its questions from the card it shows.'],
           ].map(([t, d], i) => (
             <li key={String(t)} className="rounded-2xl border bg-card p-6">

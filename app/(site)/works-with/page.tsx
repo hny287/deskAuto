@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
 
 export const metadata: Metadata = {
   title: 'Integrations · Desk',
-  description: 'The models, tools and cloud browsers Desk works with: seven model providers, MCP servers, web search, HTTP APIs and Cloudflare Browser Run.',
+  description: 'The models, tools, browsers and desktops Desk works with: seven model providers, MCP servers, web search, HTTP APIs, Cloudflare, Browserbase, Browser Use, self-hosted Playwright and E2B.',
 };
 
 const CONTROL: Record<string, [string, string]> = {
@@ -55,11 +55,20 @@ export default function WorksWith() {
         ]} />
       </Section>
 
-      <Section eyebrow="Cloud browsers" title="Cloudflare Browser Run, for browser-only tasks." intro="Add one Cloudflare browser per account or API key, then pick one in New task.">
-        <Tiles items={[
-          ['What you add', 'The account ID and an API token with the Browser Run → Edit permission (Read cannot start a browser).', <Globe key="i" />],
-          ['Window size', '1920×1080 by default, or 1600×900, 1440×900, 1366×768, 1280×800. Changeable later, for new tasks.', <Plug key="i" />],
-          ['Test', 'Opens a real browser on the account and closes it, and shows Cloudflare’s own error if it refuses.', <ShieldCheck key="i" />],
+      <Section eyebrow="Browsers" title="Four places to run a browser-only task." intro={<>Add as many as you like on Integrations, each with its own window size, then pick one in New task. <Link href="/docs/browser-runs" className="text-primary underline underline-offset-4">How browser runs work</Link>.</>}>
+        <Tiles cols="sm:grid-cols-2" items={[
+          ['Cloudflare Browser Run', 'An account ID and an API token with Browser Run → Edit (Read cannot start a browser). Watched as the page, refreshed every 2 s.', <Globe key="i" />],
+          ['Browserbase', 'An API key (project ID optional). Comes with Browserbase’s live view, embedded in the session, which you can take over.', <Globe key="i" />],
+          ['Browser Use', 'An API key from the Browser Use cloud. Comes with its live view, embedded in the session, which you can take over.', <Globe key="i" />],
+          ['Playwright (self-hosted)', 'No key: Desk runs one Playwright server container on your machine and gives every task its own fresh browser in it.', <Plug key="i" />],
+        ]} />
+        <p className="mt-4 text-sm text-muted-foreground">Test on each opens a real browser and closes it, and shows the provider’s own error if it refuses. When a task ends, its browser is ended at the provider so it stops billing.</p>
+      </Section>
+
+      <Section eyebrow="Desktops" title="This server, or E2B." intro={<>Desktop tasks run in a Docker container on your server by default. Add an E2B account to run them on E2B instead. <Link href="/docs/desktop" className="text-primary underline underline-offset-4">Compare them</Link>.</>}>
+        <Tiles cols="sm:grid-cols-2" items={[
+          ['This server (Docker)', 'Ubuntu 24.04 with GNOME at 1920×1080: screen, shell and browser tools on its Chrome, profiles that keep logins, take over in the live view.', <ShieldCheck key="i" />],
+          ['E2B', 'E2B’s desktop: Ubuntu 22.04 with XFCE at 1280×720. Screen and shell (no browser tools, no profiles); needs an E2B API key.', <Plug key="i" />],
         ]} />
       </Section>
 
