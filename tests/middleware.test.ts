@@ -24,6 +24,12 @@ test('sign-in, setup and invite pages and endpoints are open', async () => {
   expect((await middleware(at('http://127.0.0.1:3100/api/auth/me', {}, false))).status).toBe(401);
 });
 
+test('the public website is open without signing in', async () => {
+  for (const p of ['/welcome', '/product', '/benchmarks', '/docs', '/docs/mcp', '/get-started']) {
+    expect(passed(await middleware(at(`http://127.0.0.1:3100${p}`, {}, false))), p).toBe(true);
+  }
+});
+
 test('a valid cookie passes; a forged or foreign-key cookie does not', async () => {
   expect(passed(await middleware(at('http://127.0.0.1:3100/api/sessions')))).toBe(true);
   const forged = `${COOKIE}=${await signToken({ u: 'u1', v: 0 }, 'some-other-secret-value')}`;
