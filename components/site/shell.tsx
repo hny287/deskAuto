@@ -3,6 +3,7 @@ import { ArrowRight, Menu } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { NavLinks, ThemeToggle } from './nav';
 import { CopyButton } from './copy-button';
+import { AuroraBand, ParticleField, Spot } from './bits';
 
 /** The public site: what Desk is, how it works, how to run it. Signed-out visitors see it at "/". */
 export const NAV: [string, string][] = [
@@ -42,7 +43,8 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
 
       <main id="main">{children}</main>
 
-      <footer className="border-t bg-card">
+      <footer className="relative isolate overflow-hidden border-t bg-card">
+        <AuroraBand className="opacity-40 [mask-image:linear-gradient(to_bottom,black,transparent_75%)]" />
         <div className="mx-auto max-w-7xl px-6 py-14">
           <div className="flex flex-wrap items-center justify-between gap-6">
             <p className="font-display text-3xl font-bold tracking-tight">Give the agent a computer.</p>
@@ -64,7 +66,8 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
 /** A page's opening band. */
 export function PageHead({ eyebrow, title, children }: { eyebrow: string; title: string; children?: React.ReactNode }) {
   return (
-    <div className="border-b">
+    <div className="relative isolate overflow-hidden border-b">
+      <ParticleField />
       <section className="mx-auto max-w-7xl px-6 pb-16 pt-20">
         <p className="font-mono text-xs uppercase tracking-widest text-primary">{eyebrow}</p>
         <h1 className="mt-4 max-w-4xl text-5xl font-bold leading-[1.05] md:text-6xl">{title}</h1>
@@ -92,11 +95,11 @@ export function Tiles({ items, cols = 'sm:grid-cols-2 lg:grid-cols-3' }: { items
   return (
     <div className={`grid gap-3 ${cols}`}>
       {items.map(([t, d, icon]) => (
-        <div key={t} className="rounded-2xl border bg-card p-6">
+        <Spot key={t}>
           {icon && <div className="mb-4 grid size-10 place-items-center rounded-xl bg-primary/12 text-primary [&_svg]:size-5">{icon}</div>}
           <h3 className="font-display text-xl font-semibold">{t}</h3>
           <div className="mt-2 text-sm leading-relaxed text-muted-foreground">{d}</div>
-        </div>
+        </Spot>
       ))}
     </div>
   );

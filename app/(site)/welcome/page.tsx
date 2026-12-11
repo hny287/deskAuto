@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Code, Section, Tiles } from '@/components/site/shell';
 import { ArtifactVisual, MetricsVisual, ProductFrame, QuestionVisual, RunsOn, TraceVisual } from '@/components/site/visuals';
 import { PROVIDERS } from '@/lib/providers/catalog';
+import { Count, Gradient, HeroRays, Shiny, Spot } from '@/components/site/bits';
 
 export const metadata: Metadata = {
   title: 'Desk: agents with their own computers',
@@ -35,11 +36,13 @@ export default function Home() {
   return (
     <>
       {/* Hero */}
+      <div className="relative isolate">
+      <HeroRays />
       <section className="mx-auto grid max-w-7xl gap-12 px-6 pb-20 pt-16 lg:pt-24">
         <div className="grid items-end gap-8 lg:grid-cols-[1.6fr_1fr]">
           <div>
-            <p className="font-mono text-xs uppercase tracking-widest text-primary">Computer-use agent · self-hosted</p>
-            <h1 className="mt-5 text-5xl font-extrabold leading-[1.02] tracking-tight md:text-7xl">Give the agent a computer.<br /><span className="text-primary">Get the work done.</span></h1>
+            <p className="font-mono text-xs uppercase tracking-widest"><Shiny>Computer-use agent · self-hosted</Shiny></p>
+            <h1 className="mt-5 text-5xl font-extrabold leading-[1.02] tracking-tight md:text-7xl">Give the agent a computer.<br /><Gradient>Get the work done.</Gradient></h1>
           </div>
           <div>
             <p className="text-lg leading-relaxed text-muted-foreground">Desk gives every task its own Linux desktop, or a browser in the cloud. The agent works until it is done; you watch, answer its questions with a tap, and see everything it did.</p>
@@ -52,13 +55,14 @@ export default function Home() {
         <ProductFrame />
         <p className="-mt-6 text-center text-xs text-muted-foreground">The session screen, drawn with the app’s own components. Example session; the desktop is a real Desk desktop.</p>
       </section>
+      </div>
 
       {/* Facts */}
       <section className="border-y bg-card/60">
         <dl className="mx-auto grid max-w-7xl gap-px px-6 sm:grid-cols-2 lg:grid-cols-4">
           {facts.map(([n, t]) => (
             <div key={t} className="py-10 pr-6">
-              <dt className="font-display text-5xl font-extrabold tracking-tight text-primary">{n}</dt>
+              <dt className="font-display text-5xl font-extrabold tracking-tight text-primary"><Count value={n} /></dt>
               <dd className="mt-2 text-sm leading-relaxed text-muted-foreground">{t}</dd>
             </div>
           ))}
@@ -68,11 +72,11 @@ export default function Home() {
       <Section id="tour" eyebrow="How it works" title="From a sentence to a finished task, while you watch.">
         <ol className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
           {steps.map(([t, d], i) => (
-            <li key={t} className="rounded-2xl border bg-card p-6">
+            <li key={t}><Spot className="h-full">
               <span className="font-mono text-sm text-primary">0{i + 1}</span>
               <h3 className="mt-3 font-display text-xl font-semibold">{t}</h3>
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{d}</p>
-            </li>
+            </Spot></li>
           ))}
         </ol>
       </Section>
