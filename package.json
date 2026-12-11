@@ -1,15 +1,36 @@
 {
-  "name": "cua",
+  "name": "deskauto",
   "version": "0.1.0",
+  "description": "Open-source, self-hosted computer-use agents: give an AI agent its own Linux desktop or a browser, watch it work live, answer its questions, and see every step it took.",
+  "homepage": "https://github.com/hny287/deskAuto#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hny287/deskAuto.git"
+  },
+  "bugs": {
+    "url": "https://github.com/hny287/deskAuto/issues"
+  },
+  "license": "GPL-3.0-only",
+  "keywords": [
+    "computer-use",
+    "ai-agent",
+    "browser-automation",
+    "desktop-automation",
+    "mastra",
+    "mcp",
+    "playwright",
+    "self-hosted",
+    "human-in-the-loop"
+  ],
   "private": true,
   "scripts": {
-    "dev": "node server.mjs --dev",
-    "build": "next build --turbopack",
-    "start": "NODE_ENV=production node server.mjs",
+    "dev": "NEXT_TELEMETRY_DISABLED=1 MASTRA_TELEMETRY_DISABLED=1 node server.mjs --dev",
+    "build": "NEXT_TELEMETRY_DISABLED=1 MASTRA_TELEMETRY_DISABLED=1 next build --turbopack",
+    "start": "NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 MASTRA_TELEMETRY_DISABLED=1 node server.mjs",
     "lint": "eslint",
     "test": "vitest run",
     "image": "docker build -t cua-desktop:latest docker/desktop",
-    "eval": "tsx --env-file-if-exists=.env scripts/eval.mts"
+    "eval": "NEXT_TELEMETRY_DISABLED=1 MASTRA_TELEMETRY_DISABLED=1 tsx --env-file-if-exists=.env scripts/eval.mts"
   },
   "dependencies": {
     "@ai-sdk/amazon-bedrock": "^5.0.151",

@@ -79,7 +79,7 @@ describe('cache breakpoint', () => {
 
 it('an empty screenshot becomes text, so the provider does not reject the whole prompt', () => {
   const img = (data: string) => ({ role: 'tool', content: [{ type: 'tool-result', toolCallId: 'c', output: { type: 'content', value: [{ type: 'text', text: 'x' }, { type: 'media', data, mediaType: 'image/png' }] } }] });
-  const [bad] = dropEmptyImages([img('')]) as any;
+  const [bad] = dropEmptyImages([img('')]) as unknown as { content: { output: unknown }[] }[];
   expect(bad.content[0].output).toEqual({ type: 'text', value: '[screenshot failed]' });
   const ok = [img('AAAA')];
   expect(dropEmptyImages(ok)).toEqual(ok);

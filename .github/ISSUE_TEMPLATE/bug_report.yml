@@ -1,0 +1,61 @@
+name: Bug report
+description: Something in DeskAuto doesn't work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Never paste API keys, `.env` contents, Vault values, or screenshots that show secrets.** Redact anything sensitive.
+        Security problem? Use [private reporting](https://github.com/hny287/deskAuto/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. New task on a Docker desktop with …
+        2. The agent …
+        3. The step log shows …
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Desktops (Docker or E2B)
+        - Browser-only runs (Cloudflare, Browserbase, Browser Use, Playwright)
+        - The agent, its tools and prompts
+        - Asking, approvals and the Vault
+        - Memory and the notebook
+        - Traces, metrics and costs
+        - Models and providers
+        - Integrations
+        - MCP server and API keys
+        - Sign-in, teams and roles
+        - Installation and configuration
+        - Website and docs
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: e.g. 0.1.0 or the output of git rev-parse --short HEAD
+  - type: input
+    id: model
+    attributes:
+      label: Model (if the agent was involved)
+      placeholder: e.g. anthropic:claude-sonnet-5-5
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or step log (redacted)
+      render: text

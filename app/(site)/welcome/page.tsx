@@ -26,7 +26,7 @@ const steps: [string, string][] = [
   ['It shows the result', 'A table, a chart, cards or the file it made, right in the chat. Every step stays in the trace.'],
 ];
 
-const install = `git clone <your DeskAuto repository> desk && cd desk
+const install = `git clone https://github.com/hny287/deskAuto.git deskauto && cd deskauto
 cp .env.example .env          # APP_SECRET, DATABASE_URL (Postgres 16 + pgvector)
 pnpm install
 pnpm image                    # the desktop image: Ubuntu 24.04 GNOME, Chrome, LibreOffice

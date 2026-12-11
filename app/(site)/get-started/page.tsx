@@ -29,7 +29,7 @@ export default function GetStarted() {
       </PageHead>
 
       <Section title="1. Install" intro="Get the code, configure it, build the desktop image and the app.">
-        <Code>{`git clone <your DeskAuto repository> desk && cd desk
+        <Code>{`git clone https://github.com/hny287/deskAuto.git deskauto && cd deskauto
 cp .env.example .env     # set APP_SECRET, APP_PASSWORD and DATABASE_URL
 pnpm install
 pnpm image               # builds cua-desktop: Ubuntu 24.04 GNOME, Chrome, LibreOffice, noVNC (first time ~4 minutes)

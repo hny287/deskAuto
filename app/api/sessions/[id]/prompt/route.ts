@@ -1,7 +1,6 @@
 import { buildAgent } from '@/lib/agent';
 import { instructionsFor } from '@/lib/notebook';
 import { assemblePrompt, defaultPreset, getPreset } from '@/lib/prompts';
-import { getSession } from '@/lib/sessions';
 import { HttpError, route } from '@/lib/http';
 import { requireUser } from '@/lib/auth';
 import { ownSession } from '@/lib/sessions';

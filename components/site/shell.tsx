@@ -52,9 +52,10 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
             <Button asChild size="lg"><Link href="/get-started">Get started <ArrowRight /></Link></Button>
           </div>
           <div className="mt-12 flex flex-wrap justify-between gap-4 border-t pt-6 text-sm text-muted-foreground">
-            <span className="flex items-center gap-3"><Wordmark className="text-base text-foreground" /> Agents with their own computers · self-hosted</span>
+            <span className="flex flex-wrap items-center gap-3"><Wordmark className="text-base text-foreground" /> Agents with their own computers · open source (GPL-3.0) · self-hosted</span>
             <nav aria-label="Footer" className="flex flex-wrap gap-6">
               {NAV.map(([href, label]) => <Link key={href} href={href} className="hover:text-foreground">{label}</Link>)}
+              <a href="https://github.com/hny287/deskAuto" target="_blank" rel="noopener noreferrer" className="hover:text-foreground">GitHub</a>
               <Link href="/login" className="hover:text-foreground">Sign in</Link>
             </nav>
           </div>

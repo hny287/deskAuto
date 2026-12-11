@@ -8,6 +8,9 @@ import { readCookie, verifyToken } from './server/token.mjs';
 
 // Read .env first (Node's built-in loader; variables already set win), so PORT, HOST and APP_PASSWORD apply here.
 try { process.loadEnvFile('.env'); } catch { /* no .env file */ }
+// No telemetry: Next.js and Mastra both report usage by default (Mastra to PostHog) unless told not to.
+process.env.NEXT_TELEMETRY_DISABLED ??= '1';
+process.env.MASTRA_TELEMETRY_DISABLED ??= '1';
 
 const dev = process.argv.includes('--dev');
 const port = Number(process.env.PORT) || 3000;
