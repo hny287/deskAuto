@@ -13,9 +13,21 @@ describe('browser-only sessions', () => {
     expect(assemblePrompt({}).startsWith(BASE_PROMPT)).toBe(true);
   });
 
-  it('cannot start until Cloudflare is set up', async () => {
-    delete process.env.CF_ACCOUNT_ID; delete process.env.CF_API_TOKEN;
+  it('cannot start until a Cloudflare browser integration exists', async () => {
     const { createSession } = await import('@/lib/sessions');
     await expect(createSession({ userId: 'u1', kind: 'browser' })).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('Cloudflare browsers are integrations: validated, several allowed, the token sealed, chosen by id', async () => {
+    const { saveIntegration, browserAccount, viewIntegration, integrationTools } = await import('@/lib/integrations');
+    const acct = 'a'.repeat(32);
+    await expect(saveIntegration({ kind: 'browser', name: 'Bad', config: { provider: 'cloudflare', accountId: 'nope' }, secrets: { apiKey: 't' } })).rejects.toMatchObject({ status: 400 });
+    await expect(saveIntegration({ kind: 'browser', name: 'No token', config: { provider: 'cloudflare', accountId: acct } })).rejects.toMatchObject({ status: 400 });
+    const one = await saveIntegration({ kind: 'browser', name: 'CF main', config: { provider: 'cloudflare', accountId: acct }, secrets: { apiKey: 'tok-main' } });
+    const two = await saveIntegration({ kind: 'browser', name: 'CF client', config: { provider: 'cloudflare', accountId: 'b'.repeat(32) }, secrets: { apiKey: 'tok-client' } });
+    expect(await browserAccount()).toMatchObject({ id: one.id, token: 'tok-main' }); // default: the first
+    expect(await browserAccount(two.id)).toMatchObject({ id: two.id, accountId: 'b'.repeat(32), token: 'tok-client' });
+    expect(JSON.stringify(viewIntegration(two))).not.toContain('tok-client');
+    expect(Object.keys(await integrationTools(undefined, { events: { push() {} } } as never))).toEqual([]); // a runtime, not agent tools
   });
 });

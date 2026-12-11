@@ -19,7 +19,7 @@ import { renderTemplate, templateVars } from '@/lib/templates';
 export { AUTONOMY, type Autonomy } from '@/lib/autonomy';
 
 type Option = { id: string; name: string };
-type Lists = { profiles: { name: string; notes: string }[]; presets: (Option & { isDefault?: boolean })[]; models: (Option & { vision: boolean; enabled: boolean })[]; integrations: (Option & { enabled: boolean })[]; templates: (Option & { body: string })[] };
+type Lists = { profiles: { name: string; notes: string }[]; presets: (Option & { isDefault?: boolean })[]; models: (Option & { vision: boolean; enabled: boolean })[]; integrations: (Option & { enabled: boolean; kind: string })[]; templates: (Option & { body: string })[] };
 const AUTO = '__auto';
 
 /** Start a task: a fresh desktop with the chosen profile, preset and model, then the task itself. */
@@ -35,7 +35,7 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
   const [autonomy, setAutonomy] = useState<Autonomy>('blocked');
   // Where it runs: a full desktop, or only a Cloudflare headless browser (when CF_* is set up on the server).
   const [kind, setKind] = useState<'desktop' | 'browser'>('desktop');
-  const [browserReady, setBrowserReady] = useState(false);
+  const [browserId, setBrowserId] = useState('');
   // A template's {{blanks}}: one field each; the task is only sent once all are filled in.
   const [vars, setVars] = useState<Record<string, string>>({});
   const blanks = templateVars(task);
@@ -45,7 +45,6 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
   useEffect(() => {
     if (!open) return;
     setTask(defaults?.task ?? ''); setProfile(defaults?.profile ?? ''); setVars({}); setKind('desktop');
-    void fetch('/api/sessions').then((r) => setBrowserReady(r.headers.get('x-browser-runs') === '1'), () => {});
     void Promise.all([
       api<Lists['profiles']>('/api/profiles').catch(() => []),
       api<{ presets: Lists['presets']; templates: Lists['templates'] }>('/api/prompts').catch(() => ({ presets: [], templates: [] })),
@@ -54,7 +53,8 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
     ]).then(([profiles, prompts, models, ints]) => {
       setLists({ profiles, presets: prompts.presets, templates: prompts.templates, models, integrations: ints });
       setPreset(prompts.presets.find((p) => p.isDefault)?.id ?? AUTO);
-      setIntegrations(ints.filter((i) => i.enabled).map((i) => i.id));
+      setIntegrations(ints.filter((i) => i.enabled && i.kind !== 'browser').map((i) => i.id));
+      setBrowserId(ints.find((i) => i.enabled && i.kind === 'browser')?.id ?? '');
     });
   }, [open, defaults?.task, defaults?.profile]);
 
@@ -67,6 +67,7 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
         title: (lists?.templates.find((t) => t.body === task)?.name ?? text.split(/\s+/).slice(0, 7).join(' ')).replace(/^#+\s*/, ''),
         profile: kind === 'desktop' ? profile.trim() || undefined : undefined,
         kind,
+        browserId: kind === 'browser' ? browserId || undefined : undefined,
         presetId: preset === AUTO ? undefined : preset,
         modelConfigId: model === AUTO ? undefined : model,
         integrationIds: integrations ?? undefined,
@@ -80,6 +81,10 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
     } finally { setBusy(false); }
   }
 
+  // Cloudflare browsers are integrations too; they are where a browser-only task runs, not tools to pick below.
+  const browsers = (lists?.integrations ?? []).filter((i) => i.enabled && i.kind === 'browser');
+  const browserReady = browsers.length > 0;
+  const tools = (lists?.integrations ?? []).filter((i) => i.enabled && i.kind !== 'browser');
   const visionModels = (lists?.models ?? []).filter((m) => m.vision && m.enabled);
   return (
     <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
@@ -126,10 +131,20 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
               </FieldLabel>
               <FieldLabel htmlFor="kind-browser" className={cn('rounded-xl border bg-card p-3', !browserReady && 'opacity-60')}>
                 <RadioGroupItem id="kind-browser" value="browser" disabled={!browserReady} />
-                <span className="grid gap-0.5"><span className="font-semibold">Browser only (Cloudflare)</span><span className="text-xs font-normal text-muted-foreground">{browserReady ? 'A headless browser in the cloud, for web tasks. Closes when the task is done.' : 'Not set up: add CF_ACCOUNT_ID and CF_API_TOKEN to the server\'s .env.'}</span></span>
+                <span className="grid gap-0.5"><span className="font-semibold">Browser only (Cloudflare)</span><span className="text-xs font-normal text-muted-foreground">{browserReady ? 'A headless browser in the cloud, for web tasks. Closes when the task is done.' : 'Not set up: add a Cloudflare browser on the Integrations page.'}</span></span>
               </FieldLabel>
             </RadioGroup>
           </Field>
+          {kind === 'browser' && browsers.length > 1 && (
+            <Field>
+              <FieldLabel>Cloudflare browser</FieldLabel>
+              <Select value={browserId} onValueChange={setBrowserId}>
+                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>{browsers.map((b) => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>)}</SelectContent>
+              </Select>
+              <FieldDescription>Which account and key this task runs on.</FieldDescription>
+            </Field>
+          )}
           <div className="grid gap-4 sm:grid-cols-2">
             {kind === 'desktop' && <Field>
               <FieldLabel htmlFor="profile">Profile</FieldLabel>
@@ -159,10 +174,10 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
               </Select>
               <FieldDescription>Only models that can see the screen.</FieldDescription>
             </Field>
-            {!!lists?.integrations.filter((i) => i.enabled).length && (
+            {!!tools.length && (
               <FieldSet>
                 <FieldLegend variant="label">Integrations</FieldLegend>
-                {lists.integrations.filter((i) => i.enabled).map((i) => (
+                {tools.map((i) => (
                   <label key={i.id} className="flex items-center gap-2 text-sm">
                     <Checkbox checked={integrations?.includes(i.id)} onCheckedChange={(c) => setIntegrations((x) => (c ? [...(x ?? []), i.id] : (x ?? []).filter((y) => y !== i.id)))} />
                     {i.name}

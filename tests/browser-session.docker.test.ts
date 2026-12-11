@@ -6,7 +6,11 @@ import { MockLanguageModelV4 } from 'ai/test';
 const g = globalThis as typeof globalThis & { __cdp?: string };
 vi.mock('@/lib/sandbox/cloud-browser', async () => {
   const real = await vi.importActual<typeof import('@/lib/sandbox/cloud-browser')>('@/lib/sandbox/cloud-browser');
-  return { ...real, cloudBrowserReady: () => true, CloudBrowser: class extends real.CloudBrowser { constructor() { super({ endpoint: g.__cdp }); } } };
+  return { ...real, CloudBrowser: class extends real.CloudBrowser { constructor() { super({ endpoint: g.__cdp! }); } } };
+});
+vi.mock('@/lib/integrations', async () => {
+  const real = await vi.importActual<typeof import('@/lib/integrations')>('@/lib/integrations');
+  return { ...real, browserAccount: async () => ({ id: 'cf1', name: 'Cloudflare', accountId: 'x', token: 'y' }) };
 });
 
 // A scripted model: open a page, look at it, finish.
@@ -63,7 +67,7 @@ describe.skipIf(!process.env.DOCKER_TESTS)('browser-only session (CDP browser, s
     expect(ev().some((e) => e.type === 'text' && e.delta.includes('42 EUR'))).toBe(true);
 
     expect(getSession(s.id)).toBeUndefined(); // finished: the session closed itself
-    expect(await loadRun(s.id)).toMatchObject({ kind: 'browser', status: 'idle' });
+    expect(await loadRun(s.id)).toMatchObject({ kind: 'browser', browserId: 'cf1', status: 'idle' });
     expect((await loadRun(s.id))?.closedAt).toBeTruthy();
     // and the remote browser was really ended (Browser.close), not just disconnected
     const { chromium } = await import('playwright-core');

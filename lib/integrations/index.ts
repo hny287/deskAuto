@@ -1,5 +1,6 @@
 /**
- * Integrations the agent can call beside the desktop: MCP servers, web search, HTTP APIs.
+ * Integrations the agent can call beside the desktop: MCP servers, web search, HTTP APIs; and the cloud
+ * browsers (Cloudflare Browser Run accounts) that browser-only sessions run on.
  * Secrets are sealed at rest and never returned to the browser. Tools that change something
  * wait for approval unless the integration marks them auto.
  */
@@ -16,12 +17,14 @@ import { httpTool } from './http';
 import { readWebpage, webSearch, type SearchProvider } from './web';
 import { isWriteTool } from './write-tools';
 import { defaultApproval, type Autonomy } from '../autonomy';
+import { CloudBrowser } from '../sandbox/cloud-browser';
 
-export type IntegrationKind = 'mcp' | 'search' | 'http';
+export type IntegrationKind = 'mcp' | 'search' | 'http' | 'browser';
+export type BrowserSettings = { provider: 'cloudflare'; accountId: string };
 export type McpSettings = { transport: 'http'; url: string } | { transport: 'stdio'; command: string; args: string[] };
 export type IntegrationConfig = {
   id: string; kind: IntegrationKind; name: string; slug: string; enabled: boolean;
-  config: McpSettings | { provider: SearchProvider } | { baseUrl: string; methods: string[]; description: string };
+  config: McpSettings | { provider: SearchProvider } | { baseUrl: string; methods: string[]; description: string } | BrowserSettings;
   /** sealed JSON: { headers?, apiKey?, env? } */
   secrets: string;
   disabledTools: string[];
@@ -57,12 +60,18 @@ export async function saveIntegration(i: IntegrationInput & { id?: string }): Pr
   const prev = i.id ? all.find((x) => x.id === i.id) : undefined;
   if (i.id && !prev) throw new HttpError(404, 'No such integration.');
   const kind = i.kind ?? prev?.kind;
-  if (!kind || !['mcp', 'search', 'http'].includes(kind)) throw new HttpError(400, 'kind must be mcp, search or http.');
+  if (!kind || !['mcp', 'search', 'http', 'browser'].includes(kind)) throw new HttpError(400, 'kind must be mcp, search, http or browser.');
   const name = i.name?.trim() || prev?.name || kind;
   const slug = slugify(i.slug ?? prev?.slug ?? name);
   if (all.some((x) => x.slug === slug && x.id !== prev?.id)) throw new HttpError(409, `Another integration already uses the name "${slug}".`);
   const config = (i.config ?? prev?.config) as IntegrationConfig['config'] | undefined;
   if (!config) throw new HttpError(400, 'config is required.');
+  if (kind === 'browser') {
+    const accountId = String((config as BrowserSettings).accountId ?? '').trim();
+    if (!/^[0-9a-f]{32}$/i.test(accountId)) throw new HttpError(400, 'The Cloudflare account ID is 32 hex characters (dashboard → Account home → Account ID).');
+    if (!prev && !i.secrets?.apiKey?.trim()) throw new HttpError(400, 'An API token with the "Browser Rendering - Edit" permission is required.');
+    Object.assign(config, { provider: 'cloudflare', accountId });
+  }
   const merged: Secrets = { ...(prev ? secretsOf(prev) : {}) };
   if (i.secrets?.apiKey?.trim()) merged.apiKey = i.secrets.apiKey.trim();
   if (i.secrets?.headers) merged.headers = { ...merged.headers, ...Object.fromEntries(Object.entries(i.secrets.headers).filter(([, v]) => v.trim())) };
@@ -141,9 +150,18 @@ async function toolsOf(c: IntegrationConfig): Promise<{ name: string; tool: AnyT
   return [{ name: tool.id, tool, write: h.methods.some((m) => m.toUpperCase() !== 'GET') }];
 }
 
+/** A cloud browser account for a browser-only session: the one asked for, else the first enabled one. */
+export async function browserAccount(id?: string): Promise<{ id: string; name: string; accountId: string; token: string } | null> {
+  const all = (await listIntegrations()).filter((c) => c.kind === 'browser' && c.enabled);
+  const c = (id && all.find((x) => x.id === id)) || all[0];
+  const token = c && secretsOf(c).apiKey;
+  return c && token ? { id: c.id, name: c.name, accountId: (c.config as BrowserSettings).accountId, token } : null;
+}
+
 /** Tools for a session: the chosen integrations (all enabled ones when none were chosen), gated where they change things. */
 export async function integrationTools(ids: string[] | undefined, owner: Owner, autonomy: Autonomy = 'blocked'): Promise<Record<string, AnyTool>> {
-  const all = (await listIntegrations()).filter((c) => c.enabled && (!ids || ids.includes(c.id)));
+  // cloud browsers are where a session runs, not tools
+  const all = (await listIntegrations()).filter((c) => c.enabled && c.kind !== 'browser' && (!ids || ids.includes(c.id)));
   const out: Record<string, AnyTool> = {};
   for (const c of all) {
     try {
@@ -162,6 +180,12 @@ export async function integrationTools(ids: string[] | undefined, owner: Owner, 
 export async function probe(id: string): Promise<{ ok: boolean; tools: { name: string; description: string; write: boolean }[]; error?: string }> {
   const c = (await listIntegrations()).find((x) => x.id === id);
   if (!c) throw new HttpError(404, 'No such integration.');
+  if (c.kind === 'browser') { // open a real browser on the account and close it again
+    const a = await browserAccount(c.id);
+    if (!a) return { ok: false, tools: [], error: 'Enable this browser and give it an API token.' };
+    const cb = new CloudBrowser({ accountId: a.accountId, token: a.token });
+    try { await cb.get(); return { ok: true, tools: [] }; } catch (e) { return { ok: false, tools: [], error: (e as Error).message }; } finally { await cb.destroy(); }
+  }
   try {
     const tools = await toolsOf(c);
     return { ok: true, tools: tools.map((t) => ({ name: t.name, description: String(t.tool.description ?? '').slice(0, 300), write: t.write })) };

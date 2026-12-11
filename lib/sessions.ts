@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { DockerDesktopSandbox, dockerClient } from './sandbox/docker';
-import { CloudBrowser, cloudBrowserReady } from './sandbox/cloud-browser';
+import { CloudBrowser } from './sandbox/cloud-browser';
+import { browserAccount } from './integrations';
 import { EventBuffer } from './events';
 import { HttpError } from './http';
 import { appendEvent, loadRun, saveRun, scrubEvents, updateRun } from './persist';
@@ -28,6 +29,8 @@ export type Session = {
   kind: SessionKind;
   sandbox?: DockerDesktopSandbox;
   cloud?: CloudBrowser;
+  /** the "Cloudflare browser" integration a browser session runs on */
+  browserId?: string;
   events: EventBuffer;
   screenshots: Map<string, Buffer>;
   lastActiveAt: number;
@@ -46,7 +49,7 @@ export type Session = {
   sensitive?: Set<string>;
 };
 
-export type NewSession = { userId?: string; title?: string; profile?: string; presetId?: string; modelConfigId?: string; integrationIds?: string[]; autonomy?: Autonomy; kind?: SessionKind };
+export type NewSession = { userId?: string; title?: string; profile?: string; presetId?: string; modelConfigId?: string; integrationIds?: string[]; autonomy?: Autonomy; kind?: SessionKind; browserId?: string };
 
 // The map lives on globalThis so dev hot reload keeps live desktops attached.
 type State = { sessions: Map<string, Session>; reaper?: ReturnType<typeof setInterval> };
@@ -73,9 +76,10 @@ export function setStatus(s: Session, status: SessionStatus) {
 export async function createSession(i: NewSession, restore?: { id: string; history: SessionEvent[]; reason?: 'reopened' | 'resumed' }): Promise<Session> {
   if (sessions.size >= maxSessions()) throw new HttpError(429, `At most ${maxSessions()} desktops can run at once (MAX_SESSIONS).`);
   const kind: SessionKind = i.kind === 'browser' ? 'browser' : 'desktop';
+  const account = kind === 'browser' ? await browserAccount(i.browserId) : null;
   if (kind === 'browser') {
-    if (!cloudBrowserReady()) throw new HttpError(400, 'Browser runs are not set up: add CF_ACCOUNT_ID and CF_API_TOKEN (Browser Rendering - Edit) to .env.');
-    i = { ...i, profile: undefined }; // profiles are Chrome profiles on a desktop; a cloud browser starts clean
+    if (!account) throw new HttpError(400, 'No cloud browser is set up: add a Cloudflare browser on the Integrations page.');
+    i = { ...i, profile: undefined, browserId: account.id }; // profiles are Chrome profiles on a desktop; a cloud browser starts clean
   }
   if (i.profile && listSessions().some((x) => x.profile === i.profile)) {
     throw new HttpError(409, `A desktop is already open on the "${i.profile}" profile. Two desktops cannot share one profile.`);
@@ -84,8 +88,8 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
   const s: Session = {
     id, userId: i.userId, title: i.title?.trim() || 'Untitled session', status: 'starting',
     profile: i.profile, presetId: i.presetId, modelConfigId: i.modelConfigId, integrationIds: i.integrationIds,
-    kind,
-    ...(kind === 'browser' ? { cloud: new CloudBrowser() } : { sandbox: new DockerDesktopSandbox({ sessionId: id, profile: i.profile }) }),
+    kind, browserId: i.browserId,
+    ...(account ? { cloud: new CloudBrowser({ accountId: account.accountId, token: account.token }) } : { sandbox: new DockerDesktopSandbox({ sessionId: id, profile: i.profile }) }),
     events: new EventBuffer(restore?.history), screenshots: new Map(), lastActiveAt: Date.now(),
   };
   // Screenshots withheld after type_secret stay withheld after a restart.
@@ -100,7 +104,7 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
     await saveRun({
       sessionId: id, userId: s.userId ?? null, title: s.title, profile: s.profile ?? null, presetId: s.presetId ?? null, modelConfigId: s.modelConfigId ?? null,
       integrationIds: s.integrationIds ?? null, instructions: s.instructions ?? '', goal: prev?.goal ?? null, status: 'starting', steps: prev?.steps ?? 0,
-      autonomy: s.autonomy ?? null, kind,
+      autonomy: s.autonomy ?? null, kind, browserId: s.browserId ?? null,
     });
     if (s.profile) await touchProfile(s.userId, s.profile);
   } catch (e) {

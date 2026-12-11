@@ -16,14 +16,14 @@ import { PageHeader } from '@/components/desk/top-bar';
 import { api } from '@/lib/client';
 import { cn } from '@/lib/utils';
 
-type Kind = 'mcp' | 'search' | 'http';
+type Kind = 'mcp' | 'search' | 'http' | 'browser';
 type View = {
   id: string; kind: Kind; name: string; slug: string; enabled: boolean; config: Record<string, unknown>;
   disabledTools: string[]; approval: Record<string, 'ask' | 'auto'>; secretsSet: { headers: string[]; apiKey: boolean; env: string[] };
 };
 type ToolInfo = { name: string; description: string; write: boolean };
 type Probe = { ok: boolean; tools: ToolInfo[]; error?: string };
-const KIND: Record<Kind, string> = { mcp: 'MCP server', search: 'Web search', http: 'HTTP API' };
+const KIND: Record<Kind, string> = { mcp: 'MCP server', search: 'Web search', http: 'HTTP API', browser: 'Cloudflare browser' };
 
 function AddDialog({ kind, onClose }: { kind: Kind | null; onClose: (saved: boolean) => void }) {
   const [transport, setTransport] = useState('http');
@@ -39,6 +39,7 @@ function AddDialog({ kind, onClose }: { kind: Kind | null; onClose: (saved: bool
       config: transport === 'stdio' ? { transport: 'stdio', command: v('command'), args: v('args') ? v('args').split(/\s+/) : [] } : { transport: 'http', url: v('url') },
       secrets: transport === 'stdio' ? { env: v('envName') ? { [v('envName')]: v('envValue') } : undefined } : { headers: header },
     } : kind === 'search' ? { kind, name: v('name') || 'Web', config: { provider }, secrets: { apiKey: v('apiKey') || undefined } }
+      : kind === 'browser' ? { kind, name: v('name') || 'Cloudflare', config: { provider: 'cloudflare', accountId: v('accountId') }, secrets: { apiKey: v('apiKey') } }
       : { kind, name: v('name'), config: { baseUrl: v('baseUrl'), methods: f.getAll('methods').map(String), description: v('description') }, secrets: { headers: header } };
     setBusy(true);
     try { await api('/api/integrations', { method: 'POST', json: body }); toast.success('Integration added'); onClose(true); }
@@ -52,7 +53,7 @@ function AddDialog({ kind, onClose }: { kind: Kind | null; onClose: (saved: bool
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader><DialogTitle className="font-display text-xl">New {kind && KIND[kind]}</DialogTitle></DialogHeader>
         <form id="add-integration" onSubmit={add} className="grid gap-4">
-          <F id="name" label="Name" placeholder={kind === 'mcp' ? 'GitHub' : kind === 'search' ? 'Web' : 'Billing API'} required={kind !== 'search'} />
+          <F id="name" label="Name" placeholder={kind === 'mcp' ? 'GitHub' : kind === 'search' ? 'Web' : kind === 'browser' ? 'Cloudflare (main account)' : 'Billing API'} required={kind !== 'search' && kind !== 'browser'} />
           {kind === 'mcp' && (<>
             <Field><FieldLabel>Connection</FieldLabel>
               <Select value={transport} onValueChange={setTransport}><SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
@@ -71,6 +72,11 @@ function AddDialog({ kind, onClose }: { kind: Kind | null; onClose: (saved: bool
               <Select value={provider} onValueChange={setProvider}><SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>{[['duckduckgo', 'DuckDuckGo (no key)'], ['tavily', 'Tavily'], ['brave', 'Brave'], ['serper', 'Serper'], ['exa', 'Exa']].map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent></Select></Field>
             {provider !== 'duckduckgo' && <F id="apiKey" label="API key" type="password" />}
+          </>)}
+          {kind === 'browser' && (<>
+            <F id="accountId" label="Account ID" placeholder="32 hex characters" required pattern="[0-9a-fA-F]{32}" className="font-mono" />
+            <F id="apiKey" label="API token" type="password" required />
+            <FieldDescription>Browser-only tasks run on this account’s Cloudflare Browser Run. Create a custom token with the “Browser Rendering – Edit” permission; the account ID is on the dashboard’s Account home. Add one per account or key, then pick one in New task.</FieldDescription>
           </>)}
           {kind === 'http' && (<>
             <F id="baseUrl" label="Base URL" placeholder="https://api.example.com/v1" required className="font-mono" />
@@ -132,28 +138,29 @@ export default function IntegrationsPage() {
               className={cn('flex items-center gap-3 rounded-xl border border-transparent px-3 py-2.5 text-left', selected === i.id && 'border-border bg-muted')}>
               <span aria-hidden className={cn('size-2 rounded-full', tone)} />
               <span className="grid min-w-0 flex-1"><span className="truncate font-semibold">{i.name}</span><span className="text-xs text-muted-foreground">{KIND[i.kind]}</span></span>
-              {pr && pr !== 'running' && pr.ok && <span className="font-mono text-xs text-muted-foreground">{pr.tools.length}</span>}
+              {pr && pr !== 'running' && pr.ok && i.kind !== 'browser' && <span className="font-mono text-xs text-muted-foreground">{pr.tools.length}</span>}
             </button>
           );
         })}
         {items && !items.length && <p className="p-2 text-sm text-muted-foreground">No integrations yet.</p>}
         </div>
         <div className="mt-2 flex flex-wrap gap-1.5">
-          {(['mcp', 'search', 'http'] as Kind[]).map((k) => <Button key={k} size="sm" variant="outline" className="border-dashed" onClick={() => setAdding(k)}><Plus />{KIND[k]}</Button>)}
+          {(['mcp', 'search', 'http', 'browser'] as Kind[]).map((k) => <Button key={k} size="sm" variant="outline" className="border-dashed" onClick={() => setAdding(k)}><Plus />{KIND[k]}</Button>)}
         </div>
       </nav>
       <main className="flex min-w-0 flex-[999_1_600px] flex-col gap-4">
         {current ? (<>
-          <PageHeader title={current.name} description={<span className="font-mono text-xs">{KIND[current.kind]} · {String(current.config.url ?? current.config.baseUrl ?? current.config.command ?? current.config.provider ?? '')}</span>}>
+          <PageHeader title={current.name} description={<span className="font-mono text-xs">{KIND[current.kind]} · {String(current.config.url ?? current.config.baseUrl ?? current.config.command ?? (current.kind === 'browser' ? `account ${current.config.accountId}` : current.config.provider) ?? '')}</span>}>
             {p === 'running' ? <Badge variant="secondary"><Spinner className="size-3" />Connecting</Badge>
-              : p?.ok ? <Badge className="bg-primary/15 text-primary">Connected · {p.tools.length} tools</Badge>
+              : p?.ok ? <Badge className="bg-primary/15 text-primary">{current.kind === 'browser' ? 'Connected · opened and closed a browser' : `Connected · ${p.tools.length} tools`}</Badge>
               : p ? <Badge variant="destructive">Not connected</Badge> : null}
             <label className="flex items-center gap-2 text-sm"><Switch checked={current.enabled} onCheckedChange={(v) => patch(current, { enabled: v })} />Enabled</label>
             <Button size="sm" variant="outline" onClick={() => probe(current.id)}>Test again</Button>
             <Button size="sm" variant="ghost" className="text-destructive" onClick={async () => { await api(`/api/integrations/${current.id}`, { method: 'DELETE' }); setSelected(null); await load(); }}>Delete</Button>
           </PageHeader>
           {p && p !== 'running' && !p.ok && <p className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{p.error}</p>}
-          {p && p !== 'running' && p.ok && (
+          {current.kind === 'browser' && <p className="rounded-xl border bg-card p-3 text-sm text-muted-foreground">Browser-only tasks run here: pick “Browser only” in New task (and this account, if you have several). Test opens a real browser on the account and closes it, which uses a few seconds of browser time.</p>}
+          {p && p !== 'running' && p.ok && current.kind !== 'browser' && (
             <div className="overflow-hidden rounded-2xl border bg-card">
               <div className="flex px-4 py-3 text-xs font-semibold text-muted-foreground"><span className="flex-1">Tool</span><span className="w-64">When the agent uses it</span></div>
               {p.tools.map((t) => (
@@ -169,8 +176,8 @@ export default function IntegrationsPage() {
               ))}
             </div>
           )}
-          <p className="rounded-xl border bg-card p-3 text-sm text-muted-foreground">“Ask” stops the agent for your approval before the call. For autonomous sessions keep it only for tools you never want to run alone.</p>
-        </>) : <p className="rounded-2xl border bg-card p-6 text-muted-foreground">{items?.length ? 'Pick an integration.' : 'Add an MCP server, web search or an HTTP API for the agent to use beside the desktop.'}</p>}
+          {current.kind !== 'browser' && <p className="rounded-xl border bg-card p-3 text-sm text-muted-foreground">“Ask” stops the agent for your approval before the call. For autonomous sessions keep it only for tools you never want to run alone.</p>}
+        </>) : <p className="rounded-2xl border bg-card p-6 text-muted-foreground">{items?.length ? 'Pick an integration.' : 'Add an MCP server, web search or an HTTP API for the agent to use beside the desktop, or a Cloudflare browser for browser-only tasks.'}</p>}
       </main>
       <AddDialog kind={adding} onClose={(saved) => { setAdding(null); if (saved) void load(); }} />
     </div>

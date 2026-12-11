@@ -107,7 +107,7 @@ export async function startRun(sessionId: string, text: string, o: { goal?: stri
     await saveRun({
       sessionId: s.id, userId: s.userId ?? null, title: s.title, profile: s.profile ?? null, presetId: s.presetId ?? null,
       modelConfigId: s.modelConfigId ?? null, goal: o.goal ?? text, status: 'running', steps: 0,
-      integrationIds: s.integrationIds ?? null, instructions: s.instructions ?? null, autonomy: s.autonomy ?? null, kind: s.kind,
+      integrationIds: s.integrationIds ?? null, instructions: s.instructions ?? null, autonomy: s.autonomy ?? null, kind: s.kind, browserId: s.browserId ?? null,
     });
   } catch (e) {
     // Any failure before the run is going frees the desktop for the next message.
