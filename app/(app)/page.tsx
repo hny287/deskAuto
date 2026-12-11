@@ -13,6 +13,7 @@ import { PageHeader, useNewTask } from '@/components/desk/top-bar';
 import { useSessions } from '@/components/desk/use-sessions';
 import { ago, api, type Activity, type SessionView } from '@/lib/client';
 import { cn } from '@/lib/utils';
+import { SpotTile } from '@/components/site/bits';
 
 type Filter = 'all' | 'working' | 'needs' | 'done';
 const matches = (s: SessionView, f: Filter) =>
@@ -23,7 +24,8 @@ const matches = (s: SessionView, f: Filter) =>
 function Tile({ s, onAnswered }: { s: SessionView; onAnswered: () => void }) {
   const ask = s.pending[0];
   return (
-    <article className={cn('flex flex-col overflow-hidden rounded-2xl border bg-card', ask && 'border-needs-you/50')}>
+    <SpotTile className={cn('rounded-2xl', ask && 'ring-1 ring-needs-you/60')}>
+    <article className="flex flex-col overflow-hidden rounded-2xl">
       <div className="flex items-center gap-2 px-3 py-2.5">
         <StatusDot status={s.status} />
         <h2 className="min-w-0 flex-1 truncate font-sans text-sm font-semibold"><Link href={`/s/${s.id}`} className="hover:underline">{s.title}</Link></h2>
@@ -52,6 +54,7 @@ function Tile({ s, onAnswered }: { s: SessionView; onAnswered: () => void }) {
         )}
       </div>
     </article>
+    </SpotTile>
   );
 }
 

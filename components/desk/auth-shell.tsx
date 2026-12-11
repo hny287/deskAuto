@@ -4,7 +4,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="grid min-h-full lg:grid-cols-2">
       <section className="relative isolate hidden flex-col justify-between overflow-hidden border-r bg-card p-14 lg:flex">
-        <AuroraBand className="opacity-35" />
+        <AuroraBand className="opacity-70" />
         <span className="font-display text-[28px] font-extrabold tracking-tight">desk<span className="text-primary">.</span></span>
         <div aria-hidden className="grid grid-cols-3 gap-2.5">
           {[0, 1, 2, 3, 4, 5].map((i) => (

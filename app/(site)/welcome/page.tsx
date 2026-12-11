@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Code, Section, Tiles } from '@/components/site/shell';
 import { ArtifactVisual, MetricsVisual, ProductFrame, QuestionVisual, RunsOn, TraceVisual } from '@/components/site/visuals';
 import { PROVIDERS } from '@/lib/providers/catalog';
-import { Count, Gradient, HeroRays, Shiny, Spot } from '@/components/site/bits';
+import { Count, Gradient, HeroRays, Magnetic, Reveal, Shiny, Spot } from '@/components/site/bits';
 
 export const metadata: Metadata = {
   title: 'Desk: agents with their own computers',
@@ -42,13 +42,13 @@ export default function Home() {
         <div className="grid items-end gap-8 lg:grid-cols-[1.6fr_1fr]">
           <div>
             <p className="font-mono text-xs uppercase tracking-widest"><Shiny>Computer-use agent · self-hosted</Shiny></p>
-            <h1 className="mt-5 text-5xl font-extrabold leading-[1.02] tracking-tight md:text-7xl">Give the agent a computer.<br /><Gradient>Get the work done.</Gradient></h1>
+            <h1 className="mt-5 text-5xl font-extrabold leading-[1.02] tracking-tight md:text-7xl"><span className="sr-only">Give the agent a computer. Get the work done.</span><span aria-hidden><Reveal text="Give the agent a computer." /><Gradient>Get the work done.</Gradient></span></h1>
           </div>
           <div>
             <p className="text-lg leading-relaxed text-muted-foreground">Desk gives every task its own Linux desktop, or a browser in the cloud. The agent works until it is done; you watch, answer its questions with a tap, and see everything it did.</p>
             <div className="mt-8 flex flex-wrap gap-3">
-              <Button asChild size="lg"><Link href="/get-started">Get started <ArrowRight /></Link></Button>
-              <Button asChild size="lg" variant="outline"><a href="#tour">Take the tour</a></Button>
+              <Magnetic><Button asChild size="lg"><Link href="/get-started">Get started <ArrowRight /></Link></Button></Magnetic>
+              <Magnetic><Button asChild size="lg" variant="outline"><a href="#tour">Take the tour</a></Button></Magnetic>
             </div>
           </div>
         </div>

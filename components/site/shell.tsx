@@ -44,7 +44,7 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
       <main id="main">{children}</main>
 
       <footer className="relative isolate overflow-hidden border-t bg-card">
-        <AuroraBand className="opacity-40 [mask-image:linear-gradient(to_bottom,black,transparent_75%)]" />
+        <AuroraBand className="opacity-90 [mask-image:linear-gradient(to_bottom,black_35%,transparent)]" />
         <div className="mx-auto max-w-7xl px-6 py-14">
           <div className="flex flex-wrap items-center justify-between gap-6">
             <p className="font-display text-3xl font-bold tracking-tight">Give the agent a computer.</p>

@@ -8,6 +8,9 @@ import CountUp from '@/components/bits/CountUp';
 import GradientText from '@/components/bits/GradientText';
 import ShinyText from '@/components/bits/ShinyText';
 import SpotlightCard from '@/components/bits/SpotlightCard';
+import BlurText from '@/components/bits/BlurText';
+import Magnet from '@/components/bits/Magnet';
+import ClickSpark from '@/components/bits/ClickSpark';
 import { cn } from '@/lib/utils';
 
 // WebGL backgrounds: client only, never in the server render.
@@ -20,8 +23,8 @@ const ORANGE = '#ff8a4c';
 /** Light rays falling from the top, behind the homepage hero. */
 export function HeroRays({ className }: { className?: string }) {
   return (
-    <div aria-hidden className={cn('pointer-events-none absolute inset-x-0 top-0 -z-10 h-[900px] opacity-70 [mask-image:linear-gradient(to_bottom,black_40%,transparent)]', className)}>
-      <LightRays raysOrigin="top-center" raysColor={ORANGE} raysSpeed={0.6} lightSpread={0.9} rayLength={1.4} fadeDistance={1} saturation={0.9} followMouse mouseInfluence={0.08} />
+    <div aria-hidden className={cn('pointer-events-none absolute inset-x-0 top-0 -z-10 h-[1000px] [mask-image:linear-gradient(to_bottom,black_70%,transparent)]', className)}>
+      <LightRays raysOrigin="top-center" raysColor={ORANGE} raysSpeed={1} lightSpread={1.2} rayLength={2.2} fadeDistance={1.2} saturation={1} intensity={1.4} followMouse mouseInfluence={0.15} />
     </div>
   );
 }
@@ -29,7 +32,7 @@ export function HeroRays({ className }: { className?: string }) {
 /** A slow aurora band (footer call to action, sign-in pages). */
 export function AuroraBand({ className }: { className?: string }) {
   return (
-    <div aria-hidden className={cn('pointer-events-none absolute inset-0 -z-10 opacity-60', className)}>
+    <div aria-hidden className={cn('pointer-events-none absolute inset-0 -z-10', className)}>
       <Aurora colorStops={['#ff8a4c', '#ffb078', '#c2410c']} amplitude={0.9} blend={0.6} speed={0.5} />
     </div>
   );
@@ -38,8 +41,8 @@ export function AuroraBand({ className }: { className?: string }) {
 /** Faint drifting particles behind a page heading. */
 export function ParticleField({ className }: { className?: string }) {
   return (
-    <div aria-hidden className={cn('pointer-events-none absolute inset-0 -z-10 opacity-60 [mask-image:linear-gradient(to_left,black_30%,transparent_85%)]', className)}>
-      <Particles particleCount={140} particleSpread={10} speed={0.06} particleColors={[ORANGE, '#ffb078', '#ffffff']} particleBaseSize={70} sizeRandomness={0.8} alphaParticles disableRotation />
+    <div aria-hidden className={cn('pointer-events-none absolute inset-0 -z-10 [mask-image:linear-gradient(to_left,black_55%,transparent)]', className)}>
+      <Particles particleCount={260} particleSpread={10} speed={0.12} particleColors={[ORANGE, '#ffb078', '#ffffff']} particleBaseSize={110} sizeRandomness={1} alphaParticles moveParticlesOnHover particleHoverFactor={1.2} />
     </div>
   );
 }
@@ -64,9 +67,47 @@ export function Count({ value, className }: { value: string; className?: string 
 /** A card with a soft orange spotlight that follows the pointer. */
 export function Spot({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
-    <SpotlightCard spotlightColor="rgba(255, 138, 76, 0.22)" className={cn('rounded-2xl p-6', className)}
+    <SpotlightCard spotlightColor="rgba(255, 138, 76, 0.38)" borderGlow={1} className={cn('rounded-2xl p-6', className)}
       style={{ '--spotlight-card-surface': 'var(--card)', '--spotlight-card-border': 'var(--border)' } as React.CSSProperties}>
       {children}
     </SpotlightCard>
+  );
+}
+
+/** A headline that blurs in word by word. */
+export function Reveal({ text, className }: { text: string; className?: string }) {
+  return <BlurText text={text} animateBy="words" direction="top" delay={90} className={className} />;
+}
+
+/** A button (or anything) that leans toward the pointer. */
+export function Magnetic({ children }: { children: React.ReactNode }) {
+  return <Magnet padding={70} magnetStrength={3}>{children}</Magnet>;
+}
+
+/** Orange sparks wherever you click. */
+export function Sparks({ children }: { children: React.ReactNode }) {
+  return <ClickSpark sparkColor={[ORANGE, '#ffc29a']} sparkSize={11} sparkRadius={22} sparkCount={10} duration={450}>{children}</ClickSpark>;
+}
+
+/** A card (any padding) with the orange spotlight, for the app's own tiles. */
+export function SpotTile({ children, className }: { children: React.ReactNode; className?: string }) {
+  return (
+    <SpotlightCard spotlightColor="rgba(255, 138, 76, 0.3)" className={className}
+      style={{ '--spotlight-card-surface': 'var(--card)', '--spotlight-card-border': 'var(--border)' } as React.CSSProperties}>
+      {children}
+    </SpotlightCard>
+  );
+}
+
+/** A formatted value ("$0.41", "1.2M", "84%", "38") that counts up once; anything else is shown as is. */
+export function CountValue({ value, className }: { value: string; className?: string }) {
+  const m = /^([^\d-]*)(\d+(?:\.\d+)?)(.*)$/.exec(value);
+  if (!m) return <span className={className}>{value}</span>;
+  const decimals = m[2].includes('.') ? m[2].split('.')[1].length : 0;
+  return (
+    <span className={className}>
+      <span className="sr-only">{value}</span>
+      <span aria-hidden><CountUp to={Number(m[2])} decimals={decimals} prefix={m[1]} suffix={m[3]} duration={1.2} trigger="load" /></span>
+    </span>
   );
 }

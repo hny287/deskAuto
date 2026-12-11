@@ -11,6 +11,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { PageHeader, isAdmin, useMe } from '@/components/desk/top-bar';
 import { api } from '@/lib/client';
 import { cn } from '@/lib/utils';
+import { CountValue, SpotTile } from '@/components/site/bits';
 import { Panel, TimeSplit, pct, secs, tok, usd } from '@/components/desk/turns';
 
 type T = { cost: number; unpriced: number; inputTokens: number; outputTokens: number; cachedTokens: number; turns: number; toolCalls: number; toolErrors: number; p50ms: number | null; p95ms: number | null };
@@ -36,11 +37,11 @@ const tokenChart = {
 
 function Tile({ label, value, sub }: { label: string; value: string; sub?: React.ReactNode }) {
   return (
-    <div className="grid gap-1 rounded-2xl border bg-card p-4">
+    <SpotTile className="grid gap-1 rounded-2xl p-4">
       <span className="text-xs font-medium text-muted-foreground">{label}</span>
-      <span className="font-display text-[26px] font-bold leading-none tracking-tight">{value}</span>
+      <CountValue value={value} className="font-display text-[26px] font-bold leading-none tracking-tight" />
       {sub && <span className="text-xs text-muted-foreground">{sub}</span>}
-    </div>
+    </SpotTile>
   );
 }
 
