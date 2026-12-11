@@ -1,5 +1,5 @@
 /**
- * A browser-only session's browser, from one of four providers. Each gives Playwright a browser to drive and is
+ * A browser-only session's browser, from one of five providers. Each gives Playwright a browser to drive and is
  * ended explicitly when the session ends (disconnecting alone leaves most of them running and billing):
  *
  * - cloudflare:  Browser Run. REST POST .../browser-run/devtools/browser → sessionId; CDP; DELETE.
@@ -8,24 +8,28 @@
  *                https://docs.browserbase.com/reference/api/create-a-session
  * - browseruse:  POST /api/v4/browsers → cdpUrl + liveUrl; PATCH { action: 'stop' }.
  *                https://docs.browser-use.com/cloud/api-v4/browsers/create-browser-session
+ * - cloudbrowser: REST create operation, browser-scoped CDP grant, DELETE operation at task end.
+ *                 https://cloudbrowser.tv/docs/api
  * - playwright:  Desk's own Playwright server container (lib/sandbox/playwright-server.ts); every connection
  *                is a fresh browser in that one container, closed with the connection.
  */
 import { chromium, type Browser } from 'playwright-core';
 import { playwrightEndpoint } from './playwright-server';
+import { allocateCloudbrowser } from './cloudbrowser-provider';
 
-export type BrowserProvider = 'cloudflare' | 'browserbase' | 'browseruse' | 'playwright';
+export type BrowserProvider = 'cloudflare' | 'browserbase' | 'browseruse' | 'cloudbrowser' | 'playwright';
 export type Viewport = { width: number; height: number };
 export type BrowserSpec =
   | { provider: 'cloudflare'; accountId: string; token: string }
   | { provider: 'browserbase'; apiKey: string; projectId?: string }
   | { provider: 'browseruse'; apiKey: string }
+  | { provider: 'cloudbrowser'; apiKey: string }
   | { provider: 'playwright' }
   | { provider: 'test'; endpoint: string }; // any CDP browser, for tests
 
 const KEEP_ALIVE_MS = 600_000; // Cloudflare closes a browser after this much inactivity (max 20 min)
 const HEARTBEAT_MS = 60_000; // a CDP command this often keeps it alive while the agent waits on the user
-export const PROVIDER_NAME: Record<BrowserProvider, string> = { cloudflare: 'Cloudflare Browser Run', browserbase: 'Browserbase', browseruse: 'Browser Use', playwright: 'Playwright (self-hosted)' };
+export const PROVIDER_NAME: Record<BrowserProvider, string> = { cloudflare: 'Cloudflare Browser Run', browserbase: 'Browserbase', browseruse: 'Browser Use', cloudbrowser: 'Cloudbrowser', playwright: 'Playwright (self-hosted)' };
 
 /** The provider's own error, in words (most answer JSON with errors[].message, message or detail). */
 export function providerError(provider: BrowserProvider, status: number, body: string, hint?: string): string {
@@ -130,6 +134,13 @@ export class CloudBrowser {
           release: async () => { await fetch(`${api}/${encodeURIComponent(id)}`, { method: 'PATCH', headers: auth, body: JSON.stringify({ action: 'stop' }) }).catch(() => {}); },
         };
       }
+      case 'cloudbrowser': {
+        const { id, endpoint, release } = await allocateCloudbrowser(s.apiKey);
+        this.sessionId = id;
+        // The owner sees the real desktop in Cloudbrowser’s authenticated
+        // Console. Do not create or embed an extra share link.
+        return { connect: cdp(endpoint), release };
+      }
       case 'playwright': {
         const endpoint = await playwrightEndpoint();
         let b: Browser | undefined;
@@ -146,9 +157,17 @@ export class CloudBrowser {
     if (this.browser?.isConnected()) return this.browser;
     const lost = !!this.browser;
     this.connecting ??= (async () => {
+      // A disconnected Cloudbrowser session can still be running and billed.
+      // Confirm deletion of DeskAuto’s previous allocation before replacing it.
+      if (this.spec.provider === 'cloudbrowser' && this.release) await this.end();
       const a = await this.acquire();
       this.release = a.release;
       const b = await a.connect().catch(async (e: Error) => {
+        if (this.spec.provider === 'cloudbrowser') {
+          try { await this.end(); }
+          catch { throw new Error('Could not connect to Cloudbrowser; deletion was not confirmed. Check the Cloudbrowser Console.'); }
+          throw new Error('Could not connect to the Cloudbrowser browser. The allocation was released.');
+        }
         await this.end();
         throw new Error(`Could not connect to the ${PROVIDER_NAME[this.spec.provider === 'test' ? 'playwright' : this.spec.provider]} browser: ${this.scrub(e.message).split('\n')[0]}`);
       });
@@ -179,17 +198,22 @@ export class CloudBrowser {
 
   private async end(): Promise<void> {
     const r = this.release;
-    this.release = undefined;
-    await r?.();
+    if (r) {
+      await r();
+      if (this.release === r) this.release = undefined;
+    }
   }
 
   /** End the provider's browser (so it stops using browser time and a concurrency slot), then disconnect. */
   async destroy(): Promise<void> {
     clearInterval(this.beat);
+    // A stop can arrive while the provider is creating the browser. Wait for
+    // our owned allocation to settle before releasing it.
+    if (this.spec.provider === 'cloudbrowser' && this.connecting) await this.connecting.catch(() => {});
     const b = this.browser;
     this.browser = undefined;
     if (this.spec.provider === 'test' && b?.isConnected()) await b.newBrowserCDPSession().then((c) => c.send('Browser.close')).catch(() => {});
-    await this.end();
-    await b?.close().catch(() => {});
+    try { await this.end(); }
+    finally { await b?.close().catch(() => {}); }
   }
 }

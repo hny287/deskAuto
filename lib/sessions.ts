@@ -173,7 +173,11 @@ export async function killSession(id: string, o: { keepRun?: boolean } = {}): Pr
   sessions.delete(id);
   // A user close ends the session (kept in the database as closed); a shutdown leaves it open to resume.
   if (!o.keepRun) await updateRun(id, { ...(hadRun ? { status: 'stopped' as const } : {}), closed: true }).catch(() => {});
-  await s.cloud?.destroy().catch(() => {}); // ends the remote browser before the connection goes
+  await s.cloud?.destroy().catch(() => {
+    // Do not report an unconfirmed provider cleanup as successful; avoid raw
+    // errors that may contain a connection credential.
+    s.events.push({ type: 'error', message: 'Remote browser deletion was not confirmed. Check the browser provider’s dashboard.' });
+  }); // ends the remote browser before the connection goes
   await closeBrowser(id);
   await s.sandbox?.destroy().catch(() => {});
   return true;

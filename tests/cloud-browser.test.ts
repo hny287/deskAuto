@@ -90,3 +90,182 @@ describe('Browserbase and Browser Use sessions', () => {
     expect(await new CloudBrowser({ provider: 'browserbase', apiKey: 'bb' }).get().catch((e: Error) => e.message)).toContain('Browserbase limit reached (429: Too many sessions)');
   });
 });
+
+describe('Cloudbrowser task-owned sessions', () => {
+  const api = 'https://cloudbrowser.tv/api/v1';
+  const key = 'cb-fixture-key';
+  const endpoint = 'wss://cloudbrowser.tv/connect/br_owned?token=cdp-fixture-secret';
+  const op = (id: string, browserId = 'br_owned', status = 'succeeded') => ({ id, browserId, status });
+  const spec = { provider: 'cloudbrowser' as const, apiKey: key };
+  const fakeBrowser = () => ({ isConnected: vi.fn(() => true), close: vi.fn(async () => {}) });
+  type Call = { method: string; path: string; idempotency?: string; body?: string };
+  function mocked(handler: (call: Call) => Response | Promise<Response>) {
+    const calls: Call[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
+      expect(url.startsWith(api + '/')).toBe(true);
+      const headers = init.headers as Record<string, string>;
+      expect(headers.Authorization).toBe('Bearer ' + key);
+      expect(init.redirect).toBe('error');
+      const call = { method: init.method ?? 'GET', path: url.slice(api.length), idempotency: headers['Idempotency-Key'], body: init.body as string | undefined };
+      calls.push(call);
+      return handler(call);
+    }));
+    return calls;
+  }
+  function normal(call: Call) {
+    if (call.method === 'POST' && call.path === '/browsers') return res(202, op('op_create'));
+    if (call.method === 'POST' && call.path === '/browsers/br_owned/grants') return res(201, { grant: { id: 'gr_owned' }, cdpUrl: endpoint });
+    if (call.method === 'DELETE' && call.path === '/browsers/br_owned') return res(202, op('op_delete'));
+    throw Error('unexpected call');
+  }
+
+  it('waits for create, issues only the CDP grant, and confirms deletion at task end', async () => {
+    const calls = mocked(call => {
+      if (call.path === '/browsers' && call.method === 'POST') return res(202, op('op_create', 'br_owned', 'running'));
+      if (call.path === '/operations/op_create') return res(200, op('op_create'));
+      if (call.path === '/browsers/br_owned' && call.method === 'DELETE') return res(202, op('op_delete', 'br_owned', 'running'));
+      if (call.path === '/operations/op_delete') return res(200, op('op_delete'));
+      return normal(call);
+    });
+    const b = fakeBrowser();
+    connect.mockResolvedValue(b);
+    const cb = new CloudBrowser(spec, { width: 1440, height: 900 });
+    await cb.get();
+    expect(cb.sessionId).toBe('br_owned');
+    expect(cb.liveUrl).toBeUndefined();
+    expect(connect).toHaveBeenCalledWith(endpoint, { headers: {}, timeout: 30_000 });
+    const createBody = JSON.parse(calls[0].body!);
+    expect(createBody).toMatchObject({ browserType: 'chrome', autoPause: true });
+    expect(createBody.name).toMatch(/^DeskAuto /);
+    expect(calls[0].idempotency).toBeTruthy();
+    expect(JSON.parse(calls[2].body!)).toEqual({ audience: 'cdp', permission: 'control', name: 'DeskAuto' });
+    await cb.destroy();
+    expect(calls.map(c => c.method + ' ' + c.path)).toEqual([
+      'POST /browsers', 'GET /operations/op_create', 'POST /browsers/br_owned/grants',
+      'DELETE /browsers/br_owned', 'GET /operations/op_delete',
+    ]);
+    expect(calls[3].idempotency).toBeTruthy();
+    expect(calls[3].idempotency).not.toBe(calls[0].idempotency);
+    expect(b.close).toHaveBeenCalled();
+  });
+
+  it('replays an uncertain create response with the identical idempotency key', async () => {
+    let creations = 0;
+    const calls = mocked(call => {
+      if (call.path === '/browsers' && ++creations === 1) throw Error('transport response lost');
+      return normal(call);
+    });
+    connect.mockResolvedValue(fakeBrowser());
+    const cb = new CloudBrowser(spec);
+    await cb.get();
+    expect(calls[0]).toEqual(calls[1]);
+    expect(calls[0].idempotency).toBeTruthy();
+    await cb.destroy();
+  });
+
+  it('deletes a known owned browser if a grant fails, without returning body secrets', async () => {
+    const calls = mocked(call => call.path.endsWith('/grants')
+      ? res(403, { message: key + ' ' + endpoint }) : normal(call));
+    const err = await new CloudBrowser(spec).get().catch((e: Error) => e.message);
+    expect(err).toContain('CDP grant failed (HTTP 403)');
+    expect(err).not.toContain(key);
+    expect(err).not.toContain('cdp-fixture-secret');
+    expect(connect).not.toHaveBeenCalled();
+    expect(calls.at(-1)).toMatchObject({ method: 'DELETE', path: '/browsers/br_owned' });
+  });
+
+  it('rejects a mismatched CDP endpoint and releases only the newly allocated browser', async () => {
+    const calls = mocked(call => call.path.endsWith('/grants')
+      ? res(201, { cdpUrl: 'wss://wrong.example/connect/br_other?token=secret' }) : normal(call));
+    const err = await new CloudBrowser(spec).get().catch((e: Error) => e.message);
+    expect(err).toBe('Cloudbrowser returned no valid browser-scoped CDP URL.');
+    expect(connect).not.toHaveBeenCalled();
+    expect(calls.at(-1)).toMatchObject({ method: 'DELETE', path: '/browsers/br_owned' });
+  });
+
+  it('releases on a connection failure and does not log the credential-bearing endpoint', async () => {
+    const calls = mocked(normal);
+    connect.mockRejectedValue(Error('cannot connect to ' + endpoint + ' key ' + key));
+    const err = await new CloudBrowser(spec).get().catch((e: Error) => e.message);
+    expect(err).toBe('Could not connect to the Cloudbrowser browser. The allocation was released.');
+    expect(err).not.toContain('cdp-fixture-secret');
+    expect(err).not.toContain(key);
+    expect(calls.at(-1)).toMatchObject({ method: 'DELETE', path: '/browsers/br_owned' });
+  });
+
+  it('releases the old allocation before replacing a lost browser', async () => {
+    let creation = 0;
+    const calls = mocked(call => {
+      if (call.method === 'POST' && call.path === '/browsers') return res(202, op('op_create_' + ++creation, 'br_' + creation));
+      if (call.path.endsWith('/grants')) return res(201, { cdpUrl: 'wss://cloudbrowser.tv/connect/br_' + creation + '?token=synthetic' });
+      if (call.method === 'DELETE') return res(202, op('op_delete', call.path.split('/').at(-1)!));
+      throw Error('unexpected call');
+    });
+    const old = fakeBrowser(), replacement = fakeBrowser();
+    connect.mockResolvedValueOnce(old).mockResolvedValueOnce(replacement);
+    const cb = new CloudBrowser(spec);
+    await cb.get();
+    old.isConnected.mockReturnValue(false);
+    await cb.get();
+    expect(cb.replaced).toBe(true);
+    expect(cb.sessionId).toBe('br_2');
+    expect(calls.map(c => c.method + ' ' + c.path)).toEqual([
+      'POST /browsers', 'POST /browsers/br_1/grants', 'DELETE /browsers/br_1',
+      'POST /browsers', 'POST /browsers/br_2/grants',
+    ]);
+    await cb.destroy();
+    expect(calls.at(-1)).toMatchObject({ method: 'DELETE', path: '/browsers/br_2' });
+  });
+
+  it('does not pretend a failed delete was confirmed; closes the CDP client and permits a repeat', async () => {
+    let deletes = 0;
+    const calls = mocked(call => call.method === 'DELETE' && ++deletes === 1
+      ? res(503, 'private ' + key) : normal(call));
+    const b = fakeBrowser();
+    connect.mockResolvedValue(b);
+    const cb = new CloudBrowser(spec);
+    await cb.get();
+    await expect(cb.destroy()).rejects.toThrow('Cloudbrowser delete failed (HTTP 503).');
+    expect(b.close).toHaveBeenCalled();
+    await cb.destroy();
+    expect(calls.at(-1)?.idempotency).toBe(calls.at(-2)?.idempotency);
+  });
+
+  it('waits for an in-flight allocation before stopping it', async () => {
+    let releaseGrant!: () => void;
+    let reachedGrant!: () => void;
+    const grantPending = new Promise<void>(resolve => { releaseGrant = resolve; });
+    const grantReached = new Promise<void>(resolve => { reachedGrant = resolve; });
+    const calls = mocked(async call => {
+      if (call.path.endsWith('/grants')) { reachedGrant(); await grantPending; }
+      return normal(call);
+    });
+    connect.mockResolvedValue(fakeBrowser());
+    const cb = new CloudBrowser(spec);
+    const opening = cb.get();
+    await grantReached;
+    const closing = cb.destroy();
+    releaseGrant();
+    await opening;
+    await closing;
+    expect(calls.at(-1)).toMatchObject({ method: 'DELETE', path: '/browsers/br_owned' });
+  });
+
+  it('cleans up a known browser when its creation operation is malformed', async () => {
+    const calls = mocked(call => call.method === 'POST' && call.path === '/browsers'
+      ? res(202, { browserId: 'br_owned', status: 'malformed' }) : normal(call));
+    const err = await new CloudBrowser(spec).get().catch((e: Error) => e.message);
+    expect(err).toContain('invalid create operation');
+    expect(connect).not.toHaveBeenCalled();
+    expect(calls.at(-1)).toMatchObject({ method: 'DELETE', path: '/browsers/br_owned' });
+  });
+
+  it('rejects a refused key without issuing a CDP grant or a second create', async () => {
+    const calls = mocked(() => res(401, { message: key }));
+    const err = await new CloudBrowser(spec).get().catch((e: Error) => e.message);
+    expect(err).toContain('HTTP 401');
+    expect(err).not.toContain(key);
+    expect(calls).toHaveLength(1);
+    expect(connect).not.toHaveBeenCalled();
+  });
+});

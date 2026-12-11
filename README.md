@@ -48,7 +48,7 @@ DeskAuto is a self-hosted web app that gives each task its own computer, runs th
 ## Features
 
 - **Full desktops**: Ubuntu 24.04 with GNOME at 1920×1080 in a Docker container per task, with Chrome, LibreOffice, Files and a terminal. Profiles keep logins and files between tasks.
-- **Browser-only runs** on Cloudflare Browser Run, Browserbase, Browser Use, or a self-hosted Playwright server.
+- **Browser-only runs** on Cloudflare Browser Run, Browserbase, Browser Use, Cloudbrowser, or a self-hosted Playwright server.
 - **Three tool layers**: screen (screenshot, click, type, keys, scroll), browser (read, click and fill page elements by reference) and shell.
 - **Human in the loop**: three autonomy levels; questions with quick replies and "Decide yourself"; approvals for tools that change things.
 - **Vault**: secrets sealed with AES-256-GCM; the agent types them by name and never sees them; password fields are never typed by hand; leaked values are blanked from logs.
@@ -65,7 +65,7 @@ DeskAuto is a self-hosted web app that gives each task its own computer, runs th
 
 | | Desktop: this server (Docker) | Desktop: E2B | Browser only |
 |---|---|---|---|
-| What it is | Ubuntu 24.04 GNOME, 1920×1080 | E2B's Ubuntu 22.04 XFCE, 1280×720 | Cloudflare, Browserbase, Browser Use, or self-hosted Playwright |
+| What it is | Ubuntu 24.04 GNOME, 1920×1080 | E2B's Ubuntu 22.04 XFCE, 1280×720 | Cloudflare, Browserbase, Browser Use, Cloudbrowser, or self-hosted Playwright |
 | Agent tools | screen, shell, browser | screen, shell | browser + page screenshots, keys, scroll |
 | Watching | live desktop, take over | live desktop, take over | live view (Browserbase, Browser Use) or the page, refreshed |
 | When the task ends | stays open for follow-ups | stays open for follow-ups | the browser closes |
