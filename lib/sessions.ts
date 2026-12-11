@@ -118,7 +118,11 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
   } catch (e) {
     sessions.delete(id);
     await (s.cloud ?? s.sandbox!).destroy().catch(() => {});
-    throw new HttpError(502, `Could not start the ${kind === 'browser' ? 'cloud browser' : 'desktop'}: ${(e as Error).message}`);
+    const message = `Could not start the ${kind === 'browser' ? 'cloud browser' : 'desktop'}: ${(e as Error).message}`;
+    // the row must not stay "starting": it is a past session that failed, with the reason in its log
+    s.events.push({ type: 'error', message });
+    await updateRun(id, { status: 'error', closed: true }).catch(() => {});
+    throw new HttpError(502, message);
   }
   if (!s.run) setStatus(s, 'idle'); // a run may already have started while the desktop came up
   return s;

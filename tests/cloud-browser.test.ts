@@ -13,7 +13,7 @@ describe('Cloudflare Browser Run session (REST create, CDP connect, DELETE)', ()
     vi.stubGlobal('fetch', vi.fn(async () => res(401, { success: false, errors: [{ code: 10000, message: 'Authentication error' }] })));
     const err = await new CloudBrowser(acct).get().catch((e: Error) => e.message);
     expect(err).toContain('401: Authentication error');
-    expect(err).toContain('Account → Browser Rendering → Edit');
+    expect(err).toContain('Browser Run → Edit');
     expect(err).not.toContain('tok-secret');
     expect(connect).not.toHaveBeenCalled();
   });

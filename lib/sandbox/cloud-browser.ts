@@ -19,7 +19,7 @@ export function cloudflareError(status: number, body: string, accountId?: string
   try { msg = ((JSON.parse(body) as { errors?: { message?: string }[] }).errors ?? []).map((e) => e.message).filter(Boolean).join('; '); } catch { /* not JSON */ }
   msg ||= body.slice(0, 200) || 'no details';
   if (status === 401 || status === 403) {
-    return `Cloudflare refused the token (${status}: ${msg}). It needs the permission Account → Browser Rendering → Edit, with account ${accountId ?? ''} included under Account Resources.`;
+    return `Cloudflare refused the token (${status}: ${msg}). It needs the permission Browser Run → Edit (Read is not enough; older docs call it Browser Rendering - Edit), with account ${accountId ?? ''} included under Account Resources.`;
   }
   if (status === 429) return `Cloudflare limit reached (429: ${msg}): too many browsers at once, or the account's daily browser time is used up.`;
   return `Cloudflare Browser Run error (${status}: ${msg}).`;

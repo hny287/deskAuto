@@ -76,7 +76,7 @@ function AddDialog({ kind, onClose }: { kind: Kind | null; onClose: (saved: bool
           {kind === 'browser' && (<>
             <F id="accountId" label="Account ID" placeholder="32 hex characters" required pattern="[0-9a-fA-F]{32}" className="font-mono" />
             <F id="apiKey" label="API token" type="password" required />
-            <FieldDescription>Browser-only tasks run on this account’s Cloudflare Browser Run. Create a custom token with the “Browser Rendering – Edit” permission; the account ID is on the dashboard’s Account home. Add one per account or key, then pick one in New task.</FieldDescription>
+            <FieldDescription>Browser-only tasks run on this account’s Cloudflare Browser Run. Create a custom token with the “Browser Run → Edit” permission (Read is not enough); the account ID is on the dashboard’s Account home. Add one per account or key, then pick one in New task.</FieldDescription>
           </>)}
           {kind === 'http' && (<>
             <F id="baseUrl" label="Base URL" placeholder="https://api.example.com/v1" required className="font-mono" />

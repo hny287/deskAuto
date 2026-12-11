@@ -69,7 +69,7 @@ export async function saveIntegration(i: IntegrationInput & { id?: string }): Pr
   if (kind === 'browser') {
     const accountId = String((config as BrowserSettings).accountId ?? '').trim();
     if (!/^[0-9a-f]{32}$/i.test(accountId)) throw new HttpError(400, 'The Cloudflare account ID is 32 hex characters (dashboard → Account home → Account ID).');
-    if (!prev && !i.secrets?.apiKey?.trim()) throw new HttpError(400, 'An API token with the "Browser Rendering - Edit" permission is required.');
+    if (!prev && !i.secrets?.apiKey?.trim()) throw new HttpError(400, 'An API token with the "Browser Run - Edit" permission is required.');
     Object.assign(config, { provider: 'cloudflare', accountId });
   }
   const merged: Secrets = { ...(prev ? secretsOf(prev) : {}) };

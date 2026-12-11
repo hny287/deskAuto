@@ -31,3 +31,21 @@ describe('browser-only sessions', () => {
     expect(Object.keys(await integrationTools(undefined, { events: { push() {} } } as never))).toEqual([]); // a runtime, not agent tools
   });
 });
+
+describe('a browser that fails to start', () => {
+  it('leaves a closed, failed session with the reason in its log, not one stuck on "starting"', async () => {
+    const { saveIntegration } = await import('@/lib/integrations');
+    const { createSession } = await import('@/lib/sessions');
+    const { flushEvents, loadEvents, listClosed } = await import('@/lib/persist');
+    await saveIntegration({ kind: 'browser', name: 'CF refused', config: { provider: 'cloudflare', accountId: 'c'.repeat(32) }, secrets: { apiKey: 'bad' } });
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => new Response('{"success":false,"errors":[{"message":"Authentication error"}]}', { status: 401 })) as typeof fetch;
+    try {
+      await expect(createSession({ userId: 'u9', title: 'web task', kind: 'browser' })).rejects.toMatchObject({ status: 502 });
+    } finally { globalThis.fetch = real; }
+    const row = (await listClosed('u9')).find((r) => r.title === 'web task')!;
+    expect(row).toMatchObject({ status: 'error' });
+    await flushEvents(row.sessionId);
+    expect(JSON.stringify(await loadEvents(row.sessionId))).toContain('401: Authentication error');
+  });
+});
