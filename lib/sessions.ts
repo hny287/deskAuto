@@ -1,16 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { DockerDesktopSandbox, dockerClient } from './sandbox/docker';
+import { CloudBrowser, cloudBrowserReady } from './sandbox/cloud-browser';
 import { EventBuffer } from './events';
 import { HttpError } from './http';
 import { appendEvent, loadRun, saveRun, scrubEvents, updateRun } from './persist';
 import { redact } from './secrets';
 import { touchProfile } from './profiles';
-import { closeBrowser } from './tools/browser';
+import { closeBrowser, desktopCdp } from './tools/browser';
 import { WITHHELD } from './context';
 import { summarize } from './steps';
 import type { Autonomy } from './autonomy';
-import type { SessionEvent, SessionStatus } from './types';
+import type { SessionEvent, SessionKind, SessionStatus } from './types';
 
 export type Session = {
   id: string;
@@ -23,7 +24,10 @@ export type Session = {
   modelConfigId?: string;
   /** integrations this session may use; undefined = all enabled */
   integrationIds?: string[];
-  sandbox: DockerDesktopSandbox;
+  /** desktop sessions run on a Linux desktop (sandbox); browser sessions only on a Cloudflare headless browser (cloud) */
+  kind: SessionKind;
+  sandbox?: DockerDesktopSandbox;
+  cloud?: CloudBrowser;
   events: EventBuffer;
   screenshots: Map<string, Buffer>;
   lastActiveAt: number;
@@ -42,7 +46,7 @@ export type Session = {
   sensitive?: Set<string>;
 };
 
-export type NewSession = { userId?: string; title?: string; profile?: string; presetId?: string; modelConfigId?: string; integrationIds?: string[]; autonomy?: Autonomy };
+export type NewSession = { userId?: string; title?: string; profile?: string; presetId?: string; modelConfigId?: string; integrationIds?: string[]; autonomy?: Autonomy; kind?: SessionKind };
 
 // The map lives on globalThis so dev hot reload keeps live desktops attached.
 type State = { sessions: Map<string, Session>; reaper?: ReturnType<typeof setInterval> };
@@ -68,6 +72,11 @@ export function setStatus(s: Session, status: SessionStatus) {
 /** restore: used when resuming after a restart — same session id (same memory thread) and its past events. */
 export async function createSession(i: NewSession, restore?: { id: string; history: SessionEvent[]; reason?: 'reopened' | 'resumed' }): Promise<Session> {
   if (sessions.size >= maxSessions()) throw new HttpError(429, `At most ${maxSessions()} desktops can run at once (MAX_SESSIONS).`);
+  const kind: SessionKind = i.kind === 'browser' ? 'browser' : 'desktop';
+  if (kind === 'browser') {
+    if (!cloudBrowserReady()) throw new HttpError(400, 'Browser runs are not set up: add CF_ACCOUNT_ID and CF_API_TOKEN (Browser Rendering - Edit) to .env.');
+    i = { ...i, profile: undefined }; // profiles are Chrome profiles on a desktop; a cloud browser starts clean
+  }
   if (i.profile && listSessions().some((x) => x.profile === i.profile)) {
     throw new HttpError(409, `A desktop is already open on the "${i.profile}" profile. Two desktops cannot share one profile.`);
   }
@@ -75,7 +84,8 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
   const s: Session = {
     id, userId: i.userId, title: i.title?.trim() || 'Untitled session', status: 'starting',
     profile: i.profile, presetId: i.presetId, modelConfigId: i.modelConfigId, integrationIds: i.integrationIds,
-    sandbox: new DockerDesktopSandbox({ sessionId: id, profile: i.profile }),
+    kind,
+    ...(kind === 'browser' ? { cloud: new CloudBrowser() } : { sandbox: new DockerDesktopSandbox({ sessionId: id, profile: i.profile }) }),
     events: new EventBuffer(restore?.history), screenshots: new Map(), lastActiveAt: Date.now(),
   };
   // Screenshots withheld after type_secret stay withheld after a restart.
@@ -90,7 +100,7 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
     await saveRun({
       sessionId: id, userId: s.userId ?? null, title: s.title, profile: s.profile ?? null, presetId: s.presetId ?? null, modelConfigId: s.modelConfigId ?? null,
       integrationIds: s.integrationIds ?? null, instructions: s.instructions ?? '', goal: prev?.goal ?? null, status: 'starting', steps: prev?.steps ?? 0,
-      autonomy: s.autonomy ?? null,
+      autonomy: s.autonomy ?? null, kind,
     });
     if (s.profile) await touchProfile(s.userId, s.profile);
   } catch (e) {
@@ -100,17 +110,20 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
   s.events.subscribe((e) => appendEvent(id, e));
   if (restore?.reason) s.events.push({ type: 'desktop', reason: restore.reason }); // marks where the new desktop's activity starts
   try {
-    await s.sandbox.start();
+    await (s.cloud ?? s.sandbox!).start();
   } catch (e) {
     sessions.delete(id);
-    await s.sandbox.destroy().catch(() => {});
-    throw new HttpError(502, `Could not start the desktop: ${(e as Error).message}`);
+    await (s.cloud ?? s.sandbox!).destroy().catch(() => {});
+    throw new HttpError(502, `Could not start the ${kind === 'browser' ? 'cloud browser' : 'desktop'}: ${(e as Error).message}`);
   }
   if (!s.run) setStatus(s, 'idle'); // a run may already have started while the desktop came up
   return s;
 }
 
 export const getSession = (id: string) => sessions.get(id);
+
+/** The session's browser for the browser tools: the desktop's Chrome, or its cloud browser. */
+export const cdpFor = (s: Session) => (s.cloud ? () => s.cloud!.get() : desktopCdp(s.sandbox!));
 
 /**
  * A value that must not stay in the log (a password typed where only type_secret belongs): blanked in
@@ -141,8 +154,9 @@ export async function killSession(id: string, o: { keepRun?: boolean } = {}): Pr
   sessions.delete(id);
   // A user close ends the session (kept in the database as closed); a shutdown leaves it open to resume.
   if (!o.keepRun) await updateRun(id, { ...(hadRun ? { status: 'stopped' as const } : {}), closed: true }).catch(() => {});
+  await s.cloud?.destroy().catch(() => {}); // ends the remote browser before the connection goes
   await closeBrowser(id);
-  await s.sandbox.destroy().catch(() => {});
+  await s.sandbox?.destroy().catch(() => {});
   return true;
 }
 
@@ -188,6 +202,7 @@ export async function shutdownAll(): Promise<void> {
  */
 async function viewerUrl(s: Session): Promise<string> {
   // A desktop still starting has no viewer yet: listing it must not fail the whole list.
+  if (!s.sandbox) return ''; // browser sessions are watched through /api/sessions/<id>/page.jpg
   try { s.sandbox.info(); } catch { return ''; }
   const query = new URL(await s.sandbox.streamUrl()).search.slice(1);
   return `/live/${s.id}/vnc.html?${query}&path=${encodeURIComponent(`live/${s.id}/websockify`)}`;
@@ -196,7 +211,7 @@ async function viewerUrl(s: Session): Promise<string> {
 /** What the browser sees: no sandbox internals. */
 export async function view(s: Session) {
   return {
-    id: s.id, title: s.title, status: s.status, profile: s.profile ?? null,
+    id: s.id, kind: s.kind, title: s.title, status: s.status, profile: s.profile ?? null,
     presetId: s.presetId ?? null, modelConfigId: s.modelConfigId ?? null, integrationIds: s.integrationIds ?? null,
     streamUrl: await viewerUrl(s), lastActiveAt: s.lastActiveAt, instructions: s.instructions ?? '',
     autonomy: s.autonomy ?? null, runStartedAt: s.run?.startedAt ?? null, ...summarize(s.events.since(0)),

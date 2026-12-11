@@ -11,7 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { AUTONOMY } from '@/lib/autonomy';
-import { Desktop } from '@/components/desk/desktop';
+import { Desktop, PageView } from '@/components/desk/desktop';
 import { PendingCard } from '@/components/desk/ask';
 import { SessionMetrics } from '@/components/desk/turns';
 import { Markdown } from '@/components/desk/markdown';
@@ -71,6 +71,7 @@ function OpenSession({ s }: { s: SessionView }) {
   const router = useRouter();
   const { events, status } = useEvents(s.id);
   const [control, setControl] = useState(false);
+  const browser = s.kind === 'browser'; // a Cloudflare headless browser: watched as a page, no take-over
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const live = status ?? s.status;
@@ -107,17 +108,17 @@ function OpenSession({ s }: { s: SessionView }) {
               <SelectTrigger className="h-9 w-56" aria-label="When to involve you"><SelectValue /></SelectTrigger>
               <SelectContent>{AUTONOMY.map((a) => <SelectItem key={a.value} value={a.value}>{a.label}</SelectItem>)}</SelectContent>
             </Select>
-            {running && <Button className="bg-destructive text-white hover:bg-destructive/85" onClick={() => api(`/api/sessions/${s.id}/stop`, { method: 'POST' }).then(() => toast('Stopped', { description: 'The desktop stays open. Give it a new task, or close it.' }), (e) => toast.error(e.message))}><Square />Stop</Button>}
-            <Button variant="outline" onClick={() => setControl((c) => !c)}><Hand />{control ? 'Give control back' : 'Take over'}</Button>
+            {running && <Button className="bg-destructive text-white hover:bg-destructive/85" onClick={() => api(`/api/sessions/${s.id}/stop`, { method: 'POST' }).then(() => toast('Stopped', { description: browser ? 'The cloud browser is closed; the session is kept under Sessions.' : 'The desktop stays open. Give it a new task, or close it.' }), (e) => toast.error(e.message))}><Square />Stop</Button>}
+            {!browser && <Button variant="outline" onClick={() => setControl((c) => !c)}><Hand />{control ? 'Give control back' : 'Take over'}</Button>}
             <Button variant="outline" onClick={async () => {
               await api(`/api/sessions/${s.id}`, { method: 'DELETE' }).catch((e) => toast.error(e.message));
-              toast('Desktop closed', { description: 'The session is kept under Sessions.' });
+              toast(browser ? 'Browser closed' : 'Desktop closed', { description: 'The session is kept under Sessions.' });
               router.push('/');
             }}><X />Close</Button>
           </span>
         </div>
         <div className="grid min-h-0 flex-1 place-items-center" style={{ containerType: 'size' }}>
-          <Desktop url={s.streamUrl} title={s.title} control={control} fill />
+          {browser ? <PageView sessionId={s.id} title={s.title} fill /> : <Desktop url={s.streamUrl} title={s.title} control={control} fill />}
         </div>
       </main>
       <aside className="flex w-[min(440px,40vw)] min-w-[340px] flex-col border-l bg-card">

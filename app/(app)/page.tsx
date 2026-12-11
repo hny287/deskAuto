@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { PendingCard } from '@/components/desk/ask';
-import { Desktop } from '@/components/desk/desktop';
+import { Desktop, PageView } from '@/components/desk/desktop';
 import { StatusBadge, StatusDot } from '@/components/desk/status';
 import { PageHeader, useNewTask } from '@/components/desk/top-bar';
 import { useSessions } from '@/components/desk/use-sessions';
@@ -30,11 +30,14 @@ function Tile({ s, onAnswered }: { s: SessionView; onAnswered: () => void }) {
         <StatusBadge status={s.pending.length ? 'waiting_for_user' : s.status} />
       </div>
       <Link href={`/s/${s.id}`} aria-label={`Open ${s.title}`} className="mx-3 block">
-        <Desktop url={s.streamUrl} title={s.title} interactive={false}>
-          <span className="absolute inset-x-0 bottom-0 truncate bg-background/90 px-3 py-1.5 font-mono text-xs text-muted-foreground backdrop-blur">
-            → {s.current ?? (s.status === 'starting' ? 'starting the desktop' : 'waiting for a task')}
-          </span>
-        </Desktop>
+        {(() => {
+          const now = <span className="absolute inset-x-0 bottom-0 truncate bg-background/90 px-3 py-1.5 font-mono text-xs text-muted-foreground backdrop-blur">
+            → {s.current ?? (s.status === 'starting' ? (s.kind === 'browser' ? 'starting the cloud browser' : 'starting the desktop') : 'waiting for a task')}
+          </span>;
+          return s.kind === 'browser'
+            ? <PageView sessionId={s.id} title={s.title}>{now}</PageView>
+            : <Desktop url={s.streamUrl} title={s.title} interactive={false}>{now}</Desktop>;
+        })()}
       </Link>
       {ask && <PendingCard item={ask} compact className="mx-3 mt-3" onDone={onAnswered} />}
       <div className="flex flex-wrap gap-3 px-3 py-2.5 font-mono text-xs text-muted-foreground">

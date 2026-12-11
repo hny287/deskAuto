@@ -2,12 +2,13 @@ import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { readSecret } from '../secrets';
 import type { Session } from '../sessions';
+import { currentPage } from './browser';
 
 /**
  * Type a stored secret into the focused field. The model sees the person's secret names and
  * notes (in the description), never a value.
  */
-export function typeSecret(session: Session, available: { name: string; note: string }[] = []) {
+export function typeSecret(session: Session, page: Parameters<typeof currentPage>[0], available: { name: string; note: string }[] = []) {
   const list = available.length
     ? `Stored secrets: ${available.map((s) => (s.note ? `${s.name} (${s.note})` : s.name)).join('; ')}.`
     : 'No secrets are stored yet.';
@@ -18,7 +19,9 @@ export function typeSecret(session: Session, available: { name: string; note: st
     execute: async ({ name }) => {
       const value = session.userId ? await readSecret(session.userId, name) : null;
       if (value === null) return { ok: false, error: `No secret named "${name}". Ask the user for it with ask_user and secretName "${name}"; they type it into the Vault, then try again.` };
-      await session.sandbox.computer.type(value);
+      // a desktop types through the keyboard (xdotool); a browser session into the page's focused field
+      if (session.sandbox) await session.sandbox.computer.type(value);
+      else await (await currentPage(page)).keyboard.type(value);
       session.withholdNextScreenshot = true; // the next screen may show what was typed
       return { ok: true, typed: name };
     },

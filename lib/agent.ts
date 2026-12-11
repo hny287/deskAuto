@@ -11,10 +11,10 @@ import { gate } from './integrations/gate';
 import { listSecrets, redact, secretValues } from './secrets';
 import { resolveModel } from './providers/configs';
 import { askUser } from './tools/ask-user';
-import { browserTools } from './tools/browser';
+import { browserTools, pageTools } from './tools/browser';
 import { typeSecret } from './tools/type-secret';
 import { present } from './tools/present';
-import { markSensitive } from './sessions';
+import { markSensitive, cdpFor } from './sessions';
 import { traceSecrets, tracing } from './tracing';
 import { integrationTools } from './integrations';
 import type { Session } from './sessions';
@@ -22,6 +22,7 @@ import type { Preset } from './types';
 
 /** Write text into the desktop through stdin (large outputs never travel as command arguments). */
 async function writeIntoDesktop(session: Session, path: string, text: string) {
+  if (!session.sandbox) return; // browser sessions keep big outputs inline (offloading needs a desktop)
   const dir = path.slice(0, path.lastIndexOf('/'));
   // a failed save only loses the full copy (the model still gets the preview): report it, never fail the run
   const fail = (why: string) => session.events.push({ type: 'error', message: `Could not save a large output to ${path}: ${why}` });
@@ -69,8 +70,9 @@ export async function buildAgent(session: Session, preset?: Preset): Promise<Age
   const overrides = preset?.toolOverrides ?? {};
   // Preset tool rules: turn tools off, or make them ask first. Mastra's own desktop/shell tools can only be turned off.
   type AnyTool = Parameters<typeof gate>[0];
+  const page = { id: session.id, cdp: cdpFor(session), onSensitive: (v: string) => markSensitive(session, v) };
   const own: Record<string, AnyTool> = {
-    ...integrations, ...notebookTools(session), ...browserTools({ id: session.id, sandbox: session.sandbox, onSensitive: (v) => markSensitive(session, v) }), ask_user: askUser(session), present: present(), type_secret: typeSecret(session, session.userId ? await listSecrets(session.userId).catch(() => []) : []),
+    ...integrations, ...notebookTools(session), ...browserTools(page), ...(session.cloud ? pageTools(page) : {}), ask_user: askUser(session), present: present(), type_secret: typeSecret(session, page, session.userId ? await listSecrets(session.userId).catch(() => []) : []),
   } as Record<string, AnyTool>;
   const tools = Object.fromEntries(Object.entries(own)
     .filter(([name]) => overrides[name]?.enabled !== false)
@@ -79,17 +81,19 @@ export async function buildAgent(session: Session, preset?: Preset): Promise<Age
     .filter(([name, o]) => name.startsWith('mastra_workspace_') && o.enabled === false)
     .map(([name]) => [name, { enabled: false }]));
   traceSecrets(await secretValues(session.userId).catch(() => []));
+  const offload = (p: Prompt) => (session.sandbox ? offloadLarge(p, (path, t) => writeIntoDesktop(session, path, t), offloaded) : Promise.resolve(p));
   const agent = new Agent({
     id: `cua-${session.id}`,
     name: 'desk-agent',
     // Fixed for the whole run so the prompt cache holds (lib/context.ts markCache); the notebook's later
     // changes reach the model through its own notebook_update calls, and the next run starts from the new notebook.
-    instructions: await instructionsFor(session.id, assemblePrompt({ preset, sessionInstructions: session.instructions, autonomy })),
+    instructions: await instructionsFor(session.id, assemblePrompt({ preset, sessionInstructions: session.instructions, autonomy, kind: session.kind })),
     model: model as never, // AI SDK model; Mastra bundles its own copy of the provider types
-    workspace: new Workspace({
+    // A desktop session's workspace gives Mastra's screen and shell tools; a browser session has none.
+    ...(session.sandbox ? { workspace: new Workspace({
       sandbox: session.sandbox,
       tools: { mastra_workspace_execute_command: { name: 'run_command' }, ...workspaceTools },
-    }),
+    }) } : {}),
     tools,
     memory,
     inputProcessors: [{
@@ -97,7 +101,7 @@ export async function buildAgent(session: Session, preset?: Preset): Promise<Age
       // On the final prompt of every model call: newest 3 screenshots as images, big outputs as a file path + preview.
       // Stored secret values are replaced with [secret] wherever they appear (e.g. a field value from browser_read).
       processLLMRequest: async ({ prompt }: { prompt: Prompt }) => ({
-        prompt: markCache(redact(await offloadLarge(pruneScreenshots(dropEmptyImages(withheldResults(stripModelOutputCopies(dropEarlierReasoning(prompt)), session.withheld ?? new Set()))), (p, t) => writeIntoDesktop(session, p, t), offloaded), await secretValues(session.userId))),
+        prompt: markCache(redact(await offload(pruneScreenshots(dropEmptyImages(withheldResults(stripModelOutputCopies(dropEarlierReasoning(prompt)), session.withheld ?? new Set())))), await secretValues(session.userId))),
       }),
     } as never],
   });

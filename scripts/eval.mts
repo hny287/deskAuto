@@ -26,12 +26,13 @@ for (const target of targets) {
     const s = await createSession({ title: `eval ${task.id}`, modelConfigId: target.id }).catch((e: Error) => { r.error = e.message; return null; });
     if (s) {
       try {
-        if (task.setup) await s.sandbox.executeCommand!('bash', ['-lc', task.setup]);
+        // the harness's own setup and checks are trusted (the agent's command blocklist would refuse e.g. the CDP check)
+        if (task.setup) await (await s.sandbox!.trusted.spawnTrusted(task.setup)).wait();
         await startRun(s.id, task.prompt);
         const deadline = t0 + task.timeoutMinutes * 60_000;
         while ((s.status === 'running' || s.status === 'waiting_for_user') && Date.now() < deadline) await new Promise((res) => setTimeout(res, 1000));
         if (s.run) { stopRun(s.id); r.error = 'timed out'; }
-        const check = await s.sandbox.executeCommand!('bash', ['-lc', task.check]);
+        const check = await (await s.sandbox!.trusted.spawnTrusted(task.check)).wait();
         r.passed = check.exitCode === 0;
         const ev = s.events.since(0);
         r.steps = ev.filter((e) => e.type === 'usage').length;

@@ -33,6 +33,9 @@ export type Preset = {
 };
 export type Template = { id: string; name: string; body: string };
 
+/** Where a session's agent works: a full Linux desktop, or only a cloud headless browser (Cloudflare). */
+export type SessionKind = 'desktop' | 'browser';
+
 export type SessionStatus =
   | 'starting' | 'idle' | 'running' | 'waiting_for_user' | 'stopped'
   | 'budget_exhausted' | 'error' | 'dead';

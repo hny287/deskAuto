@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DockerDesktopSandbox } from '@/lib/sandbox/docker';
-import { browserTools, closeBrowser } from '@/lib/tools/browser';
+import { browserTools, closeBrowser, desktopCdp } from '@/lib/tools/browser';
 import type { EvalTask } from '@/scripts/eval-lib';
 
 const tasks = Object.fromEntries((JSON.parse(readFileSync('eval/tasks.json', 'utf8')) as EvalTask[]).map((t) => [t.id, t]));
-const sh = (sb: DockerDesktopSandbox, cmd: string) => sb.executeCommand!('bash', ['-lc', cmd]);
+// the harness's own commands are trusted, as in scripts/eval.mts
+const sh = async (sb: DockerDesktopSandbox, cmd: string) => (await sb.trusted.spawnTrusted(cmd)).wait();
 
 describe.skipIf(!process.env.DOCKER_TESTS)('eval checks pass only when the task is really done', () => {
   const sid = `evalchk${Date.now()}`;
@@ -30,7 +31,7 @@ describe.skipIf(!process.env.DOCKER_TESTS)('eval checks pass only when the task 
     await sh(sb, tasks['web-form'].setup!);
     expect((await sh(sb, tasks['web-form'].check)).exitCode).not.toBe(0);
     type T = { execute: (i: unknown, c?: unknown) => Promise<Record<string, unknown>> };
-    const tools = browserTools({ id: sid, sandbox: sb }) as unknown as Record<string, T>;
+    const tools = browserTools({ id: sid, cdp: desktopCdp(sb) }) as unknown as Record<string, T>;
     await tools.browser_open.execute({ url: 'file:///home/user/eval/form.html' });
     const read = await tools.browser_read.execute({});
     expect(read.elements).toContain('textbox "Full name"');

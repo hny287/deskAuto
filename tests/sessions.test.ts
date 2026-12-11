@@ -112,7 +112,7 @@ describe('listing while a desktop starts', () => {
   it('a desktop that has not started yet lists with no viewer instead of failing the list', async () => {
     const { view } = await import('@/lib/sessions');
     const s = await createSession({});
-    const info = s.sandbox.info;
+    const info = s.sandbox!.info;
     (s.sandbox as unknown as { info: () => never }).info = () => { throw new Error('sandbox not started'); };
     try { expect((await view(s)).streamUrl).toBe(''); } finally { (s.sandbox as unknown as { info: typeof info }).info = info; }
   });

@@ -13,6 +13,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { api, type SessionView } from '@/lib/client';
 import { AUTONOMY, type Autonomy } from '@/lib/autonomy';
+import { cn } from '@/lib/utils';
 import { renderTemplate, templateVars } from '@/lib/templates';
 
 export { AUTONOMY, type Autonomy } from '@/lib/autonomy';
@@ -32,6 +33,9 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
   const [model, setModel] = useState(AUTO);
   const [integrations, setIntegrations] = useState<string[] | null>(null);
   const [autonomy, setAutonomy] = useState<Autonomy>('blocked');
+  // Where it runs: a full desktop, or only a Cloudflare headless browser (when CF_* is set up on the server).
+  const [kind, setKind] = useState<'desktop' | 'browser'>('desktop');
+  const [browserReady, setBrowserReady] = useState(false);
   // A template's {{blanks}}: one field each; the task is only sent once all are filled in.
   const [vars, setVars] = useState<Record<string, string>>({});
   const blanks = templateVars(task);
@@ -40,7 +44,8 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
 
   useEffect(() => {
     if (!open) return;
-    setTask(defaults?.task ?? ''); setProfile(defaults?.profile ?? ''); setVars({});
+    setTask(defaults?.task ?? ''); setProfile(defaults?.profile ?? ''); setVars({}); setKind('desktop');
+    void fetch('/api/sessions').then((r) => setBrowserReady(r.headers.get('x-browser-runs') === '1'), () => {});
     void Promise.all([
       api<Lists['profiles']>('/api/profiles').catch(() => []),
       api<{ presets: Lists['presets']; templates: Lists['templates'] }>('/api/prompts').catch(() => ({ presets: [], templates: [] })),
@@ -60,7 +65,8 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
     try {
       const s = await api<SessionView>('/api/sessions', { method: 'POST', json: {
         title: (lists?.templates.find((t) => t.body === task)?.name ?? text.split(/\s+/).slice(0, 7).join(' ')).replace(/^#+\s*/, ''),
-        profile: profile.trim() || undefined,
+        profile: kind === 'desktop' ? profile.trim() || undefined : undefined,
+        kind,
         presetId: preset === AUTO ? undefined : preset,
         modelConfigId: model === AUTO ? undefined : model,
         integrationIds: integrations ?? undefined,
@@ -80,7 +86,7 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle className="font-display text-2xl">New task</DialogTitle>
-          <DialogDescription>The agent gets its own desktop and works until the task is done.</DialogDescription>
+          <DialogDescription>{kind === 'browser' ? 'The agent gets a cloud browser, does the task in web pages, and the browser closes when it is done.' : 'The agent gets its own desktop and works until the task is done.'}</DialogDescription>
         </DialogHeader>
         <form id="new-task" className="grid gap-5" onSubmit={(e) => { e.preventDefault(); void start(); }}>
           <Field>
@@ -111,13 +117,26 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
               {missing.length > 0 && <FieldDescription>Fill in {missing.length === 1 ? 'the last blank' : `${missing.length} blanks`} to start.</FieldDescription>}
             </FieldSet>
           )}
+          <Field>
+            <FieldLabel>Runs on</FieldLabel>
+            <RadioGroup value={kind} onValueChange={(v) => setKind(v as 'desktop' | 'browser')} className="grid gap-2 sm:grid-cols-2">
+              <FieldLabel htmlFor="kind-desktop" className="rounded-xl border bg-card p-3">
+                <RadioGroupItem id="kind-desktop" value="desktop" />
+                <span className="grid gap-0.5"><span className="font-semibold">Desktop</span><span className="text-xs font-normal text-muted-foreground">Full Ubuntu desktop: apps, files, shell and Chrome. Stays open for follow-ups.</span></span>
+              </FieldLabel>
+              <FieldLabel htmlFor="kind-browser" className={cn('rounded-xl border bg-card p-3', !browserReady && 'opacity-60')}>
+                <RadioGroupItem id="kind-browser" value="browser" disabled={!browserReady} />
+                <span className="grid gap-0.5"><span className="font-semibold">Browser only (Cloudflare)</span><span className="text-xs font-normal text-muted-foreground">{browserReady ? 'A headless browser in the cloud, for web tasks. Closes when the task is done.' : 'Not set up: add CF_ACCOUNT_ID and CF_API_TOKEN to the server\'s .env.'}</span></span>
+              </FieldLabel>
+            </RadioGroup>
+          </Field>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field>
+            {kind === 'desktop' && <Field>
               <FieldLabel htmlFor="profile">Profile</FieldLabel>
               <Input id="profile" list="profile-names" value={profile} onChange={(e) => setProfile(e.target.value)} placeholder="Throwaway desktop" className="font-mono" pattern="[\w\-]{1,40}" />
               <datalist id="profile-names">{lists?.profiles.map((p) => <option key={p.name} value={p.name}>{p.notes}</option>)}</datalist>
               <FieldDescription>Keeps logins, files and long-term memory. A new name creates one.</FieldDescription>
-            </Field>
+            </Field>}
             <Field>
               <FieldLabel>Preset</FieldLabel>
               <Select value={preset} onValueChange={setPreset}>

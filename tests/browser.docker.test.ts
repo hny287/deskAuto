@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DockerDesktopSandbox } from '@/lib/sandbox/docker';
-import { browserTools, closeBrowser } from '@/lib/tools/browser';
+import { browserTools, closeBrowser, desktopCdp } from '@/lib/tools/browser';
 
 type T = { execute: (input: unknown, ctx?: unknown) => Promise<Record<string, unknown>> };
 
@@ -12,7 +12,7 @@ describe.skipIf(!process.env.DOCKER_TESTS)('browser tools on the desktop Chrome'
   beforeAll(async () => {
     sb = new DockerDesktopSandbox({ sessionId: sid });
     await sb.start();
-    tools = browserTools({ id: sid, sandbox: sb, onSensitive: async (v) => { sensitive.push(v); } }) as unknown as Record<string, T>;
+    tools = browserTools({ id: sid, cdp: desktopCdp(sb), onSensitive: async (v) => { sensitive.push(v); } }) as unknown as Record<string, T>;
   }, 120_000);
   afterAll(async () => { await closeBrowser(sid); await sb?.destroy(); }, 60_000);
 

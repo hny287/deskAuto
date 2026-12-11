@@ -44,7 +44,7 @@ describe('type_secret', () => {
     await putSecret('u1', 'pw', 'hunter2');
     await putSecret('u2', 'pw', 'not-yours');
     const s = await createSession({ userId: 'u1' });
-    const result = await typeSecret(s).execute!({ name: 'pw' }, { agent: { toolCallId: 't1' } } as never);
+    const result = await typeSecret(s, { id: s.id, cdp: async () => { throw new Error('no browser'); } }).execute!({ name: 'pw' }, { agent: { toolCallId: 't1' } } as never);
     expect(typed).toEqual(['hunter2']);
     expect(result).toEqual({ ok: true, typed: 'pw' });
     expect(s.withholdNextScreenshot).toBe(true);
@@ -54,7 +54,7 @@ describe('type_secret', () => {
   });
   it('tells the model when the secret does not exist', async () => {
     const s = await createSession({ userId: 'u1' });
-    expect(await typeSecret(s).execute!({ name: 'missing' }, {} as never)).toMatchObject({ ok: false });
+    expect(await typeSecret(s, { id: s.id, cdp: async () => { throw new Error('no browser'); } }).execute!({ name: 'missing' }, {} as never)).toMatchObject({ ok: false });
     expect(typed).toEqual([]);
   });
 });

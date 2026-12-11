@@ -68,7 +68,7 @@ describe.skipIf(!process.env.DOCKER_TESTS)('memory and context on a real desktop
     expect(last).toContain('/home/user/.agent/out/big.txt');
     expect(last).not.toContain('x'.repeat(2000));
 
-    const saved = await s.sandbox.executeCommand!('wc', ['-c', '/home/user/.agent/out/big.txt']);
+    const saved = await s.sandbox!.executeCommand!('wc', ['-c', '/home/user/.agent/out/big.txt']);
     expect(Number(saved.stdout.trim().split(" ")[0])).toBe(6000);
   }, 180_000);
 });

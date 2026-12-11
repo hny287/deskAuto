@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { buildAgent } from './agent';
 import { HttpError } from './http';
-import { getSession, setStatus, type Session } from './sessions';
+import { getSession, killSession, setStatus, type Session } from './sessions';
 import { saveRun, updateRun } from './persist';
 import { WITHHELD } from './context';
 import { redact, secretValues } from './secrets';
@@ -107,7 +107,7 @@ export async function startRun(sessionId: string, text: string, o: { goal?: stri
     await saveRun({
       sessionId: s.id, userId: s.userId ?? null, title: s.title, profile: s.profile ?? null, presetId: s.presetId ?? null,
       modelConfigId: s.modelConfigId ?? null, goal: o.goal ?? text, status: 'running', steps: 0,
-      integrationIds: s.integrationIds ?? null, instructions: s.instructions ?? null, autonomy: s.autonomy ?? null,
+      integrationIds: s.integrationIds ?? null, instructions: s.instructions ?? null, autonomy: s.autonomy ?? null, kind: s.kind,
     });
   } catch (e) {
     // Any failure before the run is going frees the desktop for the next message.
@@ -174,6 +174,9 @@ async function drive(s: Session, stream: ReadableStream<Chunk>, abort: AbortCont
       : cap && ctx.step >= cap && lastReason === 'tool-calls' ? 'budget_exhausted'
       : 'idle';
     if (getSession(s.id)) setStatus(s, status);
+    // A browser-only session ends with its task: the cloud browser closes (billing stops) and the session
+    // becomes a past session. Reopening it starts a fresh browser with the same notebook and memory.
+    if (s.kind === 'browser' && getSession(s.id) === s) await killSession(s.id).catch(() => {});
   }
 }
 

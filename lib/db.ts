@@ -47,6 +47,7 @@ export interface DB {
   sessions: {
     id: string; user_id: NullStr; title: string; profile: string | null; preset_id: string | null; model_config_id: string | null;
     integration_ids: Json<string[] | null>; instructions: string; goal: string | null; status: SessionStatus; steps: number; autonomy: ColumnType<string | null, string | null | undefined, string | null>;
+    kind: ColumnType<string, string | undefined, string>;
     created_at: Created; updated_at: Stamp; closed_at: ColumnType<Date | null, string | null | undefined, string | null>;
   };
   notebooks: { session_id: string; markdown: string; updated_at: Stamp };
@@ -153,7 +154,7 @@ async function migrate(db: Kysely<DB>, schema: string) {
   // Columns added after the first Postgres release.
   for (const [table, col] of [
     ['secrets', "note text NOT NULL DEFAULT ''"], ['secrets', 'last_used_at timestamptz'], ['presets', 'autonomy text'], ['sessions', 'autonomy text'],
-    ['sessions', 'user_id text'], ['profiles', 'user_id text'], ['secrets', 'user_id text'],
+    ['sessions', 'user_id text'], ['profiles', 'user_id text'], ['secrets', 'user_id text'], ['sessions', "kind text NOT NULL DEFAULT 'desktop'"],
   ]) {
     await sql.raw(`ALTER TABLE "${schema}"."${table}" ADD COLUMN IF NOT EXISTS ${col}`).execute(db);
   }

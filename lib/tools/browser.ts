@@ -1,6 +1,6 @@
 /**
- * Browser tools: act on page elements in the desktop's own Chrome over the DevTools protocol.
- * Exact and cheap (text, no screenshots), and every action shows in the live view.
+ * Browser tools: act on page elements over the DevTools protocol, in the desktop's own Chrome (desktop
+ * sessions) or a Cloudflare headless browser (browser-only sessions). Exact and cheap (text, no screenshots).
  */
 import { createTool } from '@mastra/core/tools';
 import { chromium, type Browser, type Page } from 'playwright-core';
@@ -8,7 +8,8 @@ import { z } from 'zod';
 import type { DockerDesktopSandbox } from '../sandbox/docker';
 
 export type Element = { ref: string; role: string; name: string; value?: string };
-type Owner = { id: string; sandbox: DockerDesktopSandbox; onSensitive?: (value: string) => Promise<void> };
+/** cdp: the session's browser (desktopCdp for a desktop, CloudBrowser.get for a browser-only session). */
+type Owner = { id: string; cdp: () => Promise<Browser>; onSensitive?: (value: string) => Promise<void> };
 type Conn = { browser: Browser; active?: Page };
 
 const NAME_MAX = 100;
@@ -59,17 +60,22 @@ async function relaunchChrome(sb: DockerDesktopSandbox) {
   );
 }
 
-async function connect(o: Owner): Promise<Conn> {
-  const url = `http://127.0.0.1:${o.sandbox.info().cdpPort}`;
+/** The desktop's own Chrome; relaunched if the agent or the user closed it. */
+export const desktopCdp = (sb: DockerDesktopSandbox) => async (): Promise<Browser> => {
+  const url = `http://127.0.0.1:${sb.info().cdpPort}`;
   try {
-    return { browser: await chromium.connectOverCDP(url, { timeout: 5000 }) };
+    return await chromium.connectOverCDP(url, { timeout: 5000 });
   } catch {
-    await relaunchChrome(o.sandbox); // Chrome was closed (by the agent or the user)
+    await relaunchChrome(sb);
     for (let i = 0; i < 40; i++) {
-      try { return { browser: await chromium.connectOverCDP(url, { timeout: 2000 }) }; } catch { await new Promise((r) => setTimeout(r, 250)); }
+      try { return await chromium.connectOverCDP(url, { timeout: 2000 }); } catch { await new Promise((r) => setTimeout(r, 250)); }
     }
     throw new Error('Chrome is not running on the desktop and could not be restarted.');
   }
+};
+
+async function connect(o: Owner): Promise<Conn> {
+  return { browser: await o.cdp() };
 }
 
 async function conn(o: Owner): Promise<Conn> {
@@ -92,6 +98,11 @@ async function activePage(c: Conn): Promise<Page> {
   return c.active;
 }
 
+/** The page the agent is on (for the browser-only live view and type_secret). */
+export async function currentPage(o: Owner): Promise<Page> {
+  return activePage(await conn(o));
+}
+
 export async function closeBrowser(sessionId: string): Promise<void> {
   const p = conns.get(sessionId);
   conns.delete(sessionId);
@@ -106,7 +117,7 @@ export function browserTools(o: Owner) {
   return {
     browser_open: createTool({
       id: 'browser_open',
-      description: 'Open a URL in the desktop Chrome (current tab, or a new tab). Then use browser_read to see the page.',
+      description: 'Open a URL in the browser (current tab, or a new tab). Then use browser_read to see the page.',
       inputSchema: z.object({ url: z.string().min(1), newTab: z.boolean().optional() }),
       execute: async ({ url, newTab }) => {
         const c = await conn(o);
@@ -169,6 +180,53 @@ export function browserTools(o: Owner) {
         }
         const active = await activePage(c);
         return { tabs: await Promise.all(all.map(async (p, index) => ({ index, title: await p.title(), url: p.url(), active: p === active }))) };
+      },
+    }),
+  };
+}
+
+/**
+ * Browser-only sessions have no desktop and no screen tools: these give the agent eyes and keys on the page.
+ * The screenshot comes back in Mastra's workspace media shape, so the step log, pruning and caching treat it
+ * like a desktop screenshot.
+ */
+export function pageTools(o: Owner) {
+  const shot = async (page: Page, text: string) => ({
+    __workspaceMedia: true as const, text, mediaType: 'image/png',
+    data: (await page.screenshot({ type: 'png', timeout: 15_000 })).toString('base64'),
+  });
+  const toModelOutput = (out: unknown) => {
+    const m = out as { __workspaceMedia?: boolean; text: string; data: string; mediaType: string };
+    return m?.__workspaceMedia ? { type: 'content', value: [{ type: 'text', text: m.text }, { type: 'media', data: m.data, mediaType: m.mediaType }] } : undefined;
+  };
+  return {
+    browser_screenshot: createTool({
+      id: 'browser_screenshot',
+      description: 'See the current page as an image (layout, images, charts, anything browser_read text misses).',
+      inputSchema: z.object({}),
+      execute: async () => { const page = await activePage(await conn(o)); return shot(page, `${await page.title()} (${page.url()})`); },
+      toModelOutput,
+    }),
+    browser_press: createTool({
+      id: 'browser_press',
+      description: 'Press a key or shortcut on the current page, e.g. Enter, Escape, Tab, ArrowDown, Control+A.',
+      inputSchema: z.object({ key: z.string().min(1).max(40) }),
+      execute: async ({ key }) => {
+        const page = await activePage(await conn(o));
+        await page.keyboard.press(key);
+        await settle(page);
+        return { ok: true, url: page.url() };
+      },
+    }),
+    browser_scroll: createTool({
+      id: 'browser_scroll',
+      description: 'Scroll the current page up or down by about one screen, then use browser_read or browser_screenshot.',
+      inputSchema: z.object({ direction: z.enum(['up', 'down']) }),
+      execute: async ({ direction }) => {
+        const page = await activePage(await conn(o));
+        await page.mouse.wheel(0, direction === 'down' ? 700 : -700);
+        await page.waitForTimeout(300);
+        return { ok: true };
       },
     }),
   };

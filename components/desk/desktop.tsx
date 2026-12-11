@@ -1,4 +1,6 @@
 'use client';
+import { useEffect, useState } from 'react';
+import { Globe } from 'lucide-react';
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/utils';
 
@@ -34,6 +36,51 @@ export function Desktop({ url, title, control = false, interactive = true, fill 
         <span className="absolute inset-0 grid place-items-center text-sm text-muted-foreground"><span className="flex items-center gap-2"><Spinner />Starting the desktop…</span></span>
       )}
       {control && <span className="pointer-events-none absolute right-3 top-3 rounded-full bg-needs-you px-3 py-1 text-xs font-semibold text-background">You have control</span>}
+      {children}
+    </div>
+  );
+}
+
+/**
+ * The live view of a browser-only session: the page the agent is on, refreshed every 2 s (the previous frame
+ * stays until the next one has loaded, so it never flickers), with the page's address above it.
+ */
+export function PageView({ sessionId, title, fill = false, className, children }: {
+  sessionId: string; title: string; fill?: boolean; className?: string; children?: React.ReactNode;
+}) {
+  const [frame, setFrame] = useState<{ src: string; url: string } | null>(null);
+  useEffect(() => {
+    let alive = true, timer = 0;
+    let last = '';
+    const tick = async () => {
+      try {
+        const r = await fetch(`/api/sessions/${sessionId}/page`, { cache: 'no-store' });
+        if (r.ok && alive) {
+          const src = URL.createObjectURL(await r.blob());
+          setFrame({ src, url: decodeURI(r.headers.get('x-page-url') ?? '') });
+          if (last) URL.revokeObjectURL(last);
+          last = src;
+        }
+      } catch { /* the browser is starting or closing: keep the last frame */ }
+      if (alive) timer = window.setTimeout(tick, 2000);
+    };
+    void tick();
+    return () => { alive = false; clearTimeout(timer); if (last) URL.revokeObjectURL(last); };
+  }, [sessionId]);
+  return (
+    <div className={cn('relative flex flex-col overflow-hidden rounded-xl border bg-card', className)}
+      style={{ aspectRatio: '16 / 10', width: fill ? 'min(100cqw, calc(100cqh * 16 / 10))' : undefined }}>
+      <div className="flex items-center gap-2 border-b bg-muted px-3 py-1.5 text-xs text-muted-foreground">
+        <Globe className="size-3.5 shrink-0" /><span className="truncate font-mono">{frame?.url || 'Cloud browser'}</span>
+      </div>
+      <div className="relative min-h-0 flex-1 bg-background">
+        {frame ? (
+          /* eslint-disable-next-line @next/next/no-img-element */
+          <img src={frame.src} alt={`The page the agent is on: ${title}`} className="absolute inset-0 size-full object-contain object-top" />
+        ) : (
+          <span className="absolute inset-0 grid place-items-center text-sm text-muted-foreground"><span className="flex items-center gap-2"><Spinner />Starting the cloud browser…</span></span>
+        )}
+      </div>
       {children}
     </div>
   );
