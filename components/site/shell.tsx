@@ -6,6 +6,9 @@ import { CopyButton } from './copy-button';
 import { AuroraBand, ShardsBackground, Spot } from './bits';
 
 /** The public site: what DeskAuto is, how it works, how to run it. Signed-out visitors see it at "/". */
+/** The static copy on GitHub Pages has no app behind it: no Sign in there. */
+const HAS_APP = !process.env.NEXT_PUBLIC_SITE_STATIC;
+
 export const NAV: [string, string][] = [
   ['/product', 'Product'], ['/#tour', 'Tour'], ['/use-cases', 'Use cases'], ['/works-with', 'Integrations'],
   ['/docs', 'Docs'], ['/security', 'Security'], ['/faq', 'FAQ'],
@@ -27,7 +30,8 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
             item="flex items-center border-b-2 border-transparent text-muted-foreground transition-colors hover:text-foreground aria-[current=page]:border-primary aria-[current=page]:text-foreground" />
           <div className="ml-auto flex items-center gap-1 lg:ml-0">
             <ThemeToggle />
-            <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex"><Link href="/login">Sign in</Link></Button>
+            {HAS_APP ? <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex"><Link href="/login">Sign in</Link></Button>
+              : <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex"><a href="https://github.com/hny287/deskAuto" target="_blank" rel="noopener noreferrer">GitHub</a></Button>}
             <Button asChild size="sm"><Link href="/get-started">Get started <ArrowRight /></Link></Button>
           </div>
           {/* ponytail: native <details> menu on small screens, no JS */}
@@ -35,7 +39,8 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
             <summary className="grid size-10 cursor-pointer list-none place-items-center" aria-label="Menu"><Menu className="size-5" /></summary>
             <nav aria-label="Mobile" className="absolute right-0 top-11 grid w-52 overflow-hidden rounded-xl border bg-card shadow-lg">
               {NAV.map(([href, label]) => <Link key={href} href={href} className="px-4 py-3 text-sm hover:bg-muted">{label}</Link>)}
-              <Link href="/login" className="border-t px-4 py-3 text-sm hover:bg-muted">Sign in</Link>
+              {HAS_APP ? <Link href="/login" className="border-t px-4 py-3 text-sm hover:bg-muted">Sign in</Link>
+                : <a href="https://github.com/hny287/deskAuto" className="border-t px-4 py-3 text-sm hover:bg-muted">GitHub</a>}
               <Link href="/get-started" className="px-4 py-3 text-sm font-semibold text-primary hover:bg-muted">Get started</Link>
             </nav>
           </details>
@@ -56,7 +61,7 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
             <nav aria-label="Footer" className="flex flex-wrap gap-6">
               {NAV.map(([href, label]) => <Link key={href} href={href} className="hover:text-foreground">{label}</Link>)}
               <a href="https://github.com/hny287/deskAuto" target="_blank" rel="noopener noreferrer" className="hover:text-foreground">GitHub</a>
-              <Link href="/login" className="hover:text-foreground">Sign in</Link>
+              {HAS_APP && <Link href="/login" className="hover:text-foreground">Sign in</Link>}
             </nav>
           </div>
         </div>

@@ -1,6 +1,8 @@
 import type { MetadataRoute } from 'next';
 
 /** The public site may be indexed; the app behind sign-in may not. */
+export const dynamic = 'force-static'; // also a plain file in the static GitHub Pages export
+
 export default function robots(): MetadataRoute.Robots {
   return {
     rules: [{

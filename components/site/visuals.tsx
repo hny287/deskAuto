@@ -55,7 +55,7 @@ export function ProductFrame({ className }: { className?: string }) {
       <div className="grid lg:grid-cols-[1fr_380px]">
         <div className="relative bg-background p-3">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/site/desktop-chrome.png" alt="A DeskAuto desktop: Ubuntu with GNOME, Chrome open on a web page" className="aspect-video w-full rounded-lg border object-cover" />
+          <img src={`${process.env.NEXT_PUBLIC_BASE_PATH}/site/desktop-chrome.png`} alt="A DeskAuto desktop: Ubuntu with GNOME, Chrome open on a web page" className="aspect-video w-full rounded-lg border object-cover" />
           <span className="absolute bottom-6 left-6 flex items-center gap-1.5 rounded-full bg-background/90 px-3 py-1 font-mono text-[11px] text-muted-foreground backdrop-blur"><Monitor className="size-3" />Live desktop · 1920×1080</span>
         </div>
         <div className="flex max-h-[560px] min-h-0 flex-col border-t lg:border-l lg:border-t-0">

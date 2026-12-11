@@ -52,6 +52,10 @@ If you changed how the agent behaves, also try a real task with a model of your 
 | `docker/desktop/` | The Ubuntu GNOME desktop image |
 | `tests/` | Vitest; `*.docker.test.ts` need Docker |
 
+### Route files: `.app.tsx` and the website
+
+The app's pages, layouts and API routes are named `page.app.tsx`, `layout.app.tsx` and `route.app.ts` (also `middleware.app.ts`, `instrumentation.app.ts`). That lets `SITE_ONLY=1` build the public website and docs on their own for [GitHub Pages](https://hny287.github.io/deskAuto/) (`.github/workflows/pages.yml`). **A new app route must use the `.app` name**; website pages under `app/(site)/` use plain `page.tsx`. The website must not call the app's API.
+
 ### Adding a browser or desktop provider
 
 Browser providers live in `lib/sandbox/cloud-browser.ts` (one `case` in `acquire()`: create the browser, connect Playwright, end it), with their fields in `lib/integrations/index.ts` and `app/(app)/integrations/page.tsx`. Desktop providers implement Mastra's `SandboxComputer` like `lib/sandbox/e2b.ts`. Add tests with the provider's API mocked, and the docs page in `components/site/docs-content.tsx`.

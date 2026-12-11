@@ -79,7 +79,7 @@ describe('configuration storage and views', () => {
 describe('GET /api/configs', () => {
   it('returns no sealed values and no raw keys', async () => {
     await saveConfig({ ...base, name: 'A', priority: 1 });
-    const { GET } = await import('@/app/api/configs/route');
+    const { GET } = await import('@/app/api/configs/route.app');
     const text = await (await GET()).text();
     expect(text).toContain('"credentialsSet":["apiKey"]');
     expect(text).not.toContain('enc:v');

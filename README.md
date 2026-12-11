@@ -11,7 +11,7 @@ DeskAuto gives every task its own Linux desktop or browser. The agent works unti
 
 <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-ff8a4c"></a> <a href="#quick-start"><img alt="Self-hosted" src="https://img.shields.io/badge/self--hosted-Docker-2496ED?logo=docker&logoColor=white"></a> <a href="https://nextjs.org"><img alt="Next.js 15" src="https://img.shields.io/badge/Next.js-15-000000?logo=nextdotjs&logoColor=white"></a> <a href="https://mastra.ai"><img alt="Mastra" src="https://img.shields.io/badge/agents-Mastra-1f1f1f"></a> <a href="https://www.postgresql.org"><img alt="PostgreSQL 16" src="https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white"></a> <a href="#connect-over-mcp"><img alt="MCP server" src="https://img.shields.io/badge/MCP-server-ff8a4c"></a> <a href="#contributing"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-00a888"></a>
 
-[Quick start](#quick-start) · [Features](#features) · [Where tasks run](#where-tasks-run) · [MCP](#connect-over-mcp) · [Configuration](#configuration) · [Security](#privacy-and-security) · [Contributing](#contributing)
+[Website and docs](https://hny287.github.io/deskAuto/) · [Quick start](#quick-start) · [Features](#features) · [Where tasks run](#where-tasks-run) · [MCP](#connect-over-mcp) · [Configuration](#configuration) · [Security](#privacy-and-security) · [Contributing](#contributing)
 
 <img src=".github/assets/banner.png" alt="DeskAuto: give the agent a computer, get the work done" width="820">
 
@@ -130,7 +130,7 @@ Tools: `list_options`, `start_task`, `list_sessions`, `get_session`, `get_steps`
 
 ## Documentation
 
-The app serves its own website and docs: open `/docs` on your install, or `/` while signed out. Topics: quickstart, configuration, desktops, browser-only runs, models, integrations, asking and autonomy, the Vault, memory, observability, teams, MCP, architecture and troubleshooting.
+The website and docs are at **[hny287.github.io/deskAuto](https://hny287.github.io/deskAuto/)**, and every install serves them too: open `/docs`, or `/` while signed out. Topics: quickstart, configuration, desktops, browser-only runs, models, integrations, asking and autonomy, the Vault, memory, observability, teams, MCP, architecture and troubleshooting.
 
 ## Privacy and security
 

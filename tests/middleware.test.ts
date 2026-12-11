@@ -1,6 +1,6 @@
 import { beforeAll, expect, test } from 'vitest';
 import { NextRequest } from 'next/server';
-import { middleware } from '@/middleware';
+import { middleware } from '@/middleware.app';
 import { COOKIE, signToken } from '../server/token.mjs';
 
 const passed = (r: Response) => r.headers.get('x-middleware-next') === '1';
