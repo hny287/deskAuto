@@ -5,8 +5,8 @@ import { Button } from '@/components/ui/button';
 import { PageHead, Section } from '@/components/site/shell';
 
 export const metadata: Metadata = {
-  title: 'Use cases · Desk',
-  description: 'What people hand to Desk: research and lead lists, back-office work in web consoles, data entry, reports, checking sites and testing web flows.',
+  title: 'Use cases · Desk auto',
+  description: 'What people hand to Desk auto: research and lead lists, back-office work in web consoles, data entry, reports, checking sites and testing web flows.',
 };
 
 type Mode = 'Desktop' | 'Browser only' | 'Either';
@@ -39,7 +39,7 @@ export default function UseCases() {
   return (
     <>
       <PageHead eyebrow="Use cases" title="Hand over the work you would otherwise click through yourself.">
-        Desk fits tasks a person does at a computer: many pages, many steps, a few decisions. Each example below is a task you could type as it stands.
+        Desk auto fits tasks a person does at a computer: many pages, many steps, a few decisions. Each example below is a task you could type as it stands.
       </PageHead>
 
       <Section title="Six kinds of work it is good at." intro="For each: the task, where it runs best, and what the agent would ask you. Everything else it decides itself, at the default autonomy level.">

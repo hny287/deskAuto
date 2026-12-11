@@ -10,7 +10,7 @@ export const generateStaticParams = () => DOCS.map(({ slug }) => ({ slug }));
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const d = docBySlug((await params).slug);
-  return d ? { title: `${d.title} · Desk docs`, description: d.summary } : {};
+  return d ? { title: `${d.title} · Desk auto docs`, description: d.summary } : {};
 }
 
 export default async function DocPage({ params }: Props) {

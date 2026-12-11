@@ -8,7 +8,7 @@ import { PROVIDERS } from '@/lib/providers/catalog';
 import { Count, Gradient, HeroRays, Magnetic, Reveal, Shiny, Spot } from '@/components/site/bits';
 
 export const metadata: Metadata = {
-  title: 'Desk: agents with their own computers',
+  title: 'Desk auto: agents with their own computers',
   description: 'Give an AI agent a full Linux desktop or a cloud browser. Watch it work live, answer its questions with a tap, and see every step it took. Self-hosted.',
 };
 
@@ -26,7 +26,7 @@ const steps: [string, string][] = [
   ['It shows the result', 'A table, a chart, cards or the file it made, right in the chat. Every step, thought and cost stays in the trace.'],
 ];
 
-const install = `git clone <your Desk repository> desk && cd desk
+const install = `git clone <your Desk auto repository> desk && cd desk
 cp .env.example .env          # APP_SECRET, DATABASE_URL (Postgres 16 + pgvector)
 pnpm install
 pnpm image                    # the desktop image: Ubuntu 24.04 GNOME, Chrome, LibreOffice
@@ -45,7 +45,7 @@ export default function Home() {
             <h1 className="mt-5 text-5xl font-extrabold leading-[1.02] tracking-tight md:text-7xl"><span className="sr-only">Give the agent a computer. Get the work done.</span><span aria-hidden><Reveal text="Give the agent a computer." /><Gradient>Get the work done.</Gradient></span></h1>
           </div>
           <div>
-            <p className="text-lg leading-relaxed text-muted-foreground">Desk gives every task its own Linux desktop, or a browser in the cloud. The agent works until it is done; you watch, answer its questions with a tap, and see everything it did.</p>
+            <p className="text-lg leading-relaxed text-muted-foreground">Desk auto gives every task its own Linux desktop, or a browser in the cloud. The agent works until it is done; you watch, answer its questions with a tap, and see everything it did.</p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Magnetic><Button asChild size="lg"><Link href="/get-started">Get started <ArrowRight /></Link></Button></Magnetic>
               <Magnetic><Button asChild size="lg" variant="outline"><a href="#tour">Take the tour</a></Button></Magnetic>
@@ -53,7 +53,7 @@ export default function Home() {
           </div>
         </div>
         <ProductFrame />
-        <p className="-mt-6 text-center text-xs text-muted-foreground">The session screen, drawn with the app’s own components. Example session; the desktop is a real Desk desktop.</p>
+        <p className="-mt-6 text-center text-xs text-muted-foreground">The session screen, drawn with the app’s own components. Example session; the desktop is a real Desk auto desktop.</p>
       </section>
       </div>
 
@@ -136,7 +136,7 @@ export default function Home() {
         </div>
       </Section>
 
-      <Section eyebrow="Security" title="Your server, your data, your secrets." intro={<>Desk runs on your own machine with your own Postgres. <Link href="/security" className="text-primary underline underline-offset-4">How it keeps secrets out of prompts, logs and traces</Link>.</>}>
+      <Section eyebrow="Security" title="Your server, your data, your secrets." intro={<>Desk auto runs on your own machine with your own Postgres. <Link href="/security" className="text-primary underline underline-offset-4">How it keeps secrets out of prompts, logs and traces</Link>.</>}>
         <Tiles cols="sm:grid-cols-3" items={[
           ['Secrets stay sealed', 'AES-256-GCM in the Vault; typed by name, never shown to the model, blanked from logs and traces.', <Lock key="i" />],
           ['No stored screenshots', 'Screenshots live in memory while a desktop is open, and are gone when it closes.', <Monitor key="i" />],

@@ -5,8 +5,8 @@ import { Button } from '@/components/ui/button';
 import { PageHead, Section, Tiles } from '@/components/site/shell';
 
 export const metadata: Metadata = {
-  title: 'Security · Desk',
-  description: 'How Desk keeps secrets out of prompts, logs and traces, who can see what, and what it does not do for you.',
+  title: 'Security · Desk auto',
+  description: 'How Desk auto keeps secrets out of prompts, logs and traces, who can see what, and what it does not do for you.',
 };
 
 const flow: [string, string][] = [
@@ -20,7 +20,7 @@ export default function Security() {
   return (
     <>
       <PageHead eyebrow="Security" title="Your server, your data, your secrets.">
-        Desk is self-hosted: it runs on your machine, with your own Postgres. This page covers what it protects, and what it leaves to you.
+        Desk auto is self-hosted: it runs on your machine, with your own Postgres. This page covers what it protects, and what it leaves to you.
       </PageHead>
 
       <Section eyebrow="The Vault" title="The agent uses passwords it never sees.">
@@ -50,7 +50,7 @@ export default function Security() {
           ['Signed sessions', 'A cookie signed with HMAC-SHA256, valid for 30 days. Signing out everywhere invalidates every old cookie.', <Cookie key="i" />],
           ['Private by default', 'Sessions, profiles, memory and the Vault belong to one person. Models, integrations and presets are shared by the team.', <EyeOff key="i" />],
           ['Live view checks', 'The live desktop needs a signed-in user, and only the session’s owner can open it.', <Monitor key="i" />],
-          ['Host allow-list', 'Requests for any other host name are refused (ALLOWED_HOSTS adds yours), and so are cross-site writes, so other websites cannot drive Desk.', <Globe key="i" />],
+          ['Host allow-list', 'Requests for any other host name are refused (ALLOWED_HOSTS adds yours), and so are cross-site writes, so other websites cannot drive Desk auto.', <Globe key="i" />],
           ['No exposure by accident', 'The server refuses to listen beyond localhost until an owner setup code (APP_PASSWORD) is set.', <Lock key="i" />],
         ]} />
       </Section>
@@ -69,9 +69,9 @@ export default function Security() {
         </div>
       </Section>
 
-      <Section eyebrow="Your part" title="What Desk does not do for you.">
+      <Section eyebrow="Your part" title="What Desk auto does not do for you.">
         <Tiles cols="sm:grid-cols-3" items={[
-          ['HTTPS', 'Not built in. Put Desk behind a TLS proxy (nginx, Caddy, a tunnel) before using it over the internet.', <Lock key="i" />],
+          ['HTTPS', 'Not built in. Put Desk auto behind a TLS proxy (nginx, Caddy, a tunnel) before using it over the internet.', <Lock key="i" />],
           ['APP_SECRET', 'Keep it secret and unchanged: it signs sessions and seals every stored key.', <KeyRound key="i" />],
           ['Backups', 'Back up your Postgres. That is where everything lives.', <Database key="i" />],
         ]} />

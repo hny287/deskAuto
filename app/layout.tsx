@@ -9,7 +9,7 @@ const sans = Inter({ subsets: ['latin'], variable: '--font-inter', display: 'swa
 const mono = Inconsolata({ subsets: ['latin'], variable: '--font-inconsolata', display: 'swap' });
 
 export const metadata: Metadata = {
-  title: 'Desk',
+  title: 'Desk auto',
   description: 'Agents with their own computers',
 };
 

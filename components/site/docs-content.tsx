@@ -54,7 +54,7 @@ pnpm build && pnpm start # http://127.0.0.1:3000`}</Code>
             <tr><td className="text-muted-foreground">Desktop</td><td>Ubuntu 24.04, GNOME, 1920×1080 (the model sees 1280×720)</td><td>Ubuntu 22.04, XFCE, 1280×720</td></tr>
             <tr><td className="text-muted-foreground">Agent tools</td><td>Screen, shell, and browser tools on the desktop’s Chrome</td><td>Screen and shell; web pages through the screen (no browser tools: E2B’s image has no Chrome debugging port)</td></tr>
             <tr><td className="text-muted-foreground">Profiles</td><td>Yes: logins and files kept between tasks</td><td>No</td></tr>
-            <tr><td className="text-muted-foreground">Live view</td><td>noVNC through Desk’s own port</td><td>E2B’s noVNC stream</td></tr>
+            <tr><td className="text-muted-foreground">Live view</td><td>noVNC through Desk auto’s own port</td><td>E2B’s noVNC stream</td></tr>
             <tr><td className="text-muted-foreground">Needs</td><td>Docker and the <C>cua-desktop</C> image (<C>pnpm image</C>)</td><td>An E2B API key; billed by E2B</td></tr>
           </tbody>
         </table>
@@ -71,9 +71,9 @@ pnpm build && pnpm start # http://127.0.0.1:3000`}</Code>
       ]} />
       <H>E2B</H>
       <L items={[
-        'Desk starts E2B’s desktop sandbox through @e2b/desktop at 1280×720, the size the model works in, so screenshots need no scaling.',
+        'Desk auto starts E2B’s desktop sandbox through @e2b/desktop at 1280×720, the size the model works in, so screenshots need no scaling.',
         'Screen actions (click, type, keys, scroll up/down, drag) and shell commands go to the sandbox; large outputs are saved there as files.',
-        'E2B ends a sandbox after its timeout; Desk extends it while the session is open and ends it when the session closes.',
+        'E2B ends a sandbox after its timeout; Desk auto extends it while the session is open and ends it when the session closes.',
         'Test on the integration starts a real desktop, takes a screenshot and ends it.',
       ]} />
     </>,
@@ -97,19 +97,19 @@ pnpm build && pnpm start # http://127.0.0.1:3000`}</Code>
       <L items={[
         'The agent drives the page with the browser tools (open, read, click, fill, tabs) plus page screenshot, key press and scroll. There is no desktop, shell or files.',
         'Browser actions run one at a time, in the order the agent asked for them; type_secret fills a password field by its ref in one step.',
-        'When the task ends (done, failed or stopped) Desk ends the browser at the provider, so it stops billing, and the session moves to Sessions. Reopen starts a fresh browser with the same notebook and memory; logins do not carry over.',
+        'When the task ends (done, failed or stopped) Desk auto ends the browser at the provider, so it stops billing, and the session moves to Sessions. Reopen starts a fresh browser with the same notebook and memory; logins do not carry over.',
         'Window size is set per integration (1920×1080 by default; 1600×900, 1440×900, 1366×768 or 1280×800).',
         'Test on the integration opens a real browser and closes it. Errors give the provider’s own reason (401/403 credentials, 402 credit, 429 limits), never your key.',
       ]} />
       <H>Self-hosted Playwright</H>
       <L items={[
-        <>The first task starts a container named <C>desk-playwright</C> from Microsoft’s Playwright image, matching Desk’s Playwright version, running <C>playwright run-server</C>. Its port is published on 127.0.0.1 only.</>,
+        <>The first task starts a container named <C>desk-playwright</C> from Microsoft’s Playwright image, matching Desk auto’s Playwright version, running <C>playwright run-server</C>. Its port is published on 127.0.0.1 only.</>,
         'The container keeps running between tasks and restarts with Docker. Every task connects and gets its own browser in it, closed when the task ends; tasks running at once do not see each other.',
-        'If Desk’s Playwright is upgraded, the container is replaced with the matching image on the next task.',
+        'If Desk auto’s Playwright is upgraded, the container is replaced with the matching image on the next task.',
         <>Logs: <C>docker logs desk-playwright</C>.</>,
       ]} />
       <H>Cloudflare</H>
-      <P>Cloudflare closes a browser after 10 minutes without activity (keep_alive); Desk keeps it alive while the agent waits for your answer.</P>
+      <P>Cloudflare closes a browser after 10 minutes without activity (keep_alive); Desk auto keeps it alive while the agent waits for your answer.</P>
     </>,
   },
   {

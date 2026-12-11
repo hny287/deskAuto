@@ -32,7 +32,7 @@ const BROWSERS: Record<string, { label: string; key?: string; help: string }> = 
   cloudflare: { label: 'Cloudflare Browser Run', key: 'API token', help: 'A custom token with the “Browser Run → Edit” permission (Read is not enough); the account ID is on the dashboard’s Account home.' },
   browserbase: { label: 'Browserbase', key: 'API key', help: 'The API key from the Browserbase dashboard. The project ID is optional (the key’s project is used). Comes with a live view you can take over.' },
   browseruse: { label: 'Browser Use', key: 'API key', help: 'The API key from the Browser Use cloud dashboard. Comes with a live view you can take over.' },
-  playwright: { label: 'Playwright (self-hosted)', help: 'Desk starts one Playwright server container on this machine (Microsoft’s Playwright image) and keeps it running. Every task gets its own fresh browser in it. No key needed.' },
+  playwright: { label: 'Playwright (self-hosted)', help: 'Desk auto starts one Playwright server container on this machine (Microsoft’s Playwright image) and keeps it running. Every task gets its own fresh browser in it. No key needed.' },
 };
 const kindLabel = (i: { kind: Kind; config: Record<string, unknown> }) => (i.kind === 'browser' ? BROWSERS[String(i.config.provider ?? 'cloudflare')]?.label ?? 'Browser' : KIND[i.kind]);
 

@@ -1,6 +1,6 @@
 'use client';
 /**
- * React Bits (reactbits.dev, components/bits/) tuned to Desk's look: soft orange #ff8a4c on the 8b black.
+ * React Bits (reactbits.dev, components/bits/) tuned to Desk auto's look: soft orange #ff8a4c on the 8b black.
  * Every one of them stops animating for people who ask for reduced motion.
  */
 import dynamic from 'next/dynamic';
@@ -47,7 +47,7 @@ export function ParticleField({ className }: { className?: string }) {
   );
 }
 
-/** Words that shimmer in Desk's orange. */
+/** Words that shimmer in Desk auto's orange. */
 export function Shiny({ children, className }: { children: React.ReactNode; className?: string }) {
   return <ShinyText color={ORANGE} shineColor="#ffe2cf" speed={3} className={className}>{children}</ShinyText>;
 }
