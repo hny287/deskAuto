@@ -47,6 +47,7 @@ class DockerProcessHandle extends ProcessHandle {
     const started = Date.now();
     let timedOut = false;
     const timer = options.timeout ? setTimeout(() => { timedOut = true; void this.kill(); }, options.timeout) : undefined;
+    child.stdin?.on('error', () => {}); // EPIPE when the process is gone: sendStdin's callback reports it; unhandled, it crashes the server
     child.stdout?.setEncoding('utf8').on('data', (d: string) => this.emitStdout(d));
     child.stderr?.setEncoding('utf8').on('data', (d: string) => this.emitStderr(d));
     this.done = new Promise((resolve) => {
@@ -87,8 +88,30 @@ class DockerProcessHandle extends ProcessHandle {
   }
 }
 
+/**
+ * The agent may not install software or drive a browser of its own: it gets the browser tools for that.
+ * ponytail: a pattern list, enough against a model that is told the rule; not a sandbox against a hostile one.
+ */
+const FORBIDDEN = new RegExp([
+  String.raw`\b(pip[\d.]*|pipx|conda|mamba|micromamba|gem|cargo|apt|apt-get|aptitude|dpkg|snap|flatpak|brew)\s+(\S+\s+)*?(install|add)\b`,
+  String.raw`\b(npm|pnpm|yarn|bun)\s+(i|install|add|ci)\b`, String.raw`\b(npx|pnpx|bunx|uvx|easy_install|ensurepip|get-pip)\b`,
+  String.raw`\buv\s+(pip|add|tool|sync|venv)\b`, String.raw`\bpython[\d.]*\s+-m\s+(pip|venv|playwright)\b`, String.raw`\bvirtualenv\b`,
+  String.raw`--break-system-packages`, String.raw`\|\s*(sudo\s+)?(ba|z|da)?sh\b`,
+  String.raw`\b(playwright|selenium|puppeteer|chromedriver|geckodriver|webdriver|pyppeteer|undetected)`,
+  String.raw`--headless`, String.raw`remote-debugging`, String.raw`:922[12]\b`,
+].join('|'), 'i');
+export const BLOCKED = 'Blocked: you may not install software (pip, npm, apt, ...) or run a browser of your own (Playwright, Selenium, headless Chrome, the debugging port). Use the browser_* tools for web pages, one page at a time.';
+export const forbidden = (command: string) => FORBIDDEN.test(command);
+
 class DockerProcessManager extends SandboxProcessManager<DockerDesktopSandbox> {
+  /** Every agent command (foreground and background) comes through here. */
   async spawn(command: string, options: SpawnProcessOptions = {}): Promise<ProcessHandle> {
+    if (forbidden(command)) throw new Error(BLOCKED);
+    return this.spawnTrusted(command, options);
+  }
+
+  /** For our own commands (relaunching Chrome, saving outputs): not checked. */
+  async spawnTrusted(command: string, options: SpawnProcessOptions = {}): Promise<ProcessHandle> {
     const sb = this.sandbox;
     const pid = randomUUID().slice(0, 8);
     const child = dockerSpawn(sb.containerId, DockerProcessHandle.wrap(pid, command), {
@@ -113,12 +136,14 @@ export class DockerDesktopSandbox extends MastraSandbox {
   readonly provider = 'docker';
   status: ProviderStatus = 'pending';
   readonly computer: SandboxComputer;
+  readonly trusted: DockerProcessManager;
   containerId = '';
   private ports?: SandboxPorts;
   private vncPassword = randomBytes(6).toString('hex');
 
   constructor(private o: DockerSandboxOptions) {
     super({ name: 'DockerDesktopSandbox', workingDirectory: HOME, processes: new DockerProcessManager() });
+    this.trusted = this.processes as DockerProcessManager;
     this.id = `docker-${o.sessionId}`;
     const x = (...args: string[]) => this.xdo(args);
     const v = modelView({ width: o.width ?? SCREEN.width, height: o.height ?? SCREEN.height });

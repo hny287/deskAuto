@@ -53,7 +53,7 @@ const conns = (g.__cuaBrowsers ??= new Map());
 
 async function relaunchChrome(sb: DockerDesktopSandbox) {
   const { width, height } = await sb.computer.getScreenSize();
-  await sb.processes!.spawn(
+  await sb.trusted.spawnTrusted(
     `export DISPLAY=:1; rm -f /home/user/.chrome/Singleton*; exec google-chrome --no-sandbox --test-type --no-first-run --no-default-browser-check ` +
     `--remote-debugging-port=9221 --user-data-dir=/home/user/.chrome --window-position=0,0 --window-size=${width},${height} about:blank`,
   );

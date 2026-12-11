@@ -23,11 +23,17 @@ import type { Preset } from './types';
 /** Write text into the desktop through stdin (large outputs never travel as command arguments). */
 async function writeIntoDesktop(session: Session, path: string, text: string) {
   const dir = path.slice(0, path.lastIndexOf('/'));
-  const h = await session.sandbox.processes!.spawn(`mkdir -p '${dir}' && cat > '${path}'`);
-  await h.sendStdin(text);
-  await h.closeStdin();
-  const r = await h.wait();
-  if (r.exitCode !== 0) session.events.push({ type: 'error', message: `Could not save a large output to ${path}: ${r.stderr.trim() || `exit ${r.exitCode}`}` });
+  // a failed save only loses the full copy (the model still gets the preview): report it, never fail the run
+  const fail = (why: string) => session.events.push({ type: 'error', message: `Could not save a large output to ${path}: ${why}` });
+  try {
+    const h = await session.sandbox.trusted.spawnTrusted(`mkdir -p '${dir}' && cat > '${path}'`);
+    await h.sendStdin(text);
+    await h.closeStdin();
+    const r = await h.wait();
+    if (r.exitCode !== 0) fail(r.stderr.trim() || `exit ${r.exitCode}`);
+  } catch (e) {
+    fail(e instanceof Error ? e.message : String(e));
+  }
 }
 
 function notebookTools(session: Session) {
