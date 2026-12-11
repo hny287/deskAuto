@@ -1,11 +1,12 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ArrowRight, Bot, Brain, Check, Database, Eye, Hand, KeyRound, LifeBuoy, Lock, Monitor, Plug, RotateCcw, Sparkles, Users, Wand2 } from 'lucide-react';
+import { ArrowRight, Bot, Brain, Check, Database, Eye, Hand, KeyRound, LifeBuoy, Lock, Monitor, Plug, RotateCcw, Sparkles, Terminal, Users, Wand2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Code, Tiles } from '@/components/site/shell';
 import { ArtifactVisual, MetricsVisual, ProductFrame, QuestionVisual, RunsOn, TraceVisual } from '@/components/site/visuals';
 import { PROVIDERS } from '@/lib/providers/catalog';
-import { Count, Gradient, Reveal, Shiny, Spot } from '@/components/site/bits';
+import { INSTALL_PROMPT } from '@/lib/install-prompt';
+import { Count, Gradient, Reveal, ShardsBackground, Shiny, Spot } from '@/components/site/bits';
 
 export const metadata: Metadata = {
   title: 'DeskAuto: agents with their own computers',
@@ -26,11 +27,13 @@ const steps: [string, string][] = [
   ['It shows the result', 'A table, a chart, cards or the file it made, right in the chat. Every step stays in the trace.'],
 ];
 
-const install = `git clone https://github.com/hny287/deskAuto.git deskauto && cd deskauto
-cp .env.example .env          # APP_SECRET, DATABASE_URL (Postgres 16 + pgvector)
+const install = `git clone https://github.com/hny287/deskAuto.git
+cd deskAuto
+cp .env.example .env   # APP_SECRET, DATABASE_URL
 pnpm install
-pnpm image                    # the desktop image: Ubuntu 24.04 GNOME, Chrome, LibreOffice
-pnpm build && pnpm start      # then open it and create the owner account`;
+pnpm image             # the desktop image, ~4 min
+pnpm build && pnpm start
+# open /setup; APP_PASSWORD is the setup code`;
 
 const mcpConfig = `{
   "mcpServers": {
@@ -81,7 +84,9 @@ const Points = ({ items }: { items: [React.ReactNode, React.ReactNode][] }) => (
 export default function Home() {
   return (
     <>
-      {/* Hero: centered, then the product */}
+      {/* Hero: centered, then the product; the shards are behind this section only */}
+      <div className="relative isolate overflow-hidden">
+      <ShardsBackground />
       <section className="mx-auto max-w-7xl px-6 pb-24 pt-20 lg:pt-28">
         <div className="mx-auto max-w-5xl text-center">
           <p className="font-mono text-xs uppercase tracking-widest"><Shiny>Computer-use agent · self-hosted</Shiny></p>
@@ -98,6 +103,7 @@ export default function Home() {
         <div className="mt-16"><ProductFrame /></div>
         <p className="mt-4 text-center text-xs text-muted-foreground">The session screen, drawn with the app’s own components. Example session; the desktop is a real DeskAuto desktop.</p>
       </section>
+      </div>
 
       {/* Facts: four equal cards */}
       <section className="border-t">
@@ -207,7 +213,18 @@ export default function Home() {
 
       <Band tint>
         <Head eyebrow="Get started" title="Running in about five minutes." intro={<>Linux with Docker, Node 22, pnpm and Postgres 16 with pgvector. <Link href="/get-started" className="text-primary underline underline-offset-4">Full guide</Link>.</>} />
-        <div className="mx-auto max-w-3xl"><Code>{install}</Code></div>
+        <div className="mx-auto grid max-w-6xl gap-6 lg:grid-cols-2">
+          <div className="grid min-w-0 content-start gap-3">
+            <p className="flex items-center gap-2 font-medium"><Terminal className="size-4 text-primary" aria-hidden /> Install by hand</p>
+            <p className="text-sm text-muted-foreground">Clone, configure, build the desktop image and the app, then start it.</p>
+            <Code>{install}</Code>
+          </div>
+          <div className="grid min-w-0 content-start gap-3">
+            <p className="flex items-center gap-2 font-medium"><Sparkles className="size-4 text-primary" aria-hidden /> Or let your AI agent install it</p>
+            <p className="text-sm text-muted-foreground">Paste this into Claude Code, Cursor, Codex or any coding agent that can run commands on your server. It asks you about your database and address, and never prints your secrets.</p>
+            <div className="max-h-52 overflow-y-auto rounded-xl"><Code>{INSTALL_PROMPT}</Code></div>
+          </div>
+        </div>
         <div className="mt-10 flex flex-wrap justify-center gap-3">
           <Button asChild size="lg"><Link href="/get-started">Read the guide <ArrowRight /></Link></Button>
           <Button asChild size="lg" variant="outline"><Link href="/product"><Sparkles />See the product</Link></Button>

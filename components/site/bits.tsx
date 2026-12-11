@@ -119,18 +119,20 @@ export function CountValue({ value, className }: { value: string; className?: st
 export function ShardsBackground() {
   const { resolvedTheme } = useTheme();
   const light = resolvedTheme === 'light';
-  // AeroShards needs WebGPU (recent Chrome/Edge on Windows and macOS, Safari 26). Without it, or if it fails to
-  // start: the grid with drifting glows and the WebGL particles.
+  // Behind a page's first section only (its parent is `relative isolate`); the page's grid shows everywhere else, and
+  // the shards fade into it at the bottom. AeroShards needs WebGPU (recent Chrome/Edge on Windows and macOS,
+  // Safari 26); without it, or if it fails to start: WebGL particles over the grid.
   const [gpu, setGpu] = useState<boolean | null>(null);
   useEffect(() => { setGpu(typeof navigator !== 'undefined' && 'gpu' in navigator); }, []);
+  const box = 'pointer-events-none absolute inset-0 -z-10 [mask-image:linear-gradient(to_bottom,black_65%,transparent)]';
   if (gpu === false) return (
-    <div aria-hidden className="desk-backdrop pointer-events-none fixed inset-0 -z-10">
+    <div aria-hidden className={box}>
       <Particles particleCount={220} particleSpread={10} speed={0.08} particleColors={[ORANGE, '#ffb078', '#ffffff']} particleBaseSize={90} sizeRandomness={1} alphaParticles />
     </div>
   );
-  if (gpu === null) return <div aria-hidden className="desk-backdrop pointer-events-none fixed inset-0 -z-10" />;
+  if (gpu === null) return null;
   return (
-    <div aria-hidden className="pointer-events-none fixed inset-0 -z-10">
+    <div aria-hidden className={box}>
       <AeroShards shardColor={light ? '#e0703a' : '#ff8a4c'} accentColor={light ? '#1f7a4d' : '#ffb078'} lightMode={light}
         count={1100} speed={0.8} glow={0.4} vignette={0.45} grain={0.05} mouseStrength={0.5} markers="plus"
         style={{}} onError={(e: unknown) => { console.warn('AeroShards could not start; using the fallback background:', e); setGpu(false); }} />

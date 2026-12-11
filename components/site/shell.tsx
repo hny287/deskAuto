@@ -20,8 +20,7 @@ export const Wordmark = ({ className = '' }: { className?: string }) => (
 
 export function SiteShell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="relative isolate min-h-dvh bg-background">
-      <ShardsBackground />
+    <div className="relative isolate min-h-dvh">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:z-50 focus:rounded-full focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground">Skip to content</a>
       <header className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-7xl items-center gap-8 px-6">
@@ -74,6 +73,7 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
 export function PageHead({ eyebrow, title, children }: { eyebrow: string; title: string; children?: React.ReactNode }) {
   return (
     <div className="relative isolate overflow-hidden border-b">
+      <ShardsBackground />
       <section className="mx-auto max-w-7xl px-6 pb-16 pt-20">
         <p className="font-mono text-xs uppercase tracking-widest text-primary">{eyebrow}</p>
         <h1 className="mt-4 max-w-4xl text-5xl font-bold leading-[1.05] md:text-6xl">{title}</h1>

@@ -1,6 +1,9 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { ArrowRight, Sparkles } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { PageHead, Section, Code } from '@/components/site/shell';
+import { INSTALL_PROMPT } from '@/lib/install-prompt';
 
 export const metadata: Metadata = { title: 'Get started · DeskAuto', description: 'Install DeskAuto on a Linux server with Docker and Postgres, create the owner account and run a first task.' };
 
@@ -25,10 +28,19 @@ export default function GetStarted() {
   return (
     <>
       <PageHead eyebrow="Get started" title="Running in about five minutes.">
-        Linux with Docker, Node 22, pnpm and Postgres 16 with pgvector. No GPU: the models run at your provider.
+        <p>Linux with Docker, Node 22, pnpm and Postgres 16 with pgvector. No GPU: the models run at your provider.</p>
+        <div className="mt-8 flex flex-wrap gap-3">
+          <Button asChild><a href="#ai-install"><Sparkles /> Install with your AI agent</a></Button>
+          <Button asChild variant="outline"><a href="#install">Install by hand <ArrowRight data-icon="inline-end" /></a></Button>
+          <Button asChild variant="outline"><a href="https://github.com/hny287/deskAuto" target="_blank" rel="noopener noreferrer">View on GitHub</a></Button>
+        </div>
       </PageHead>
 
-      <Section title="1. Install" intro="Get the code, configure it, build the desktop image and the app.">
+      <Section id="ai-install" title="Install with your AI agent" intro="Paste this prompt into Claude Code, Cursor, Codex or any coding agent that can run commands on your server. It follows the steps below, asks you about your database and address, and never prints your secrets.">
+        <Code>{INSTALL_PROMPT}</Code>
+      </Section>
+
+      <Section id="install" title="1. Install" intro="Get the code, configure it, build the desktop image and the app.">
         <Code>{`git clone https://github.com/hny287/deskAuto.git deskauto && cd deskauto
 cp .env.example .env     # set APP_SECRET, APP_PASSWORD and DATABASE_URL
 pnpm install
