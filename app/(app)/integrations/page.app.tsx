@@ -32,6 +32,7 @@ const BROWSERS: Record<string, { label: string; key?: string; help: string; loca
   cloudflare: { label: 'Cloudflare Browser Run', key: 'API token', help: 'A custom token with the “Browser Run → Edit” permission (Read is not enough); the account ID is on the dashboard’s Account home.' },
   browserbase: { label: 'Browserbase', key: 'API key', help: 'The API key from the Browserbase dashboard. The project ID is optional (the key’s project is used). Comes with a live view you can take over.' },
   browseruse: { label: 'Browser Use (cloud)', key: 'API key', help: 'The API key from the Browser Use cloud dashboard. Comes with a live view you can take over.' },
+  cloudbrowser: { label: 'Cloudbrowser', key: 'API key', help: 'An API key from the Cloudbrowser Console. DeskAuto creates and deletes its own Chrome browser per task; use the authenticated Cloudbrowser Console to view the desktop.' },
   playwright: { label: 'Playwright', local: true, help: 'DeskAuto starts one Playwright server container on this machine (Microsoft’s Playwright image) and keeps it running. Every task gets its own fresh browser in it. No key needed.' },
   'browseruse-local': { label: 'Browser Use', local: true, help: 'DeskAuto builds and starts one Browser Use container on this machine (open-source browser-use with Chromium; the first build takes a few minutes). Every task gets its own headless browser, and the agent can hand whole web tasks to browser-use, which uses the task’s own model (any but Bedrock). No key needed; no live view (the page is shown instead).' },
 };

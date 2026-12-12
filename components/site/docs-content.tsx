@@ -79,7 +79,7 @@ pnpm build && pnpm start # http://127.0.0.1:3000`}</Code>
     </>,
   },
   {
-    slug: 'browser-runs', title: 'Browser-only runs', summary: 'Tasks in a browser only: Cloudflare, Browserbase or Browser Use in the cloud, or Playwright or Browser Use on your own server.',
+    slug: 'browser-runs', title: 'Browser-only runs', summary: 'Tasks in a browser only: Cloudflare, Browserbase, Browser Use, or Cloudbrowser in the cloud, or Playwright or Browser Use on your own server.',
     body: <>
       <P>Pick Browser only in New task to run a task in a browser instead of a desktop. Add a browser on Integrations first; with several, New task lets you pick one per task.</P>
       <div className="overflow-x-auto rounded-xl border bg-card text-sm">
@@ -89,6 +89,7 @@ pnpm build && pnpm start # http://127.0.0.1:3000`}</Code>
             <tr><td className="font-semibold">Cloudflare Browser Run</td><td>Account ID + API token with <strong className="text-foreground">Browser Run → Edit</strong> (Read is not enough)</td><td>REST <C>POST …/browser-run/devtools/browser</C> → session; CDP; <C>DELETE</C> at the end</td><td>The page, refreshed every 2 s</td></tr>
             <tr><td className="font-semibold">Browserbase</td><td>API key (project ID optional)</td><td><C>POST /v1/sessions</C> → <C>connectUrl</C> (CDP); released with <C>REQUEST_RELEASE</C></td><td>Browserbase’s live view; Take over</td></tr>
             <tr><td className="font-semibold">Browser Use (cloud)</td><td>API key</td><td><C>POST /api/v4/browsers</C> → <C>cdpUrl</C>; stopped with <C>PATCH</C> <C>{'{"action":"stop"}'}</C></td><td>Browser Use’s live view; Take over</td></tr>
+            <tr><td className="font-semibold">Cloudbrowser</td><td>API key from the Console</td><td><C>POST /browsers</C> → wait for create operation → CDP grant; delete and wait for the delete operation at task end</td><td>The page, refreshed every 2 s; the owner can watch the separate authenticated Console</td></tr>
             <tr><td className="font-semibold">Playwright (local)</td><td>Nothing: runs on this server</td><td>One shared Playwright server container; each task connects and gets its own fresh browser in it</td><td>The page, refreshed every 2 s</td></tr>
             <tr><td className="font-semibold">Browser Use (local)</td><td>Nothing: runs on this server</td><td>One shared container with open-source browser-use and Chromium; each task gets its own headless Chromium (CDP), and the agent can hand it whole web tasks</td><td>The page, refreshed every 2 s</td></tr>
           </tbody>
@@ -118,6 +119,9 @@ pnpm build && pnpm start # http://127.0.0.1:3000`}</Code>
         'browser-use writes and runs Python inside its container to drive the browser. Keep tools that change things on Ask for sensitive work, as with any agent that reads web pages.',
         <>Telemetry, update checks and sign-in prompts are switched off in the image. Logs: <C>docker logs desk-browseruse</C>.</>,
       ]} />
+      <H>Cloudbrowser</H>
+      <P>Create an API key in your Cloudbrowser account (not a CDP URL) and save it as a Browser integration. DeskAuto creates a new Chrome browser for the task, waits for it to run, and issues a browser-scoped CDP grant. It does not reuse or delete any existing browser in your account. The CDP URL is kept server-side. You can <a href="https://cloudbrowser.tv/browser-in-browser">open the Chrome desktop in your browser</a> from Cloudbrowser’s signed-in Console; DeskAuto does not embed its Live View or issue a share link.</P>
+      <P>A CDP disconnect is not deletion. At task end, DeskAuto requests deletion and waits for the provider operation; deletion automatically revokes that browser’s grants. If cleanup cannot be confirmed, check the Console for the DeskAuto-named browser. Auto-pause is left enabled. A process crash can still leave a browser in your account; check the Console if the task ended unexpectedly. DeskAuto sets the page viewport through Playwright, not the hosted desktop’s native window size. The provider’s plan and browser-hour limits still apply. Reopening a DeskAuto task starts a fresh browser, not the previous saved profile.</P>
       <H>Cloudflare</H>
       <P>Cloudflare closes a browser after 10 minutes without activity (keep_alive); DeskAuto keeps it alive while the agent waits for your answer.</P>
     </>,
@@ -142,7 +146,7 @@ pnpm build && pnpm start # http://127.0.0.1:3000`}</Code>
         'MCP servers: a URL (streamable HTTP) with headers, or a local command with environment variables.',
         'Web search: DuckDuckGo with no key, or Tavily, Brave, Serper or Exa; adds web_search and read_webpage.',
         'HTTP APIs: a base URL, allowed methods, a description the agent reads, and an optional secret header.',
-        'Browsers: Cloudflare Browser Run, Browserbase, Browser Use or self-hosted Playwright, where browser-only tasks run (see Browser-only runs).',
+        'Browsers: Cloudflare Browser Run, Browserbase, Browser Use, Cloudbrowser or self-hosted Playwright, where browser-only tasks run (see Browser-only runs).',
         'Desktops (E2B): run desktop tasks on E2B instead of this server (see Desktops).',
       ]} />
       <P>Secrets are sealed and never sent back to the browser. Per tool you choose Auto, Ask (wait for your approval) or Off; tools that change something ask by default unless the autonomy level allows them.</P>
@@ -246,7 +250,7 @@ pnpm build && pnpm start # http://127.0.0.1:3000`}</Code>
       <L items={[
         <><C>server.mjs</C> runs Next.js and proxies each desktop’s live view at <C>/live/&lt;id&gt;/</C> on the same port, checking sign-in and ownership.</>,
         'Each run is a Mastra agent with the session’s model, memory and tools; its stream becomes the step log, sent to the browser over server-sent events.',
-        'Desktops are Mastra sandboxes (screen, keyboard, shell): Docker containers on this server, or E2B desktops. Browser tools speak Playwright to the desktop’s Chrome, or to a browser from Cloudflare, Browserbase, Browser Use or the self-hosted Playwright server.',
+        'Desktops are Mastra sandboxes (screen, keyboard, shell): Docker containers on this server, or E2B desktops. Browser tools speak Playwright to the desktop’s Chrome, or to a browser from Cloudflare, Browserbase, Browser Use, Cloudbrowser or the self-hosted Playwright server.',
         <>Postgres through Kysely holds <C>users</C>, <C>model_configs</C>, <C>integrations</C>, <C>presets</C>, <C>templates</C>, <C>secrets</C>, <C>profiles</C>, <C>sessions</C>, <C>notebooks</C> and <C>events</C>; Mastra adds its <C>mastra_*</C> tables (memory, vectors with pgvector, traces).</>,
         'Runs that were going when the server stopped resume on start.',
       ]} />

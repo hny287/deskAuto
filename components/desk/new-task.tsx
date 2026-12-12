@@ -16,7 +16,7 @@ import { AUTONOMY, type Autonomy } from '@/lib/autonomy';
 import { cn } from '@/lib/utils';
 
 const HERE = 'here';
-const PROVIDER_LABEL: Record<string, string> = { cloudflare: 'Cloudflare', browserbase: 'Browserbase', browseruse: 'Browser Use (cloud)', playwright: 'Playwright (local)', 'browseruse-local': 'Browser Use (local)' };
+const PROVIDER_LABEL: Record<string, string> = { cloudflare: 'Cloudflare', browserbase: 'Browserbase', browseruse: 'Browser Use (cloud)', cloudbrowser: 'Cloudbrowser', playwright: 'Playwright (local)', 'browseruse-local': 'Browser Use (local)' };
 import { renderTemplate, templateVars } from '@/lib/templates';
 
 export { AUTONOMY, type Autonomy } from '@/lib/autonomy';
@@ -139,7 +139,7 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
               </FieldLabel>
               <FieldLabel htmlFor="kind-browser" className={cn('rounded-xl border bg-card p-3', !browserReady && 'opacity-60')}>
                 <RadioGroupItem id="kind-browser" value="browser" disabled={!browserReady} />
-                <span className="grid gap-0.5"><span className="font-semibold">Browser only</span><span className="text-xs font-normal text-muted-foreground">{browserReady ? 'A browser for web tasks (Cloudflare, Browserbase, Browser Use or self-hosted Playwright). Closes when the task is done.' : 'Not set up: add a browser on the Integrations page.'}</span></span>
+                <span className="grid gap-0.5"><span className="font-semibold">Browser only</span><span className="text-xs font-normal text-muted-foreground">{browserReady ? 'A browser for web tasks (Cloudflare, Browserbase, Browser Use, Cloudbrowser or self-hosted Playwright). Closes when the task is done.' : 'Not set up: add a browser on the Integrations page.'}</span></span>
               </FieldLabel>
             </RadioGroup>
           </Field>

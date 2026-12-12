@@ -25,7 +25,7 @@ export type IntegrationKind = 'mcp' | 'search' | 'http' | 'browser' | 'desktop';
 export type DesktopSettings = { provider: 'e2b' };
 /** A browser integration: where browser-only sessions run. Secrets (token / API key) are sealed separately. */
 export type BrowserSettings = { provider: BrowserProvider; accountId?: string; projectId?: string; viewport?: { width: number; height: number } };
-const BROWSER_PROVIDERS: BrowserProvider[] = ['cloudflare', 'browserbase', 'browseruse', 'playwright', 'browseruse-local'];
+const BROWSER_PROVIDERS: BrowserProvider[] = ['cloudflare', 'browserbase', 'browseruse', 'cloudbrowser', 'playwright', 'browseruse-local'];
 /** The page size browser-only sessions use unless the integration sets one (the same as the desktops). */
 export const DEFAULT_VIEWPORT = { width: 1920, height: 1080 };
 export type McpSettings = { transport: 'http'; url: string } | { transport: 'stdio'; command: string; args: string[] };
@@ -84,7 +84,7 @@ export async function saveIntegration(i: IntegrationInput & { id?: string }): Pr
     const accountId = String(b.accountId ?? '').trim();
     const projectId = String(b.projectId ?? '').trim();
     if (provider === 'cloudflare' && !/^[0-9a-f]{32}$/i.test(accountId)) throw new HttpError(400, 'The Cloudflare account ID is 32 hex characters (dashboard → Account home → Account ID).');
-    const needs = { cloudflare: 'An API token with the "Browser Run - Edit" permission', browserbase: 'A Browserbase API key', browseruse: 'A Browser Use API key', playwright: '', 'browseruse-local': '' }[provider];
+    const needs = { cloudflare: 'An API token with the "Browser Run - Edit" permission', browserbase: 'A Browserbase API key', browseruse: 'A Browser Use API key', cloudbrowser: 'A Cloudbrowser API key', playwright: '', 'browseruse-local': '' }[provider];
     if (needs && !prev && !i.secrets?.apiKey?.trim()) throw new HttpError(400, `${needs} is required.`);
     const vp = (config as BrowserSettings).viewport ?? (prev?.config as BrowserSettings | undefined)?.viewport ?? DEFAULT_VIEWPORT;
     const width = Math.round(Number(vp.width)), height = Math.round(Number(vp.height));
@@ -179,7 +179,7 @@ export async function browserAccount(id?: string): Promise<{ id: string; name: s
   const key = secretsOf(c).apiKey ?? '';
   const spec: BrowserSpec | null = provider === 'cloudflare' ? (key && cfg.accountId ? { provider, accountId: cfg.accountId, token: key } : null)
     : provider === 'browserbase' ? (key ? { provider, apiKey: key, ...(cfg.projectId ? { projectId: cfg.projectId } : {}) } : null)
-    : provider === 'browseruse' ? (key ? { provider, apiKey: key } : null)
+    : provider === 'browseruse' || provider === 'cloudbrowser' ? (key ? { provider, apiKey: key } : null)
     : provider === 'browseruse-local' ? { provider }
     : { provider: 'playwright' };
   return spec ? { id: c.id, name: c.name, provider, spec, viewport: cfg.viewport ?? DEFAULT_VIEWPORT } : null;
