@@ -48,7 +48,7 @@ DeskAuto is a self-hosted web app that gives each task its own computer, runs th
 ## Features
 
 - **Full desktops**: Ubuntu 24.04 with GNOME at 1920×1080 in a Docker container per task, with Chrome, LibreOffice, Files and a terminal. Profiles keep logins and files between tasks.
-- **Browser-only runs** on Cloudflare Browser Run, Browserbase, Browser Use, Cloudbrowser, or a self-hosted Playwright server.
+- **Browser-only runs** in the cloud (Cloudflare Browser Run, Browserbase, Browser Use, Cloudbrowser) or on your own server: Playwright, or [browser-use](https://github.com/browser-use/browser-use), which the agent can hand whole web tasks to.
 - **Three tool layers**: screen (screenshot, click, type, keys, scroll), browser (read, click and fill page elements by reference) and shell.
 - **Human in the loop**: three autonomy levels; questions with quick replies and "Decide yourself"; approvals for tools that change things.
 - **Vault**: secrets sealed with AES-256-GCM; the agent types them by name and never sees them; password fields are never typed by hand; leaked values are blanked from logs.
@@ -65,11 +65,11 @@ DeskAuto is a self-hosted web app that gives each task its own computer, runs th
 
 | | Desktop: this server (Docker) | Desktop: E2B | Browser only |
 |---|---|---|---|
-| What it is | Ubuntu 24.04 GNOME, 1920×1080 | E2B's Ubuntu 22.04 XFCE, 1280×720 | Cloudflare, Browserbase, Browser Use, Cloudbrowser, or self-hosted Playwright |
-| Agent tools | screen, shell, browser | screen, shell | browser + page screenshots, keys, scroll |
+| What it is | Ubuntu 24.04 GNOME, 1920×1080 | E2B's Ubuntu 22.04 XFCE, 1280×720 | Cloud: Cloudflare, Browserbase, Browser Use, Cloudbrowser. Local: Playwright, Browser Use |
+| Agent tools | screen, shell, browser | screen, shell | browser + page screenshots, keys, scroll (local Browser Use: + `browser_use`) |
 | Watching | live desktop, take over | live desktop, take over | live view (Browserbase, Browser Use) or the page, refreshed |
 | When the task ends | stays open for follow-ups | stays open for follow-ups | the browser closes |
-| Needs | Docker + the desktop image | an E2B API key | the provider's key (Playwright: nothing) |
+| Needs | Docker + the desktop image | an E2B API key | the provider's key (local ones: nothing) |
 
 ## Quick start
 
@@ -105,7 +105,8 @@ Everything is in `.env` (see [`.env.example`](.env.example)):
 | `DATABASE_URL` / `TEST_DATABASE_URL` | Postgres with pgvector, for the app and for tests. |
 | `HOST`, `PORT`, `ALLOWED_HOSTS`, `PUBLIC_URL` | Where it listens, which host names it answers to, and its public address for links. |
 | `DESKTOP_IMAGE`, `DESKTOP_MEMORY_MB`, `DESKTOP_CPUS` | The desktop image and each desktop's limits. |
-| `MAX_SESSIONS`, `SESSION_IDLE_MINUTES`, `MAX_STEPS` | How many run at once, when idle desktops close, an optional step budget. |
+| `MAX_SESSIONS`, `MAX_BROWSER_SESSIONS` | How many desktops (default 3) and browser-only sessions (default 30) can be open at once, counted separately. |
+| `SESSION_IDLE_MINUTES`, `MAX_STEPS` | When idle desktops close, an optional step budget. |
 | `AGENT_MODEL`, `OBSERVER_MODEL`, `EMBED_MODEL` (+ Azure OpenAI keys) | Optional fallback models; normally you add models on the Models page. |
 
 Provider keys (models, browsers, E2B, integrations) are added in the app, sealed in Postgres, and never sent back to the browser.

@@ -16,7 +16,7 @@ import { AUTONOMY, type Autonomy } from '@/lib/autonomy';
 import { cn } from '@/lib/utils';
 
 const HERE = 'here';
-const PROVIDER_LABEL: Record<string, string> = { cloudflare: 'Cloudflare', browserbase: 'Browserbase', browseruse: 'Browser Use', cloudbrowser: 'Cloudbrowser', playwright: 'Playwright (self-hosted)' };
+const PROVIDER_LABEL: Record<string, string> = { cloudflare: 'Cloudflare', browserbase: 'Browserbase', browseruse: 'Browser Use (cloud)', cloudbrowser: 'Cloudbrowser', playwright: 'Playwright (local)', 'browseruse-local': 'Browser Use (local)' };
 import { renderTemplate, templateVars } from '@/lib/templates';
 
 export { AUTONOMY, type Autonomy } from '@/lib/autonomy';

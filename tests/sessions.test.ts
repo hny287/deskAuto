@@ -7,6 +7,11 @@ vi.mock('node:child_process', async (orig) => ({
   ...(await orig<typeof import('node:child_process')>()),
   execFileSync: (cmd: string, args: string[]) => { execCalls.push([cmd, ...args]); return args[0] === 'ps' ? psOut : ''; },
 }));
+vi.mock('@/lib/sandbox/cloud-browser', () => ({ CloudBrowser: class { async start() {} async destroy() {} async get() { return {}; } } }));
+vi.mock('@/lib/integrations', () => ({
+  browserAccount: async () => ({ id: 'b1', name: 'B', provider: 'playwright', spec: { provider: 'playwright' }, viewport: { width: 1280, height: 800 } }),
+  desktopAccount: async () => null,
+}));
 vi.mock('@/lib/sandbox/docker', () => ({
   DockerDesktopSandbox: class {
     containerId: string;
@@ -50,6 +55,17 @@ describe('sessions', () => {
     await createSession({});
     await expect(createSession({})).rejects.toMatchObject({ status: 429 });
     await expect(createSession({})).rejects.toBeInstanceOf(HttpError);
+  });
+
+  it('counts desktops (MAX_SESSIONS) and browser sessions (MAX_BROWSER_SESSIONS) separately', async () => {
+    process.env.MAX_SESSIONS = '1';
+    process.env.MAX_BROWSER_SESSIONS = '2';
+    await createSession({});
+    await expect(createSession({})).rejects.toMatchObject({ status: 429, message: expect.stringContaining('MAX_SESSIONS') });
+    await createSession({ kind: 'browser' });
+    await createSession({ kind: 'browser' }); // a full desktop limit does not stop browsers
+    await expect(createSession({ kind: 'browser' })).rejects.toMatchObject({ status: 429, message: expect.stringContaining('MAX_BROWSER_SESSIONS') });
+    delete process.env.MAX_BROWSER_SESSIONS;
   });
 
   it('reapIdle skips running and waiting sessions', async () => {

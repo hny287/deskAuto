@@ -1,4 +1,4 @@
-import { createSession, listSessions, view, type NewSession } from '@/lib/sessions';
+import { createSession, listSessions, sessionLimits, view, type NewSession } from '@/lib/sessions';
 import { listClosed } from '@/lib/persist';
 import { isAutonomy } from '@/lib/autonomy';
 import { route } from '@/lib/http';
@@ -10,7 +10,7 @@ export const runtime = 'nodejs';
 export const GET = route(async (req: Request) => {
   const me = await requireUser();
   if (new URL(req.url).searchParams.get('closed')) return Response.json(await listClosed(me.id));
-  return Response.json(await Promise.all(listSessions(me.id).map(view)), { headers: { 'x-max-sessions': String(Number(process.env.MAX_SESSIONS) || 3) } });
+  return Response.json(await Promise.all(listSessions(me.id).map(view)), { headers: { 'x-max-sessions': String(sessionLimits().desktop), 'x-max-browser-sessions': String(sessionLimits().browser) } });
 });
 
 export const POST = route(async (req: Request) => {

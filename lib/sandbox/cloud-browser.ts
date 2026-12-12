@@ -1,5 +1,5 @@
 /**
- * A browser-only session's browser, from one of five providers. Each gives Playwright a browser to drive and is
+ * A browser-only session's browser, from one of six providers. Each gives Playwright a browser to drive and is
  * ended explicitly when the session ends (disconnecting alone leaves most of them running and billing):
  *
  * - cloudflare:  Browser Run. REST POST .../browser-run/devtools/browser → sessionId; CDP; DELETE.
@@ -12,12 +12,15 @@
  *                 https://cloudbrowser.tv/docs/api
  * - playwright:  Desk's own Playwright server container (lib/sandbox/playwright-server.ts); every connection
  *                is a fresh browser in that one container, closed with the connection.
+ * - browseruse-local: the local Browser Use container (lib/sandbox/browseruse-server.ts): a headless Chromium per
+ *                session (CDP), plus the browser-use agent the session's agent can hand web tasks to (agentUrl).
  */
 import { chromium, type Browser } from 'playwright-core';
 import { playwrightEndpoint } from './playwright-server';
+import { browserUseServer } from './browseruse-server';
 import { allocateCloudbrowser } from './cloudbrowser-provider';
 
-export type BrowserProvider = 'cloudflare' | 'browserbase' | 'browseruse' | 'cloudbrowser' | 'playwright';
+export type BrowserProvider = 'cloudflare' | 'browserbase' | 'browseruse' | 'cloudbrowser' | 'playwright' | 'browseruse-local';
 export type Viewport = { width: number; height: number };
 export type BrowserSpec =
   | { provider: 'cloudflare'; accountId: string; token: string }
@@ -25,11 +28,12 @@ export type BrowserSpec =
   | { provider: 'browseruse'; apiKey: string }
   | { provider: 'cloudbrowser'; apiKey: string }
   | { provider: 'playwright' }
+  | { provider: 'browseruse-local' }
   | { provider: 'test'; endpoint: string }; // any CDP browser, for tests
 
 const KEEP_ALIVE_MS = 600_000; // Cloudflare closes a browser after this much inactivity (max 20 min)
 const HEARTBEAT_MS = 60_000; // a CDP command this often keeps it alive while the agent waits on the user
-export const PROVIDER_NAME: Record<BrowserProvider, string> = { cloudflare: 'Cloudflare Browser Run', browserbase: 'Browserbase', browseruse: 'Browser Use', cloudbrowser: 'Cloudbrowser', playwright: 'Playwright (self-hosted)' };
+export const PROVIDER_NAME: Record<BrowserProvider, string> = { cloudflare: 'Cloudflare Browser Run', browserbase: 'Browserbase', browseruse: 'Browser Use', cloudbrowser: 'Cloudbrowser', playwright: 'Playwright (local)', 'browseruse-local': 'Browser Use (local)' };
 
 /** The provider's own error, in words (most answer JSON with errors[].message, message or detail). */
 export function providerError(provider: BrowserProvider, status: number, body: string, hint?: string): string {
@@ -63,6 +67,8 @@ export class CloudBrowser {
   liveUrl?: string;
   /** DevTools for the first tab (Cloudflare) */
   devtoolsUrl?: string;
+  /** browseruse-local: where to send a task for the browser-use agent, on this session's browser */
+  agentUrl?: string;
   /** set when the remote browser was lost and a fresh one replaced it (open pages and logins are gone) */
   replaced = false;
 
@@ -71,6 +77,7 @@ export class CloudBrowser {
     this.spec = 'provider' in spec ? spec : 'endpoint' in spec ? { provider: 'test', endpoint: spec.endpoint } : { provider: 'cloudflare', ...spec };
   }
   private spec: BrowserSpec;
+  get provider(): BrowserSpec['provider'] { return this.spec.provider; }
 
   private async json(provider: BrowserProvider, r: Response, hint?: string) {
     const body = await r.text();
@@ -147,6 +154,18 @@ export class CloudBrowser {
         return {
           connect: async () => (b = await chromium.connect(endpoint, { timeout: 30_000 })),
           release: async () => { await b?.close().catch(() => {}); }, // ends this browser; the container stays for other tasks
+        };
+      }
+      case 'browseruse-local': {
+        const srv = await browserUseServer();
+        const j = await this.json('browseruse-local', await fetch(`${srv.api}/browsers`, { method: 'POST', body: JSON.stringify(this.viewport ?? {}), signal: timeout }));
+        const id = String(j.id ?? '');
+        if (!id || !j.port) throw new Error('The local Browser Use server returned no browser.');
+        this.sessionId = id;
+        this.agentUrl = `${srv.api}/browsers/${id}/run`;
+        return {
+          connect: cdp(`http://127.0.0.1:${srv.hostPort(Number(j.port))}`),
+          release: async () => { await fetch(`${srv.api}/browsers/${id}`, { method: 'DELETE' }).catch(() => {}); },
         };
       }
     }

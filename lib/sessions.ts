@@ -68,7 +68,8 @@ function ensureReaper() {
   state.reaper.unref?.();
 }
 
-const maxSessions = () => Number(process.env.MAX_SESSIONS) || 3;
+/** How many may be open at once, per kind: desktops (MAX_SESSIONS; Docker and E2B) and browser-only sessions (MAX_BROWSER_SESSIONS). */
+export const sessionLimits = () => ({ desktop: Number(process.env.MAX_SESSIONS) || 3, browser: Number(process.env.MAX_BROWSER_SESSIONS) || 30 });
 const idleMs = () => (Number(process.env.SESSION_IDLE_MINUTES) || 15) * 60_000;
 
 export function setStatus(s: Session, status: SessionStatus) {
@@ -79,8 +80,11 @@ export function setStatus(s: Session, status: SessionStatus) {
 
 /** restore: used when resuming after a restart — same session id (same memory thread) and its past events. */
 export async function createSession(i: NewSession, restore?: { id: string; history: SessionEvent[]; reason?: 'reopened' | 'resumed' }): Promise<Session> {
-  if (sessions.size >= maxSessions()) throw new HttpError(429, `At most ${maxSessions()} desktops can run at once (MAX_SESSIONS).`);
   const kind: SessionKind = i.kind === 'browser' ? 'browser' : 'desktop';
+  const max = sessionLimits()[kind];
+  if ([...sessions.values()].filter((x) => x.kind === kind).length >= max) {
+    throw new HttpError(429, kind === 'browser' ? `At most ${max} browser sessions can run at once (MAX_BROWSER_SESSIONS).` : `At most ${max} desktops can run at once (MAX_SESSIONS).`);
+  }
   const account = kind === 'browser' ? await browserAccount(i.browserId) : null;
   const remote = kind === 'desktop' && i.desktopId ? await desktopAccount(i.desktopId) : null;
   if (kind === 'desktop' && i.desktopId && !remote) throw new HttpError(400, 'That desktop provider is not available: check it on the Integrations page.');
