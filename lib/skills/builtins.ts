@@ -81,6 +81,7 @@ You are in a tab the user shared from their own Chrome, signed in as them. They 
 - browser_open only goes to a page on this site, or to another site when the task needs it. You cannot open, close or switch tabs.
 - Load the site-search skill for finding things on the site, and research-and-compare when you collect results from several pages.
 - The user may use the tab too. If the page changed under you, browser_read again before acting.
+- The tab is often in the background while the user watches DeskAuto. browser_read, browser_click and browser_fill work there; browser_screenshot does not (Chrome does not draw background tabs), so rely on browser_read and avoid browser_screenshot here.
 - Leave the tab on the most useful page when you finish, such as the results.` },
   { name: 'site-search', kinds: ALL, description: "Use when finding things on a website (jobs, products, posts, messages): use the site's own search, filters and sort before any search engine.", body: `# Site search
 
