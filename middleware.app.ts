@@ -3,8 +3,9 @@ import { crossSite, hostAllowed, writes } from './server/guard.mjs';
 import { COOKIE, verifyToken } from './server/token.mjs';
 
 /** Pages and endpoints that work without signing in (the app's sign-in pages, and the public site). */
-// /api/mcp checks its own bearer API keys (other platforms connecting over MCP).
-const PUBLIC = /^\/(login|setup|invite\/[^/]+|api\/mcp|api\/auth\/(login|logout|setup|invite\/[^/]+))\/?$/;
+// /api/mcp checks its own bearer API keys (other platforms connecting over MCP); so does the Chrome extension's relay
+// (/ext/…, server/ext-relay.mjs): Next's own upgrade listener runs this middleware too, and a login redirect would end those sockets.
+const PUBLIC = /^\/(login|setup|invite\/[^/]+|api\/mcp|ext\/(connect|cdp\/[\w-]+)|api\/auth\/(login|logout|setup|invite\/[^/]+))\/?$/;
 const SITE = /^\/(welcome|product|use-cases|works-with|security|faq|get-started|benchmarks|docs(\/[\w-]+)*|site\/[\w.-]+|robots\.txt|sitemap\.xml)\/?$/;
 
 export async function middleware(req: NextRequest) {

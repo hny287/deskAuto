@@ -30,8 +30,9 @@ export async function createKey(userId: string, name: unknown): Promise<{ key: s
 }
 
 export async function revokeKey(userId: string, id: string): Promise<void> {
-  const r = await (await db()).deleteFrom('api_keys').where('id', '=', id).where('user_id', '=', userId).executeTakeFirst();
-  if (!r.numDeletedRows) throw new HttpError(404, 'No such key.');
+  const r = await (await db()).deleteFrom('api_keys').where('id', '=', id).where('user_id', '=', userId).returning('hash').executeTakeFirst();
+  if (!r) throw new HttpError(404, 'No such key.');
+  (globalThis as { __ext?: { revoked(hash: string): void } }).__ext?.revoked(r.hash); // a connected Chrome extension using it disconnects now
 }
 
 /** The person a bearer key belongs to, or null (unknown key, or the person is disabled or removed). */

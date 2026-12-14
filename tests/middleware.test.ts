@@ -60,3 +60,10 @@ test('ALLOWED_HOSTS admits a reverse-proxy host name', async () => {
   try { expect(passed(await middleware(at('https://desk.example.com/api/sessions')))).toBe(true); }
   finally { delete process.env.ALLOWED_HOSTS; }
 });
+
+test("the Chrome extension's sockets are left to the relay, which checks the API key itself", async () => {
+  // Next's own upgrade listener runs middleware too: a login redirect here would end the extension's socket.
+  for (const p of ['/ext/connect', '/ext/cdp/abcdefghijklmnopqrstuvwx']) {
+    expect(passed(await middleware(at(`http://127.0.0.1:3100${p}`, {}, false))), p).toBe(true);
+  }
+});
