@@ -89,4 +89,12 @@ describe.skipIf(!chromePath)('clicking and typing in a tab that is not visible',
     await expect(clickRef(page, snap.elements[0].ref)).rejects.toThrow(/read the page again/);
     expect(Date.now() - t0).toBeLessThan(3000);
   });
+
+  it('draws the cursor on sites that enforce Trusted Types (Instagram, Facebook)', async () => {
+    await page.goto('about:blank');
+    await page.setContent(`<meta http-equiv="Content-Security-Policy" content="require-trusted-types-for 'script'"><button>Send</button>`);
+    const snap = await readPage(page, 2000);
+    await clickRef(page, snap.elements[0].ref);
+    expect(await page.evaluate(() => !!document.querySelector('deskauto-cursor')?.shadowRoot?.querySelector('svg'))).toBe(true);
+  });
 });

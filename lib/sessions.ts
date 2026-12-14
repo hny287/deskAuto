@@ -136,7 +136,10 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
     throw e;
   }
   s.events.subscribe((e) => appendEvent(id, e));
-  if (restore?.reason) s.events.push({ type: 'desktop', reason: restore.reason }); // marks where the new desktop's activity starts
+  if (restore?.reason) { // marks where the new desktop's (browser's, tab's) activity starts
+    const k = sessionKindForSkills(s);
+    s.events.push({ type: 'desktop', reason: restore.reason, where: k === 'chrome' ? 'chrome' : k === 'browser' ? 'browser' : 'desktop' });
+  }
   try {
     await (s.cloud ?? s.sandbox!).start();
   } catch (e) {

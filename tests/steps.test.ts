@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { describe, expect, it, test } from 'vitest';
 import { stepLayer, summarize, toolLabel } from '@/lib/steps';
 import type { SessionEvent } from '@/lib/types';
 
@@ -35,4 +35,15 @@ test('labels and layers', () => {
 
 test('a desktop that has not worked yet is not done', () => {
   expect(summarize([ev({ type: 'status', status: 'starting' }), ev({ type: 'status', status: 'idle' })]).current).toBeNull();
+});
+
+describe('where a session came back', () => {
+  it('says what it is: your Chrome tab, a browser, or a desktop', async () => {
+    const { dividerText } = await import('@/lib/steps');
+    expect(dividerText({ reason: 'reopened', where: 'chrome' })).toBe('Continued in your Chrome tab');
+    expect(dividerText({ reason: 'reopened', where: 'browser' })).toBe('Reopened in a new browser');
+    expect(dividerText({ reason: 'reopened', where: 'desktop' })).toBe('Reopened on a new desktop');
+    expect(dividerText({ reason: 'reopened' })).toBe('Reopened on a new desktop'); // older events
+    expect(dividerText({ reason: 'resumed', where: 'chrome' })).toBe('Resumed after a restart');
+  });
 });

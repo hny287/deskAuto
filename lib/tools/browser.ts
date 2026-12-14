@@ -181,11 +181,19 @@ async function pointAt(page: Page, ref: string): Promise<void> {
     if (!host) {
       host = document.createElement('deskauto-cursor');
       host.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;left:50vw;top:50vh;transition:left .35s ease,top .35s ease;width:0;height:0';
-      host.attachShadow({ mode: 'open' }).innerHTML = `<style>
-        svg{position:absolute;left:-3px;top:-2px;width:22px;height:22px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}
-        i{position:absolute;left:-14px;top:-14px;width:28px;height:28px;border-radius:50%;border:2px solid #ff8a4c;opacity:0}
-        i.go{animation:r .45s ease-out}@keyframes r{from{transform:scale(.3);opacity:1}to{transform:scale(1.4);opacity:0}}</style>
-        <svg viewBox="0 0 24 24"><path d="M3 2l7 19 2.6-7.6L20 11z" fill="#ff8a4c" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg><i></i>`;
+      // Built node by node, not with innerHTML: sites that enforce Trusted Types (Instagram, Facebook) refuse HTML strings.
+      const root = host.attachShadow({ mode: 'open' });
+      const style = document.createElement('style');
+      style.textContent = 'svg{position:absolute;left:-3px;top:-2px;width:22px;height:22px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}'
+        + 'i{position:absolute;left:-14px;top:-14px;width:28px;height:28px;border-radius:50%;border:2px solid #ff8a4c;opacity:0}'
+        + 'i.go{animation:r .45s ease-out}@keyframes r{from{transform:scale(.3);opacity:1}to{transform:scale(1.4);opacity:0}}';
+      const ns = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      const path = document.createElementNS(ns, 'path');
+      for (const [k, v] of [['d', 'M3 2l7 19 2.6-7.6L20 11z'], ['fill', '#ff8a4c'], ['stroke', '#fff'], ['stroke-width', '1.5'], ['stroke-linejoin', 'round']]) path.setAttribute(k, v);
+      svg.appendChild(path);
+      root.append(style, svg, document.createElement('i'));
       document.documentElement.appendChild(host);
     }
     host.style.left = `${x}px`;

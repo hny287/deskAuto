@@ -43,8 +43,8 @@ export type SessionStatus =
 export type SessionEvent = { seq: number; at: string } & (
   | { type: 'status'; status: SessionStatus }
   | { type: 'user'; text: string }
-  /** the session came back on a new desktop: reopened by its owner, or resumed after a restart */
-  | { type: 'desktop'; reason: 'reopened' | 'resumed' }
+  /** the session came back: reopened by its owner, or resumed after a restart; where: on what (older events: a desktop) */
+  | { type: 'desktop'; reason: 'reopened' | 'resumed'; where?: 'desktop' | 'browser' | 'chrome' }
   | { type: 'text'; delta: string }
   /** the model's (summarised) reasoning before it acts */
   | { type: 'thinking'; delta: string }

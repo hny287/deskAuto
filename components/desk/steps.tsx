@@ -7,7 +7,7 @@ import { Marker, MarkerContent } from '@/components/ui/marker';
 import {
   Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle,
 } from '@/components/ui/trace';
-import { argText, stepLayer, toolLabel, type Layer, type Pending } from '@/lib/steps';
+import { argText, dividerText, stepLayer, toolLabel, type Layer, type Pending } from '@/lib/steps';
 import type { SessionEvent } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { statusLabel } from './status';
@@ -51,7 +51,7 @@ function rows(events: SessionEvent[]): Row[] {
     // A long pause (older sessions have no reopen marker) also gets a divider.
     if (last && e.type !== 'desktop' && Date.parse(e.at) - Date.parse(last) >= GAP_MS) out.push({ kind: 'divider', key: `g${e.seq}`, at: e.at, text: 'Later' });
     last = e.at;
-    if (e.type === 'desktop') out.push({ kind: 'divider', key: `d${e.seq}`, at: e.at, text: e.reason === 'reopened' ? 'Reopened on a new desktop' : 'Resumed after a restart' });
+    if (e.type === 'desktop') out.push({ kind: 'divider', key: `d${e.seq}`, at: e.at, text: dividerText(e) });
     else if (e.type === 'user') out.push({ kind: 'user', key: `u${e.seq}`, text: e.text });
     else if (e.type === 'thinking') {
       const last = out.at(-1);

@@ -49,3 +49,9 @@ export function summarize(events: SessionEvent[]): Summary {
   }
   return { steps, tokens, current, pending: [...open.values()] };
 }
+
+/** The divider where a session came back: says what it came back on (your Chrome tab, a browser, a desktop). */
+export function dividerText(e: { reason: 'reopened' | 'resumed'; where?: 'desktop' | 'browser' | 'chrome' }): string {
+  if (e.reason === 'resumed') return 'Resumed after a restart';
+  return e.where === 'chrome' ? 'Continued in your Chrome tab' : e.where === 'browser' ? 'Reopened in a new browser' : 'Reopened on a new desktop';
+}
