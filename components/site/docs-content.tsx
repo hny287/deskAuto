@@ -130,7 +130,8 @@ pnpm build && pnpm start # http://127.0.0.1:3000`}</Code>
       <L items={[
         <>Download it: <Link href="/chrome-extension" className="text-primary underline underline-offset-4">Chrome extension</Link>, or Account → Chrome extension when signed in (<C>/api/ext/download</C>, a zip of the repo’s <C>extension/</C> folder).</>,
         <>Unzip, open <C>chrome://extensions</C>, turn on Developer mode, Load unpacked, and pick the <C>deskauto</C> folder. (Chrome installs packaged .crx extensions only from the Web Store.)</>,
-        'Click the DeskAuto icon to open the side panel, enter the address you open DeskAuto at, and Connect. Chrome asks to let the extension reach that one address; DeskAuto asks you to sign in if needed, then to Approve.',
+        'Click the DeskAuto icon to open the side panel, enter the address you open DeskAuto at, and Connect. DeskAuto asks you to sign in if needed, then to Approve.',
+        'When you install it, Chrome lists what the extension may do: use the page debugger, read and change data on websites, show notifications, manage downloads, talk to helper apps on your computer, and manage tab groups. It only acts on a tab you share, and only while a task runs.',
         'Approve creates an API key named “Chrome extension” (Account → API keys). Revoking it disconnects the extension at once.',
         'To update: download again, unzip over the same folder, and click Reload on DeskAuto in chrome://extensions. (On a Mac, unzipping next to the old folder makes “deskauto 2”: remove the extension, delete the old folder, load the new one and Connect again.) The version is on the extension’s card and in the side panel’s menu.',
       ]} />

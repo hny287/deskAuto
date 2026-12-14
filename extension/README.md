@@ -15,7 +15,7 @@ Chrome 125 or later.
 ## Connect
 
 1. Enter the address you open DeskAuto at (e.g. `https://desk.example.com` or `http://localhost:3000`), **Connect**.
-2. Chrome asks to let the extension reach that one address (so the side panel can talk to DeskAuto). Allow it.
+2. Chrome already allowed the extension to reach websites when you installed it, so the side panel can talk to your DeskAuto.
 3. DeskAuto opens: sign in if asked, then **Approve**. The extension gets an API key named "Chrome extension",
    listed under **Account** in DeskAuto. Revoking it there disconnects the extension at once.
 
