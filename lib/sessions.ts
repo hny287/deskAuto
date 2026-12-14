@@ -151,6 +151,17 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
 
 export const getSession = (id: string) => sessions.get(id);
 
+/**
+ * For a Your Chrome session (browserId ext:<shareId>): the shared tab's current page, from the extension relay, so
+ * the agent starts where the person is. Only the session owner's own share; undefined for any other session.
+ */
+export function chromeTab(s: Pick<Session, 'browserId' | 'userId'>): { url?: string; title?: string } | undefined {
+  if (!s.browserId?.startsWith('ext:')) return undefined;
+  const relay = (globalThis as { __ext?: { tabs(userId: string): { shareId: string; title: string; url: string }[] } }).__ext;
+  const t = s.userId ? relay?.tabs(s.userId).find((x) => x.shareId === s.browserId!.slice(4)) : undefined;
+  return t ? { url: t.url, title: t.title } : {};
+}
+
 /** The session's browser for the browser tools: the desktop's Chrome, or its cloud browser. */
 export const cdpFor = (s: Session) => (s.cloud ? () => s.cloud!.get() : desktopCdp(s.sandbox as DockerDesktopSandbox));
 /** Whether the agent gets the browser_* tools: a cloud browser, or the Chrome on this server's Docker desktops (not E2B's). */

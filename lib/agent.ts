@@ -15,7 +15,7 @@ import { browserTools, pageTools } from './tools/browser';
 import { typeSecret } from './tools/type-secret';
 import { browserUseTool } from './tools/browser-use';
 import { present } from './tools/present';
-import { markSensitive, cdpFor, hasBrowser } from './sessions';
+import { markSensitive, cdpFor, hasBrowser, chromeTab } from './sessions';
 import { traceSecrets, tracing } from './tracing';
 import { E2BDesktopSandbox } from './sandbox/e2b';
 import { integrationTools } from './integrations';
@@ -91,7 +91,7 @@ export async function buildAgent(session: Session, preset?: Preset): Promise<Age
     name: 'desk-agent',
     // Fixed for the whole run so the prompt cache holds (lib/context.ts markCache); the notebook's later
     // changes reach the model through its own notebook_update calls, and the next run starts from the new notebook.
-    instructions: await instructionsFor(session.id, assemblePrompt({ preset, sessionInstructions: session.instructions, autonomy, kind: session.kind, desktop: session.sandbox instanceof E2BDesktopSandbox ? 'e2b' : undefined })),
+    instructions: await instructionsFor(session.id, assemblePrompt({ preset, sessionInstructions: session.instructions, autonomy, kind: session.kind, desktop: session.sandbox instanceof E2BDesktopSandbox ? 'e2b' : undefined, chrome: chromeTab(session) })),
     model: model as never, // AI SDK model; Mastra bundles its own copy of the provider types
     // A desktop session's workspace gives Mastra's screen and shell tools; a browser session has none.
     ...(session.sandbox ? { workspace: new Workspace({

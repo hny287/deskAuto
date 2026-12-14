@@ -1,13 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { HttpError } from './http';
-import { BASE_PROMPT, BROWSER_PROMPT, E2B_DESKTOP_PROMPT } from './prompt-base';
+import { BASE_PROMPT, BROWSER_PROMPT, E2B_DESKTOP_PROMPT, chromePrompt } from './prompt-base';
 import { db } from './db';
 import type { Preset, SessionKind, Template } from './types';
 import { AUTONOMY_PROMPT, isAutonomy, type Autonomy } from './autonomy';
 
 /** The system prompt: base prompt → preset → session instructions. */
-export function assemblePrompt(o: { preset?: Preset; sessionInstructions?: string; autonomy?: Autonomy; kind?: SessionKind; desktop?: 'e2b' }): string {
-  const parts = [o.kind === 'browser' ? BROWSER_PROMPT : o.desktop === 'e2b' ? E2B_DESKTOP_PROMPT : BASE_PROMPT, AUTONOMY_PROMPT[o.autonomy ?? o.preset?.autonomy ?? 'blocked']];
+export function assemblePrompt(o: { preset?: Preset; sessionInstructions?: string; autonomy?: Autonomy; kind?: SessionKind; desktop?: 'e2b'; chrome?: { url?: string; title?: string } }): string {
+  // chrome: a tab the person shared from their own Chrome (and the page it is on)
+  const base = o.kind === 'browser' ? (o.chrome ? chromePrompt(o.chrome) : BROWSER_PROMPT) : o.desktop === 'e2b' ? E2B_DESKTOP_PROMPT : BASE_PROMPT;
+  const parts = [base, AUTONOMY_PROMPT[o.autonomy ?? o.preset?.autonomy ?? 'blocked']];
   if (o.preset?.instructions?.trim()) parts.push(`## Preset: ${o.preset.name ?? 'preset'}\n${o.preset.instructions.trim()}`);
   if (o.sessionInstructions?.trim()) parts.push(`## Instructions for this session\n${o.sessionInstructions.trim()}`);
   return parts.join('\n\n');
