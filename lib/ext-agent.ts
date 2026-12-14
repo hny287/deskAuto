@@ -81,6 +81,19 @@ function toChunk(p: Msg): Chunk | null {
   }
 }
 
+/**
+ * A step where the model said nothing: a refusal (some models decline pages such as attack tooling by ending their turn
+ * with no text), or an empty answer. Without this the panel shows nothing at all; with it, the person knows to rephrase
+ * or pick another model in Settings.
+ */
+function silence(p: Msg): string | null {
+  if (p.type !== 'finish-step' || p.finishReason === 'tool-calls') return null;
+  const out = Number((p.usage as { outputTokens?: number } | undefined)?.outputTokens ?? 0);
+  if (p.finishReason === 'content-filter' || p.rawFinishReason === 'refusal') return 'The model declined to answer this. Rephrase it, or pick another model in the extension’s Settings.';
+  if (out === 0) return `The model ended its turn without a reply (${String(p.rawFinishReason ?? p.finishReason ?? 'no reason given')}). Try again, or pick another model in the extension’s Settings.`;
+  return null;
+}
+
 function end(runId: string, error?: string) {
   const r = runs.get(runId);
   if (!r || r.ended) return;
@@ -135,7 +148,15 @@ function onAgent(shareId: string, userId: string, m: Msg) {
   switch (m.type) {
     case 'agent-model': void modelCall(runId, r, String(m.callId), (m.options ?? {}) as Record<string, unknown>); return;
     case 'agent-tool': void toolCall(r, String(m.callId), String(m.name), m.args); return;
-    case 'agent-part': { const c = toChunk((m.part ?? {}) as Msg); if (c && !r.ended) r.out.enqueue(c); return; }
+    case 'agent-part': {
+      const part = (m.part ?? {}) as Msg;
+      const c = toChunk(part);
+      if (!c || r.ended) return;
+      r.out.enqueue(c);
+      const silent = silence(part);
+      if (silent) r.out.enqueue({ type: 'error', payload: { error: silent } });
+      return;
+    }
     case 'agent-end':
       r.s.chromeMessages = [...r.history, { role: 'user', content: r.text }, ...((m.messages as unknown[]) ?? [])].slice(-HISTORY_MAX);
       end(runId, typeof m.error === 'string' ? m.error : undefined);

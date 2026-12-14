@@ -119,6 +119,29 @@ describe('a run in your Chrome, its agent loop in the extension', () => {
   });
 });
 
+describe('a model that ends its turn without a reply', () => {
+  it('says so instead of showing nothing (a refusal, or an empty answer)', async () => {
+    for (const [finishReason, rawFinishReason, want] of [['content-filter', 'refusal', /declined/], ['stop', 'end_turn', /without a reply/]] as const) {
+      sent.length = 0;
+      const stream = chromeRun(session(), { model: model() as never, instructions: '', text: 'x', abort: new AbortController().signal });
+      const runId = sent[0].runId;
+      relay.onAgent!('sh1', 'u1', { type: 'agent-part', runId, part: { type: 'finish-step', finishReason, rawFinishReason, usage: { inputTokens: 3868, outputTokens: 0 } } });
+      relay.onAgent!('sh1', 'u1', { type: 'agent-end', runId, messages: [] });
+      const chunks = await readAll(stream as never);
+      expect(chunks.map((c) => c.type)).toEqual(['step-finish', 'error']);
+      expect(String(chunks[1].payload?.error)).toMatch(want);
+    }
+  });
+
+  it('a step that only calls tools is fine', async () => {
+    const stream = chromeRun(session(), { model: model() as never, instructions: '', text: 'x', abort: new AbortController().signal });
+    const runId = sent.at(-1)!.runId;
+    relay.onAgent!('sh1', 'u1', { type: 'agent-part', runId, part: { type: 'finish-step', finishReason: 'tool-calls', usage: { inputTokens: 5, outputTokens: 20 } } });
+    relay.onAgent!('sh1', 'u1', { type: 'agent-end', runId, messages: [] });
+    expect((await readAll(stream as never)).map((c) => c.type)).toEqual(['step-finish']);
+  });
+});
+
 describe('lean context', () => {
   it('keeps the two newest page reads and shortens older ones', () => {
     const read = (id: string) => ({ role: 'tool', content: [{ type: 'tool-result', toolCallId: id, toolName: 'browser_read', output: { type: 'json', value: { text: 'long page' } } }] });
