@@ -231,6 +231,17 @@ export class CloudBrowser {
     await r?.();
   }
 
+  /**
+   * Your Chrome, between tasks: disconnect on purpose (the extension lets go of the tab) without counting it as the tab
+   * going away; the next get() connects again.
+   */
+  async letGo(): Promise<void> {
+    const b = this.browser;
+    this.browser = undefined; // first: the disconnect below is ours, not the tab going away
+    this.gone = undefined;
+    await b?.close().catch(() => {});
+  }
+
   /** End the provider's browser (so it stops using browser time and a concurrency slot), then disconnect. */
   async destroy(): Promise<void> {
     clearInterval(this.beat);

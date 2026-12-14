@@ -170,6 +170,22 @@ describe('Your Chrome (the extension relay)', () => {
     expect(onGone).toHaveBeenCalledWith('Your Chrome went away.');
   });
 
+  it('letGo() lets the tab go between tasks: no onGone, and the next get() connects again', async () => {
+    g.__ext = { connect: vi.fn(() => 'ws://x/ext/cdp/s'), reason: vi.fn() };
+    const first = fakeBrowser();
+    const second = fakeBrowser();
+    connect.mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+    const onGone = vi.fn();
+    const cb = new CloudBrowser(spec, undefined, { onGone });
+    await cb.get();
+    await cb.letGo();
+    first.lose();
+    expect(onGone).not.toHaveBeenCalled();
+    expect(first.close).toHaveBeenCalled();
+    expect(await cb.get()).toBe(second);
+    expect(g.__ext.connect).toHaveBeenCalledTimes(2);
+  });
+
   it('destroy never sends Browser.close (that would be the person\'s browser)', async () => {
     g.__ext = { connect: vi.fn(() => 'ws://x/ext/cdp/s'), reason: vi.fn() };
     const b = fakeBrowser();

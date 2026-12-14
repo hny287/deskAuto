@@ -44,4 +44,12 @@ describe('a session in Your Chrome', () => {
   it('is not a Your Chrome session for a cloud browser', () => {
     expect(chromeTab({ browserId: 'cf-1', userId: 'u1' } as never)).toBeUndefined();
   });
+
+  it('stays open when its task ends, with the tab released for the next one', async () => {
+    g.__ext = { connect: vi.fn(() => 'ws://x'), reason: () => undefined, tabs: () => [] };
+    const { endOfTask } = await import('@/lib/runs');
+    const s = await createSession({ userId: 'u1', kind: 'browser', browserId: 'ext:share-9' });
+    await endOfTask(s);
+    expect(getSession(s.id)).toBe(s); // still open: a follow-up continues it
+  });
 });

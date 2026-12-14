@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { buildAgent } from './agent';
+import { closeBrowser } from './tools/browser';
 import { HttpError } from './http';
 import { getSession, killSession, sessionKindForSkills, setStatus, type Session } from './sessions';
 import { builtinRow, checkAttach, listSkills } from './skills';
@@ -202,10 +203,23 @@ async function drive(s: Session, stream: ReadableStream<Chunk>, abort: AbortCont
       : cap && ctx.step >= cap && lastReason === 'tool-calls' ? 'budget_exhausted'
       : 'idle';
     if (getSession(s.id)) setStatus(s, status);
-    // A browser-only session ends with its task: the cloud browser closes (billing stops) and the session
-    // becomes a past session. Reopening it starts a fresh browser with the same notebook and memory.
-    if (s.kind === 'browser' && getSession(s.id) === s) await killSession(s.id).catch(() => {});
+    await endOfTask(s);
   }
+}
+
+/**
+ * When a task ends. A cloud browser session ends with it (the browser closes, billing stops; reopening starts a fresh
+ * one with the same notebook and memory). A Your Chrome session stays open for follow-ups: it only lets go of the
+ * person's tab (the debugger bar, halo and pill go away) and takes it again with the next message.
+ */
+export async function endOfTask(s: Session): Promise<void> {
+  if (s.kind !== 'browser' || getSession(s.id) !== s) return;
+  if (s.browserId?.startsWith('ext:')) {
+    await s.cloud?.letGo().catch(() => {});
+    await closeBrowser(s.id); // the browser tools' cached connection to it
+    return;
+  }
+  await killSession(s.id).catch(() => {});
 }
 
 export function stopRun(sessionId: string): void {
