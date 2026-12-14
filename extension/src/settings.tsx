@@ -80,17 +80,17 @@ export function SettingsSummary({ settings, onOpen }: { settings: PanelSettings;
   );
 }
 
-const field = 'w-full rounded-lg border bg-card px-2.5 py-1.5 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/40';
+const field = 'w-full min-w-0 truncate rounded-lg border bg-card px-2.5 py-1.5 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/40';
 const Section = ({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) => (
-  <section className="grid gap-2">
+  <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
     <div><h2 className="text-sm font-semibold">{title}</h2>{hint && <p className="text-xs text-muted-foreground">{hint}</p>}</div>
     {children}
   </section>
 );
 const Check = ({ checked, onChange, label, note, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; note?: string; disabled?: boolean }) => (
-  <label className="flex items-start gap-2 text-sm">
+  <label className="flex min-w-0 items-start gap-2 text-sm">
     <input type="checkbox" className="mt-0.5 accent-[var(--primary)]" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
-    <span className="min-w-0"><span className={disabled ? 'text-muted-foreground' : ''}>{label}</span>{note && <span className="block truncate text-xs text-muted-foreground">{note}</span>}</span>
+    <span className="min-w-0 flex-1"><span className={disabled ? 'text-muted-foreground' : ''}>{label}</span>{note && <span className="block truncate text-xs text-muted-foreground">{note}</span>}</span>
   </label>
 );
 
@@ -109,7 +109,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
   const off = new Set(s.browserToolsOff ?? []);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex items-center gap-2 border-b px-2 py-1.5">
         <Button size="icon-sm" variant="ghost" aria-label="Back" onClick={onClose}><ArrowLeft /></Button>
         <h1 className="text-sm font-semibold">Settings</h1>
@@ -118,7 +118,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
       {error ? <p role="alert" className="p-4 text-sm text-destructive">{error}</p>
         : !lists ? <div className="grid flex-1 place-items-center"><Spinner /></div>
         : (
-          <div className="grid min-h-0 flex-1 content-start gap-5 overflow-y-auto p-4">
+          <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-5 overflow-x-hidden overflow-y-auto p-4">
             <Section title="Model" hint="From your Models page. The model runs on your DeskAuto, never in the browser.">
               <select className={field} value={s.modelConfigId ?? ''} onChange={(e) => set({ modelConfigId: e.target.value || undefined })}>
                 <option value="">Default model</option>
