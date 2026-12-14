@@ -28,7 +28,7 @@
     "build": "node scripts/build-extension.mjs && NEXT_TELEMETRY_DISABLED=1 MASTRA_TELEMETRY_DISABLED=1 next build --turbopack",
     "start": "NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 MASTRA_TELEMETRY_DISABLED=1 node server.mjs",
     "lint": "eslint",
-    "test": "vitest run",
+    "test": "node scripts/build-extension.mjs && vitest run",
     "image": "docker build -t cua-desktop:latest docker/desktop",
     "eval": "NEXT_TELEMETRY_DISABLED=1 MASTRA_TELEMETRY_DISABLED=1 tsx --env-file-if-exists=.env scripts/eval.mts",
     "build:extension": "node scripts/build-extension.mjs"
