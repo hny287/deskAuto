@@ -26,7 +26,7 @@ describe('Mastra agent with skills', () => {
     } as never);
     const agent = new Agent({ id: 't', name: 't', instructions: 'base rules', model: model as never, skills: BUILTIN_SKILLS.map((s) => toMastra(builtinRow(s))) });
     const out = await agent.stream('find FDE jobs on this site', { maxSteps: 3 });
-    await out.consumeStream?.() ?? (await (out as unknown as { text: Promise<string> }).text);
+    await (out as unknown as { text: Promise<string> }).text; // run to the end
     expect(seen[0].tools).toEqual(expect.arrayContaining(['skill', 'skill_search', 'skill_read']));
     for (const s of BUILTIN_SKILLS) expect(seen[0].system).toContain(s.name);
     expect(seen[1].toolResult).toContain('Use the site');
