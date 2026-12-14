@@ -34,3 +34,10 @@ SOFTWARE.
 
 The approach of `router.js` (one shared tab shown to Playwright as a whole browser) follows Microsoft's Playwright MCP
 extension (https://github.com/microsoft/playwright-mcp, Apache License 2.0); the code was written fresh for DeskAuto.
+
+## Fonts
+
+`fonts/inter.woff2` (Inter, Copyright 2020 The Inter Project Authors), `fonts/bricolage.woff2` (Bricolage Grotesque,
+Copyright 2022 The Bricolage Grotesque Project Authors) and `fonts/inconsolata.woff2` (Inconsolata, Copyright 2006
+The Inconsolata Project Authors), Latin subsets as served by Google Fonts, are licensed under the SIL Open Font
+License, Version 1.1: https://openfontlicense.org

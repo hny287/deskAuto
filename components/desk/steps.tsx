@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { apiToken, apiUrl, authHeaders } from '@/lib/client';
-import { AlertTriangle, Brain, Camera, Globe, Hand, SquareTerminal, Wrench } from 'lucide-react';
+import { AlertTriangle, Brain, Camera, Check, ChevronRight, Eye, Globe, Hand, Keyboard, MousePointerClick, SquareTerminal, Upload, Wrench } from 'lucide-react';
 import { Bubble, BubbleContent } from '@/components/ui/bubble';
 import { Marker, MarkerContent } from '@/components/ui/marker';
 import {
@@ -31,7 +31,7 @@ function clock(at: string, withDate = false) {
   return withDate || d.toDateString() !== new Date().toDateString() ? `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${time}` : time;
 }
 
-type Tool = { kind: 'tool'; key: string; n: number; at: string; name: string; args: unknown; result?: { ok: boolean; summary: string; screenshotId?: string } };
+export type Tool = { kind: 'tool'; key: string; n: number; at: string; name: string; args: unknown; result?: { ok: boolean; summary: string; screenshotId?: string } };
 export type Row =
   | { kind: 'user'; key: string; text: string }
   | { kind: 'agent'; key: string; text: string }
@@ -149,7 +149,15 @@ export function stepPhrase(name: string, args: unknown): string {
     case 'browser_fill': return `Typing ${quote(a.text)}`;
     case 'browser_open': return `Opening ${host(a.url)}`;
     case 'browser_screenshot': return 'Looking at the page';
-    case 'browser_scroll': return 'Scrolling';
+    case 'browser_scroll': return a.to !== undefined ? 'Scrolling to it' : 'Scrolling';
+    case 'browser_do': return `${Array.isArray(a.actions) ? a.actions.length : 'Several'} actions in one go`;
+    case 'browser_click_at': return 'Clicking a point';
+    case 'browser_type': return `Typing ${quote(a.text)}`;
+    case 'browser_hover': return 'Hovering';
+    case 'browser_drag': return 'Dragging';
+    case 'browser_wait': return `Waiting ${String(a.seconds ?? '')} s`.replace('  ', ' ');
+    case 'browser_text': return 'Reading the article';
+    case 'browser_upload': return `Uploading ${Array.isArray(a.files) ? a.files.join(', ') : Array.isArray(a.paths) ? a.paths.join(', ') : 'a file'}`;
     case 'browser_press': return `Pressing ${String(a.key ?? 'a key')}`;
     case 'browser_tabs': return 'Checking tabs';
     case 'type_secret': return 'Entering a saved password';
@@ -179,32 +187,7 @@ export function StepFeed({ sessionId, events, running, pendingBelow, compact, cl
     <div ref={box} className={cn('min-h-0 overflow-y-auto', className)}>
       <Trace className="gap-2.5 pb-2">
         {(compact ? groupWork(list) : list).map((r, idx, all) => {
-          if (r.kind === 'work') {
-            const live = running && idx === all.length - 1;
-            const latest = r.items.at(-1)!;
-            const failed = r.items.some((i) => i.kind === 'tool' && i.result && !i.result.ok);
-            const firstThought = r.items.find((i) => i.kind === 'thinking');
-            const title = live ? `${phrase(latest)}…` : firstThought ? phrase(firstThought) : `Worked through ${r.items.length} steps`;
-            // the newest picture of the tab in this run, always in view (the person sees what the agent did)
-            const pic = [...r.items].reverse().find((i): i is Tool => i.kind === 'tool' && !!i.result?.screenshotId);
-            return (
-              <div key={r.key} className="grid gap-1.5">
-              <TraceCollapsible>
-                <TraceCollapsibleTrigger>
-                  <TraceLine status={live ? 'running' : undefined}>
-                    <TraceIcon className={cn(failed ? 'text-destructive' : 'text-primary')}>{failed ? <AlertTriangle /> : <Brain />}</TraceIcon>
-                    <TraceTitle className={cn(live && 'text-foreground')}><span className="line-clamp-1">{title}</span></TraceTitle>
-                    <TraceDescription className="font-mono">{r.items.length} {r.items.length === 1 ? 'step' : 'steps'} · {r.seconds}s</TraceDescription>
-                  </TraceLine>
-                </TraceCollapsibleTrigger>
-                <TraceCollapsibleContent>
-                  <Trace className="gap-2 border-l pl-3">{r.items.map((i) => one(i))}</Trace>
-                </TraceCollapsibleContent>
-              </TraceCollapsible>
-              {pic && <Shot key={pic.result!.screenshotId} wide src={apiUrl(`/api/sessions/${sessionId}/screenshots/${pic.result!.screenshotId}`)} />}
-              </div>
-            );
-          }
+          if (r.kind === 'work') return <Run key={r.key} work={r} sessionId={sessionId} live={running && idx === all.length - 1} />;
           if (compact && r.kind === 'note' && r.tone === 'muted') return null; // routine "Ready" lines are noise in the panel's chat
           return one(r);
         })}
@@ -250,7 +233,7 @@ export function StepFeed({ sessionId, events, running, pendingBelow, compact, cl
 }
 
 /** A step's screenshot. With a token (the Chrome side panel) it is fetched with it and shown from a blob URL. */
-function Shot({ src, wide }: { src: string; wide?: boolean }) {
+function Shot({ src, wide, thumb, current }: { src: string; wide?: boolean; thumb?: boolean; current?: boolean }) {
   const [url, setUrl] = useState<string | null>(apiToken() ? null : src);
   useEffect(() => {
     if (!apiToken()) return;
@@ -260,9 +243,112 @@ function Shot({ src, wide }: { src: string; wide?: boolean }) {
   }, [src]);
   if (!url) return null;
   return (
-    <a href={url} target="_blank" rel="noreferrer" className={wide ? "block" : "w-fit"}>
+    <a href={url} target="_blank" rel="noreferrer" className={wide || thumb ? 'block min-w-0' : 'w-fit'}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={url} alt="The screen after this step" className={wide ? 'max-h-56 w-full rounded-lg border object-cover object-top' : 'h-28 w-auto rounded-lg border'} />
+      <img src={url} alt="The tab after this step" className={thumb ? cn('aspect-[4/3] w-full rounded-md border object-cover object-top', current && 'border-primary ring-1 ring-primary') : wide ? 'max-h-56 w-full rounded-lg border object-cover object-top' : 'h-28 w-auto rounded-lg border'} />
     </a>
   );
+}
+
+/**
+ * A run of the agent's work in the Chrome side panel (the A/B mix): one line, with the tab's last pictures in view;
+ * open it for the timeline, each step in plain words with what it did and how long it took.
+ */
+function Run({ work, sessionId, live }: { work: Work; sessionId: string; live: boolean }) {
+  const [open, setOpen] = useState(false);
+  const latest = work.items.at(-1)!;
+  const steps = work.items.filter((i): i is Tool => i.kind === 'tool');
+  const failed = !live && !!steps.at(-1)?.result && !steps.at(-1)!.result!.ok; // ended on a failure (one it got past is in the timeline)
+  const thought = work.items.find((i) => i.kind === 'thinking');
+  const title = live ? `${phrase(latest)}…` : thought ? phrase(thought) : `Worked through ${steps.length} ${steps.length === 1 ? 'step' : 'steps'}`;
+  const pics = steps.filter((t) => t.result?.screenshotId).slice(-3);
+  return (
+    <div className="grid gap-2">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
+        className="flex min-w-0 items-center gap-2 text-left text-[13px] leading-[18px] text-muted-foreground hover:text-foreground">
+        {live ? <span aria-hidden className="size-3.5 shrink-0 animate-spin rounded-full border-2 border-muted border-t-primary" />
+          : failed ? <AlertTriangle className="size-3.5 shrink-0 text-destructive" />
+          : <Check className="size-3.5 shrink-0 text-emerald-400" strokeWidth={3} />}
+        <span className={cn('min-w-0 truncate', live ? 'da-shimmer font-medium' : 'text-foreground/90')}>{title}</span>
+        <span className="shrink-0 tabular-nums">· {steps.length} {steps.length === 1 ? 'step' : 'steps'} · {fmtSeconds(work.seconds * 1000)}</span>
+        <ChevronRight className={cn('ml-auto size-3.5 shrink-0 transition-transform', open && 'rotate-90')} />
+      </button>
+      {!!pics.length && (
+        <div className="grid grid-cols-3 gap-1.5" aria-label="Pictures of the tab during these steps">
+          {pics.map((t, i) => <Shot key={t.result!.screenshotId} thumb current={i === pics.length - 1} src={apiUrl(`/api/sessions/${sessionId}/screenshots/${t.result!.screenshotId}`)} />)}
+        </div>
+      )}
+      {open && (
+        <ol className="grid gap-2.5 pl-0.5">
+          {work.items.map((i, k) => (i.kind === 'thinking'
+            ? <li key={i.key} className="flex gap-2"><span className="grid size-[22px] shrink-0 place-items-center rounded-full bg-memory/15 text-memory"><Brain className="size-3" /></span><p className="line-clamp-4 text-[13px] leading-[18px] text-muted-foreground italic">{i.text.trim()}</p></li>
+            : <TimelineStep key={i.key} r={i} live={live && k === work.items.length - 1} />))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
+function TimelineStep({ r, live }: { r: Tool; live: boolean }) {
+  const kind = stepKind(r.name);
+  const Icon = r.result && !r.result.ok ? AlertTriangle : kind.icon;
+  const out = outcome(r);
+  const ms = r.result && 'at' in r.result ? Date.parse(String((r.result as { at?: string }).at)) - Date.parse(r.at) : NaN;
+  return (
+    <li className="grid grid-cols-[22px_minmax(0,1fr)_auto] items-start gap-x-2">
+      <span className={cn('grid size-[22px] place-items-center rounded-full', r.result && !r.result.ok ? 'bg-destructive/15 text-destructive' : kind.tone)}>
+        {live && !r.result ? <span className="size-1.5 rounded-full bg-primary" /> : <Icon className="size-3" />}
+      </span>
+      <span className="min-w-0 text-[13px] leading-[18px]">
+        <span className={cn('block break-words', live && !r.result && 'da-shimmer font-medium')}>{did(r)}</span>
+        {out && <span className={cn('block break-words text-xs leading-4', out.bad ? 'text-destructive' : 'text-muted-foreground')}>{out.text}</span>}
+      </span>
+      <span className="text-xs leading-[18px] text-muted-foreground/80 tabular-nums">{r.result ? (Number.isFinite(ms) ? fmtSeconds(ms) : '') : live ? 'now' : ''}</span>
+    </li>
+  );
+}
+
+const fmtSeconds = (ms: number) => (ms < 10_000 ? `${(Math.max(0, ms) / 1000).toFixed(1)} s` : `${Math.round(ms / 1000)} s`);
+
+/** The step's kind: how its icon looks (reading is quiet, acting is DeskAuto's orange). */
+function stepKind(name: string): { icon: typeof Globe; tone: string } {
+  if (/browser_(read|find|text|screenshot)/.test(name)) return { icon: Eye, tone: 'bg-muted text-muted-foreground' };
+  if (/browser_(fill|type|press)/.test(name)) return { icon: Keyboard, tone: 'bg-primary/15 text-primary' };
+  if (name === 'browser_upload') return { icon: Upload, tone: 'bg-primary/15 text-primary' };
+  if (/browser_open/.test(name)) return { icon: Globe, tone: 'bg-primary/15 text-primary' };
+  if (/browser_/.test(name)) return { icon: MousePointerClick, tone: 'bg-primary/15 text-primary' };
+  if (/notebook|skill/.test(name)) return { icon: Brain, tone: 'bg-memory/15 text-memory' };
+  return { icon: Wrench, tone: 'bg-muted text-muted-foreground' };
+}
+
+/** A step's result as plain text (the result summary is the tool's JSON, cut at 300 characters). */
+const plain = (s: string) => s.replace(/\\n/g, '\n').replace(/\\"/g, '"');
+const VERBS: Record<string, string> = { click: 'Clicked', 'right-click': 'Right-clicked', 'double-click': 'Double-clicked', 'triple-click': 'Triple-clicked', type: 'Typed', hover: 'Hovered over', upload: 'Uploaded', 'scroll to': 'Scrolled to' };
+/** What the step did, from its result when it has one ("Clicked “Easy Apply”", "Typed “FDE” in “Search”"). */
+export function did(r: Tool): string {
+  const lines = r.result ? [...plain(r.result.summary).matchAll(/\[ok\] ([a-z-]+(?: to)?) \[\d+\] \S+(?: "([^"]*)")?(?: = "([^"]*)")?/g)] : [];
+  if (!lines.length) {
+    const failed = r.result && !r.result.ok ? /^([a-z-]+(?: to)?) \[\d+\] \S+(?: "([^"]*)")? failed/.exec(plain(r.result.summary)) : null;
+    if (failed) return `Couldn’t ${failed[1]}${failed[2] ? ` “${failed[2]}”` : ''}`;
+    return stepPhrase(r.name, r.args);
+  }
+  const each = lines.map(([, verb, name, value]) => (value !== undefined
+    ? `${VERBS[verb] ?? verb} “${value}”${name ? ` in “${name}”` : ''}`
+    : `${VERBS[verb] ?? verb}${name ? ` “${name}”` : ''}`));
+  return each.length > 2 ? `${each.slice(0, 2).join(', ')} and ${each.length - 2} more` : each.join(', ');
+}
+/** What happened after it: a new page, a change, nothing (worth knowing), the page it read, or what went wrong. */
+export function outcome(r: Tool): { text: string; bad?: boolean } | null {
+  if (!r.result) return null;
+  const s = plain(r.result.summary);
+  if (!r.result.ok) return { text: s.split('\n')[0].replace(/^.*failed: /, '').slice(0, 160), bad: true };
+  const failed = /\[failed\] ([^\n"]+)/.exec(s);
+  if (failed) return { text: failed[1].slice(0, 160), bad: true };
+  const nav = /-> navigated to ([^\s"]+)/.exec(s);
+  if (nav) return { text: `→ opened ${host(nav[1])}${(() => { try { const u = new URL(nav[1]); return u.pathname.length > 1 ? u.pathname.slice(0, 32) : ''; } catch { return ''; } })()}` };
+  if (/-> no change/.test(s) && !/-> page changed/.test(s)) return { text: '→ nothing changed' };
+  if (/-> page changed/.test(s)) return { text: '→ page changed' };
+  const read = /\[state\] ([^|\n]+?) \|/.exec(s);
+  if (read && r.name === 'browser_read') return { text: `“${read[1].trim()}”` };
+  return null;
 }
