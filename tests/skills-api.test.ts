@@ -72,4 +72,11 @@ describe('MCP', () => {
     await expect(tools.start_task.execute!({ task: '/computer-use do it', runs_on: 'browser', browser_id: 'ext:none' } as never, {} as never)).rejects.toMatchObject({ status: 400 });
     expect(listSessions()).toHaveLength(0);
   });
+
+  it('get_session reports the skills in force: the session type’s own, then the attached ones', async () => {
+    const { deskTools } = await import('@/lib/mcp/tools');
+    const created = await (await sessions.POST(req('POST', { skills: ['site-search'] }))).json() as { id: string };
+    const got = await deskTools(ana as never, 'http://x').get_session.execute!({ session_id: created.id } as never, {} as never) as { skills: string[] };
+    expect(got.skills).toEqual(['computer-use', 'site-search']);
+  });
 });

@@ -43,6 +43,7 @@ async function render() {
   show('why', !can);
   $('why').textContent = can ? '' : 'This tab cannot be shared: a Chrome page, or DeskAuto itself.';
   show('run', s.status === 'connected' && !!can && !task);
+  if (s.status === 'connected' && !$('skill-buttons').childElementCount) void renderSkillButtons();
   show('request', !!s.request);
   $('request-text').textContent = s.request ? `DeskAuto wants to use this tab: ${s.request.title}.` : '';
 }
@@ -72,9 +73,11 @@ $('allow').onclick = () => bg({ type: 'answer-request', allow: true }).catch(fai
 $('deny').onclick = () => bg({ type: 'answer-request', allow: false }).catch(fail);
 
 // ---- run a task here ----
+const picked = new Set();
 $('go').onclick = async () => {
-  const goal = $('goal').value.trim();
-  if (!goal) return;
+  const typed = $('goal').value.trim();
+  if (!typed) return;
+  const goal = [...[...picked].map((n) => `/${n}`), typed].join(' '); // DeskAuto attaches leading /names
   clearError();
   $('go').disabled = true;
   try {
@@ -82,6 +85,7 @@ $('go').onclick = async () => {
     const r = await call('start_task', { task: goal, runs_on: 'browser', browser_id: `ext:${shareId}` });
     task = { id: r.session_id, url: r.url };
     $('goal').value = '';
+    picked.clear(); void renderSkillButtons();
     $('open').href = r.url;
     show('task', true);
     startPolling();
@@ -96,6 +100,8 @@ async function tick() {
   try {
     const [s, st] = await Promise.all([call('get_session', { session_id: task.id }), call('get_steps', { session_id: task.id, limit: 8 })]);
     $('task-status').textContent = `${s.title}: ${s.status.replace(/_/g, ' ')}${s.current ? ` · ${s.current}` : ''}`;
+    show('task-skills', !!s.skills?.length); // older servers do not report skills
+    $('task-skills').textContent = s.skills?.length ? `Skills: ${s.skills.map((n) => `/${n}`).join(' ')}` : '';
     $('steps').replaceChildren(...st.steps.map((x) => {
       const li = document.createElement('li');
       li.textContent = x.said ?? (x.did ? `${x.did} ${x.args ?? ''}` : x.asked ? `Asked: ${x.asked}` : x.error ? `Error: ${x.error}` : x.you ? `You: ${x.you}` : x.status ? `Status: ${x.status}` : `${x.result ?? ''} ${x.summary ?? ''}`);
@@ -135,12 +141,27 @@ const loadSkills = async () => {
   try { skillList = (await call('list_skills', {})).skills ?? []; } catch { skillList = []; } // older servers have no list_skills
   return skillList;
 };
+const SESSION_DEFAULTS = ['computer-use', 'computer-use-e2b', 'browser-use', 'chrome-use']; // always on in this tab, or not for it
+async function renderSkillButtons() {
+  const list = (await loadSkills()).filter((x) => !SESSION_DEFAULTS.includes(x.name));
+  $('skill-buttons').replaceChildren(...list.map((x) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = `/${x.name}`;
+    b.title = x.description;
+    b.setAttribute('aria-pressed', String(picked.has(x.name)));
+    b.onclick = () => { if (picked.has(x.name)) picked.delete(x.name); else picked.add(x.name); b.setAttribute('aria-pressed', String(picked.has(x.name))); };
+    return b;
+  }));
+  show('skill-pick', list.length > 0);
+}
+
 $('goal').addEventListener('input', async () => {
   const m = /^(\s*(?:\/[a-z0-9-]+\s+)*)\/([a-z0-9-]*)$/.exec($('goal').value);
   const box = $('skill-suggest');
   if (!m) { box.hidden = true; return; }
   // built-ins for other kinds of sessions are refused anyway; hide the obvious ones
-  const shown = (await loadSkills()).filter((s) => s.name.startsWith(m[2]) && !['computer-use', 'computer-use-e2b', 'browser-use', 'chrome-use'].includes(s.name)).slice(0, 8);
+  const shown = (await loadSkills()).filter((s) => s.name.startsWith(m[2]) && !SESSION_DEFAULTS.includes(s.name)).slice(0, 8);
   box.replaceChildren(...shown.map((s) => {
     const b = document.createElement('button');
     b.type = 'button';
@@ -159,6 +180,7 @@ $('task-stop').onclick = async () => { if (task) await call('stop_session', { se
 chrome.runtime.onMessage.addListener((m) => { if (m.type === 'state') { state = m.state; void render(); } });
 chrome.tabs.onActivated.addListener(() => void render());
 chrome.tabs.onUpdated.addListener(() => void render());
+$('version').textContent = `DeskAuto for Chrome ${chrome.runtime.getManifest().version}`;
 void (async () => {
   const { address } = await creds();
   if (address) $('address').value = address;

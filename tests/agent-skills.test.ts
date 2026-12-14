@@ -26,6 +26,8 @@ import { offloadLarge } from '@/lib/context';
 import { deleteSkill, saveSkill } from '@/lib/skills';
 
 const tick = () => new Promise((r) => setTimeout(r, 20));
+/** Wait until the session's run has really ended (a fixed sleep is not enough under load). */
+const ended = (s: { run?: unknown }) => vi.waitFor(() => expect(s.run).toBeUndefined(), { timeout: 5000 });
 const me = { id: 'as-user', role: 'member' };
 let linkedinId = '';
 
@@ -73,9 +75,9 @@ describe('attaching with /name', () => {
   it('keeps them for follow-ups, and a resumed session gets them back', async () => {
     const s = await createSession({ userId: 'as-user' });
     await startRun(s.id, '/linkedin go');
-    await tick();
+    await ended(s);
     await startRun(s.id, 'now page 2');
-    await tick();
+    await ended(s);
     expect(s.skills).toEqual(['linkedin']);
     expect((await skillsForSession(s)).instructions).toContain('Body of linkedin');
     const row = await loadRun(s.id);

@@ -3,7 +3,7 @@
  * tasks here. Every tool acts as the person whose API key was used, on their own sessions only.
  */
 import { createTool } from '@mastra/core/tools';
-import { checkSessionSkills, kindOfNewSession, listSkills } from '../skills';
+import { checkSessionSkills, defaultSkills, kindOfNewSession, listSkills } from '../skills';
 import { parseAttached } from '../skills/rules';
 import { z } from 'zod';
 import type { User } from '../auth';
@@ -17,7 +17,7 @@ import { listPresets, listTemplates } from '../prompts';
 import { listConfigs } from '../providers/configs';
 import { startRun, stopRun } from '../runs';
 import { putSecret } from '../secrets';
-import { createSession, getSession, killSession, listSessions, ownSession, view } from '../sessions';
+import { createSession, getSession, killSession, listSessions, ownSession, sessionKindForSkills, view } from '../sessions';
 import { summarize, toolLabel } from '../steps';
 import type { SessionEvent } from '../types';
 
@@ -129,7 +129,8 @@ export function deskTools(user: User, base: string) {
         const m = await mine(session_id);
         if (m.open) {
           const d = digest(m.open.events.since(0));
-          return { session_id, title: m.open.title, runs_on: m.open.kind, status: d.waiting_for_you.length ? 'waiting_for_you' : m.open.status, open: true, url: link(session_id), ...d };
+          const skills = [...defaultSkills(sessionKindForSkills(m.open)), ...(m.open.skills ?? [])]; // in force for its runs
+          return { session_id, title: m.open.title, runs_on: m.open.kind, status: d.waiting_for_you.length ? 'waiting_for_you' : m.open.status, open: true, url: link(session_id), skills, ...d };
         }
         const d = digest(await loadEvents(session_id));
         return { session_id, title: m.row!.title, runs_on: m.row!.kind ?? 'desktop', status: m.row!.status, open: false, url: link(session_id), ...d, waiting_for_you: [] };
