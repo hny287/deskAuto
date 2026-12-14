@@ -154,14 +154,13 @@ describe('a model that ends its turn without a reply', () => {
 });
 
 describe('lean context', () => {
-  it('keeps the two newest page reads and shortens older ones', () => {
-    const read = (id: string) => ({ role: 'tool', content: [{ type: 'tool-result', toolCallId: id, toolName: 'browser_read', output: { type: 'json', value: { text: 'long page' } } }] });
-    const other = { role: 'tool', content: [{ type: 'tool-result', toolCallId: 'x', toolName: 'browser_click', output: { type: 'json', value: { ok: true } } }] };
-    const out = leanPrompt([read('a'), other, read('b'), read('c')] as never) as unknown as { content: { output: { type: string; value: unknown } }[] }[];
-    expect(out[0].content[0].output).toEqual({ type: 'text', value: 'An earlier read of the page, left out to keep the conversation short. Read the page again for what is there now.' });
-    expect(out[1].content[0].output.value).toEqual({ ok: true });
-    expect(out[2].content[0].output.value).toEqual({ text: 'long page' });
-    expect(out[3].content[0].output.value).toEqual({ text: 'long page' });
+  const look = (id: string, tool: string, line: string) => ({ role: 'tool', content: [{ type: 'tool-result', toolCallId: id, toolName: tool, output: { type: 'text', value: `${line}\n[state] Jobs | https://x\n[12] button "Apply"\n[/state]` } }] });
+  it('keeps the page state of the two newest steps; older steps keep only their outcome line', () => {
+    const out = leanPrompt([look('a', 'browser_read', ''), look('b', 'browser_click', '[ok] click [12] button "Apply" -> page changed'), look('c', 'browser_fill', '[ok] type [3] textbox -> no change'), look('d', 'browser_read', '')] as never) as unknown as { content: { output: { type: string; value: string } }[] }[];
+    expect(out[0].content[0].output.value).toBe('(an earlier look at the page, left out to keep the conversation short)');
+    expect(out[1].content[0].output.value).toBe('[ok] click [12] button "Apply" -> page changed\n(the page state then is left out; the newest one is below)');
+    expect(out[2].content[0].output.value).toContain('[state]');
+    expect(out[3].content[0].output.value).toContain('[state]');
   });
 
   it('keeps only the newest screenshot', () => {

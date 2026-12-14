@@ -48,22 +48,32 @@ export function schemaOf(t: { inputSchema?: unknown }): object {
   return { type: 'object' };
 }
 
-/** Lean context: only the newest page reads and screenshot stay in full (a long LinkedIn session would otherwise resend every old page on every step). */
-const KEEP: Record<string, { n: number; note: string }> = {
-  browser_read: { n: 2, note: 'An earlier read of the page, left out to keep the conversation short. Read the page again for what is there now.' },
-  browser_screenshot: { n: 1, note: 'An earlier screenshot, left out to keep the conversation short. Take another for what is there now.' },
-};
+/**
+ * Lean context: a long session would otherwise resend every old page on every step. Every page action answers with
+ * the page state ([state] … [/state]); only the two newest stay in full, older ones keep their outcome line. Only the
+ * newest screenshot stays.
+ */
+const KEEP_STATES = 2;
+const SHOT_NOTE = 'An earlier screenshot, left out to keep the conversation short. Take another for what is there now.';
 export function leanPrompt<T extends { role: string; content: unknown }>(prompt: T[]): T[] {
-  type Part = { type: string; toolName?: string; output?: unknown };
-  const seen: Record<string, Part[]> = {};
+  type Part = { type: string; toolName?: string; output?: { type: string; value?: unknown } };
+  const states: Part[] = [], shots: Part[] = [];
   for (const m of prompt) if (m.role === 'tool' && Array.isArray(m.content)) {
-    for (const p of m.content as Part[]) if (p.type === 'tool-result' && p.toolName && KEEP[p.toolName]) (seen[p.toolName] ??= []).push(p);
+    for (const p of m.content as Part[]) {
+      if (p.type !== 'tool-result') continue;
+      if (p.toolName === 'browser_screenshot') shots.push(p);
+      else if (p.output?.type === 'text' && typeof p.output.value === 'string' && p.output.value.includes('[state]')) states.push(p);
+    }
   }
-  const old = new Map<Part, string>();
-  for (const [name, parts] of Object.entries(seen)) for (const p of parts.slice(0, -KEEP[name].n)) old.set(p, KEEP[name].note);
+  const old = new Map<Part, Part['output']>();
+  for (const p of shots.slice(0, -1)) old.set(p, { type: 'text', value: SHOT_NOTE });
+  for (const p of states.slice(0, -KEEP_STATES)) {
+    const line = String(p.output!.value).split('[state]')[0].trim();
+    old.set(p, { type: 'text', value: line ? `${line}\n(the page state then is left out; the newest one is below)` : '(an earlier look at the page, left out to keep the conversation short)' });
+  }
   if (!old.size) return prompt;
   return prompt.map((m) => (m.role === 'tool' && Array.isArray(m.content)
-    ? { ...m, content: (m.content as Part[]).map((p) => (old.has(p) ? { ...p, output: { type: 'text', value: old.get(p) } } : p)) }
+    ? { ...m, content: (m.content as Part[]).map((p) => (old.has(p) ? { ...p, output: old.get(p) } : p)) }
     : m));
 }
 

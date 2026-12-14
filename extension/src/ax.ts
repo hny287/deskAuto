@@ -1,0 +1,411 @@
+/**
+ * The page as Chrome's accessibility tree, and actions by id: a port of browser-use's "Ultrafast mode"
+ * (browser_use/ax.py, https://github.com/browser-use/browser-use), MIT License, Copyright (c) 2024 Gregor Zunic.
+ * See THIRD_PARTY_NOTICES.md. The page scripts (PROBE_JS … VALUE_JS) are kept as they are there.
+ *
+ * Changed for DeskAuto's extension: TypeScript over chrome.debugger; no network tracking (the DOM-quiet wait covers it);
+ * the agent's cursor glides to each click; a tab the person is not looking at is clicked and typed into from inside
+ * the page; password fields are never typed (the person types them).
+ *
+ * state(): the page in order, one line per control `[id] role "name" = value states`, `## headings` and the text
+ * actually shown; `*` marks ids new since the last look. Ids are Chrome backendNodeIds.
+ * Each action says what happened: `navigated to <url>`, `page changed` or `no change`.
+ */
+type Cdp = (method: string, params?: object) => Promise<Record<string, unknown>>;
+type AxNode = { nodeId: string; parentId?: string; ignored?: boolean; role?: { value?: unknown }; name?: { value?: unknown }; value?: { value?: unknown };
+  properties?: { name: string; value?: { value?: unknown } }[]; childIds?: string[]; backendDOMNodeId?: number };
+type Probe = { idle: number; ready: string; url: string; title: string; n: number; doc: number };
+
+const CONTROLS = new Set('button link textbox searchbox combobox listbox option checkbox radio switch slider spinbutton tab menuitem menuitemcheckbox menuitemradio treeitem'.split(' '));
+/** Text inside these is one line; text across them is not joined. */
+const BLOCKS = new Set(['paragraph', 'listitem', 'row', 'LabelText']);
+const NATIVE_INPUTS = new Set(['Date', 'DateTime', 'InputTime']);
+const CONTEXT_LOSS = /Execution context was destroyed|Cannot find context|Cannot find default execution context|Inspected target navigated|Target closed|No frame/;
+
+// URL, title, document identity, a counter of DOM mutations (style aside) and form input/change events. Same-origin
+// iframes count as the page.
+const PROBE_JS = `() => {
+  const w = window;
+  const watch = (win, counted) => {
+    const doc = win.document;
+    if (doc.__buWatched) return;
+    doc.__buWatched = true;
+    if (counted) { w.__buLast = performance.now(); w.__buN++; }
+    const styled = new WeakMap();
+    new MutationObserver((records) => {
+      const now = performance.now();
+      let real = false;
+      for (const r of records) {
+        if (r.attributeName && r.oldValue === r.target.getAttributeNS(r.attributeNamespace, r.attributeName)) continue;
+        if (r.attributeName !== 'style') real = true;
+        else if (now - (styled.get(r.target) ?? -1e9) > 200) real = true;
+        if (r.attributeName === 'style') styled.set(r.target, now);
+      }
+      if (real) { w.__buLast = now; w.__buN++; }
+    }).observe(doc, {subtree: true, childList: true, attributes: true, attributeOldValue: true, characterData: true});
+    for (const type of ['input', 'change']) win.addEventListener(type, () => w.__buN++, true);
+  };
+  const first = !w.__buObs;
+  if (first) { w.__buObs = true; w.__buLast = performance.now(); w.__buN = 0; w.__buDoc = Math.random(); watch(w, false); }
+  const frames = (win) => {
+    for (let i = 0; i < win.frames.length; i++) {
+      let f;
+      try { f = win.frames[i]; if (!f.document) continue; } catch { continue; }
+      watch(f, !first);
+      frames(f);
+    }
+  };
+  frames(w);
+  return { idle: performance.now() - w.__buLast, ready: document.readyState, url: location.href, title: document.title, n: w.__buN, doc: w.__buDoc };
+}`;
+
+// Text actually shown, lowercased with whitespace collapsed. The AX tree keeps opacity:0 text (pre-rendered success
+// banners), which agents then report as success; checkVisibility with checkOpacity drops it.
+const VISIBLE_JS = `() => {
+  const out = [];
+  const shown = new Map();
+  const roots = [document];
+  for (let i = 0; i < roots.length; i++) {
+    const walk = document.createTreeWalker(roots[i], NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      if (n.nodeType === Node.ELEMENT_NODE) {
+        if (n.shadowRoot) roots.push(n.shadowRoot);
+        if (n.contentDocument) roots.push(n.contentDocument);
+        continue;
+      }
+      let e = n.parentElement;
+      if (!e || !n.textContent?.trim()) continue;
+      while (e.parentElement && getComputedStyle(e).display === 'contents') e = e.parentElement;
+      if (!shown.has(e)) shown.set(e, e.checkVisibility({checkOpacity: true, checkVisibilityCSS: true}));
+      if (shown.get(e)) out.push(n.textContent);
+    }
+  }
+  return out.join(' ').replace(/\\s+/g, ' ').toLowerCase();
+}`;
+
+const POINT_JS = `function(editableCover) {
+  const e = this.nodeType === Node.ELEMENT_NODE ? this : this.parentElement;
+  if (!e || !e.isConnected) throw Error('Target detached');
+  if (e.matches(':disabled') || e.closest('[inert]')) throw Error('Target disabled');
+  if (e.matches('input[type=file]')) throw Error('File input: clicking opens the OS file chooser');
+  if (!e.checkVisibility({checkOpacity:true, checkVisibilityCSS:true})) throw Error('Target hidden');
+  const r = e.getBoundingClientRect(), x = r.x + r.width/2, y = r.y + r.height/2;
+  if (!r.width || !r.height || x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) throw Error('Target outside viewport');
+  const hit = e.getRootNode().elementFromPoint(x, y);
+  const textField = (n) => n && (['INPUT','TEXTAREA'].includes(n.tagName) || n.isContentEditable);
+  const covered = !e.contains(hit) && !(hit && hit.contains(e) && getComputedStyle(hit).pointerEvents !== 'none' && hit.tagName === 'LABEL') && !(editableCover && textField(e) && textField(hit));
+  let px = x, py = y;
+  for (let w = e.ownerDocument.defaultView; w && w.frameElement; w = w.parent) {
+    const f = w.frameElement, fr = f.getBoundingClientRect(), cs = getComputedStyle(f);
+    px += fr.x + f.clientLeft + parseFloat(cs.paddingLeft);
+    py += fr.y + f.clientTop + parseFloat(cs.paddingTop);
+  }
+  return {x: px, y: py, covered, ours: covered && !!hit && hit.tagName === 'DESKAUTO-HALO'};
+}`;
+// DeskAuto: its own "working here" pill takes clicks (its Stop button); hidden for the instant of a click under it.
+const HALO = (v: 'hidden' | '') => `() => { const h = document.querySelector('deskauto-halo'); if (h) h.style.visibility = '${v}'; }`;
+const CENTER_JS = "function(){const e=this.nodeType===1?this:this.parentElement;e.scrollIntoView({block:'center',inline:'center',behavior:'instant'});}";
+const KIND_JS = "function(){const e=this.nodeType===1?this:this.parentElement;if(!e||!e.isConnected)throw Error('Target detached');"
+  + "if(e.matches(':disabled')||e.closest('[inert]'))throw Error('Target disabled');"
+  + "if(!e.checkVisibility({checkVisibilityCSS:true}))throw Error('Target hidden');"
+  + "return {tag:e.tagName,type:e.type||''};}";
+const SELECT_JS = `function(want){
+  const n = s => String(s).replace(/\\s+/g,' ').trim().toLowerCase(), opts = [...this.options].filter(o => !o.disabled);
+  const pre = opts.filter(o => n(o.label).startsWith(n(want)));
+  const o = opts.find(o => n(o.label) === n(want) || n(o.value) === n(want)) ?? (pre.length === 1 ? pre[0] : undefined);
+  if (!o) throw Error((pre.length > 1 ? 'several options start with ' : 'no option ') + JSON.stringify(want) + '. Options: ' + (pre.length > 1 ? pre : opts).slice(0, 40).map(o => o.label).join(' | '));
+  this.value = o.value;
+  this.dispatchEvent(new Event('input',{bubbles:true})); this.dispatchEvent(new Event('change',{bubbles:true}));
+  return o.label;
+}`;
+const DATE_JS = "function(v){const s=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set,old=this.value;"
+  + "s.call(this,v);if(this.value!==v){s.call(this,old);throw Error('Invalid native date/time value; use its ISO format');}"
+  + "this.dispatchEvent(new Event('input',{bubbles:true}));this.dispatchEvent(new Event('change',{bubbles:true}));}";
+const MOVED_JS = 'function(){const e=this.nodeType===1?this:this.parentElement;let a=document.activeElement;'
+  + 'while(a&&a.shadowRoot&&a.shadowRoot.activeElement)a=a.shadowRoot.activeElement;'
+  + "return !!a&&a!==e&&!e.contains(a)&&(['INPUT','TEXTAREA'].includes(a.tagName)||a.isContentEditable);}";
+const ACTIVE_VALUE_JS = `() => { let a = document.activeElement; while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
+  return a ? (a.isContentEditable ? a.innerText : (a.value ?? '')) : ''; }`;
+const VALUE_JS = "function(){const e=this.nodeType===1?this:this.parentElement;return e.isContentEditable?e.innerText:(e.value??'');}";
+// DeskAuto: for a tab that is not on screen (Chrome waits for a drawn frame before real input), act from inside the page.
+const INPAGE_CLICK_JS = "function(){const e=this.nodeType===1?this:this.parentElement;e.scrollIntoView({block:'center'});e.focus?.();"
+  + "for(const t of ['pointerdown','mousedown','pointerup','mouseup'])e.dispatchEvent(new (t.startsWith('pointer')?PointerEvent:MouseEvent)(t,{bubbles:true,cancelable:true,view:window}));e.click();}";
+const INPAGE_TYPE_JS = "function(a){const e=this.nodeType===1?this:this.parentElement;e.focus();"
+  + "if(e instanceof HTMLInputElement||e instanceof HTMLTextAreaElement){Object.getOwnPropertyDescriptor(e instanceof HTMLInputElement?HTMLInputElement.prototype:HTMLTextAreaElement.prototype,'value').set.call(e,a.text);}"
+  + "else if(e.isContentEditable){e.textContent=a.text;}"
+  + "e.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:a.text}));e.dispatchEvent(new Event('change',{bubbles:true}));"
+  + "if(a.enter){const k={key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true,cancelable:true};const go=e.dispatchEvent(new KeyboardEvent('keydown',k));e.dispatchEvent(new KeyboardEvent('keyup',k));if(go&&e.form)e.form.requestSubmit();}}";
+
+const norm = (s: unknown) => String(s ?? '').replace(/[ \t\n\f\r ]+/g, ' ').trim();
+const fold = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
+const quote = (s: string) => JSON.stringify(s);
+const val = (o: { value?: unknown } | undefined) => o?.value;
+const prop = (n: AxNode, name: string) => n.properties?.find((p) => p.name === name)?.value?.value;
+const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+export type Ax = ReturnType<typeof createAx>;
+
+/** cdp: a DevTools command on the shared tab, with a time limit. point: the agent's cursor glides to x, y (best effort). */
+export function createAx(cdp: Cdp, o: { point?: (x: number, y: number) => Promise<void> } = {}) {
+  let last: Map<number, [string, string]> | null = null; // the ids of the last look, for `*` (new since then)
+  let actedAt = 0;
+
+  async function evaluate<T>(src: string): Promise<T> {
+    const r = await cdp('Runtime.evaluate', { expression: `(${src})()`, returnByValue: true, awaitPromise: true });
+    const d = r.exceptionDetails as { exception?: { description?: string }; text?: string } | undefined;
+    if (d) throw new Error(d.exception?.description ?? d.text ?? 'Page script failed.');
+    return (r.result as { value?: T } | undefined)?.value as T;
+  }
+  async function onNode<T>(id: number, fn: string, arg?: unknown): Promise<T> {
+    const { object } = await cdp('DOM.resolveNode', { backendNodeId: id }) as { object?: { objectId?: string } };
+    if (!object?.objectId) throw new Error('Node unavailable.');
+    try {
+      const r = await cdp('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: fn, arguments: [arg === undefined ? {} : { value: arg }], returnByValue: true, awaitPromise: true });
+      const d = r.exceptionDetails as { exception?: { description?: string } } | undefined;
+      if (d) throw new Error((d.exception?.description ?? 'Node operation failed.').split('\n    at ')[0].replace(/^Error: /, ''));
+      return (r.result as { value?: T } | undefined)?.value as T;
+    } finally {
+      void cdp('Runtime.releaseObject', { objectId: object.objectId }).catch(() => {});
+    }
+  }
+  const probe = () => evaluate<Probe>(PROBE_JS);
+  const visible = () => evaluate<boolean>("() => document.visibilityState === 'visible'").catch(() => false);
+
+  /** Event-based wait, never a fixed sleep: the document parsed and no DOM change for quiet ms; at most cap ms (3 s while a page loads). */
+  async function settle(cap = 800, quiet = 80, since = 0): Promise<{ why: string; probe: Probe | null }> {
+    const start = Date.now();
+    let limit = cap;
+    let p: Probe | null = null;
+    while (Date.now() - start < limit) {
+      try {
+        p = await probe();
+        if (p.ready === 'loading') limit = Math.max(cap, 3000);
+        p.idle = Math.min(p.idle, Date.now() - (since || start)); // quiet must be observed after this action began
+        if (p.ready !== 'loading' && p.idle >= quiet) return { why: 'quiet', probe: p };
+      } catch (e) {
+        if (!CONTEXT_LOSS.test(message(e))) return { why: 'error', probe: null };
+        p = null; // navigating: wait for the new document
+      }
+      await sleep(p && p.ready !== 'loading' ? Math.max(20, quiet - p.idle) : 40);
+    }
+    return { why: 'cap', probe: p };
+  }
+
+  /** AX trees of the main frame and of every same-process child frame (other frames fail and are skipped). */
+  async function capture(): Promise<{ url: string; nodes: AxNode[] }[]> {
+    for (let i = 0; ; i++) {
+      try {
+        const nodes = ((await cdp('Accessibility.getFullAXTree', {})).nodes ?? []) as AxNode[];
+        const children: [string, string][] = [];
+        const walk = (t: { childFrames?: { frame: { id: string; url?: string } }[] }) => {
+          for (const c of t.childFrames ?? []) { children.push([c.frame.url ?? '', c.frame.id]); walk(c as never); }
+        };
+        walk(((await cdp('Page.getFrameTree', {})).frameTree ?? {}) as never);
+        const frames = await Promise.all(children.map(async ([url, frameId]) => ({ url, nodes: ((await cdp('Accessibility.getFullAXTree', { frameId }).catch(() => ({ nodes: [] }))).nodes ?? []) as AxNode[] })));
+        return [{ url: '', nodes }, ...frames];
+      } catch (e) {
+        if (i >= 20 || !CONTEXT_LOSS.test(message(e))) throw e;
+        await sleep(50);
+      }
+    }
+  }
+
+  /** The page as one list in page order. */
+  async function state(max = 6000): Promise<string> {
+    const since = actedAt;
+    actedAt = 0;
+    const settled = await settle(3000, 80, since);
+    const [frames, info, shownText] = await Promise.all([
+      capture(),
+      settled.probe ? Promise.resolve(settled.probe) : evaluate<{ url: string; title: string }>('() => ({ url: location.href, title: document.title })'),
+      evaluate<string>(VISIBLE_JS).catch(() => null),
+    ]);
+    const previous = last;
+    last = new Map();
+    const lines: string[] = [];
+    const text: string[] = [];
+    const flush = () => { if (text.length) { lines.push(text.join(' ')); text.length = 0; } };
+
+    for (const frame of frames) {
+      const byId = new Map(frame.nodes.map((n) => [n.nodeId, n]));
+      const start = lines.length;
+      const walk = (n: AxNode | undefined, inside: string): void => {
+        if (!n) return;
+        const role = String(val(n.role) ?? '');
+        const name = norm(val(n.name));
+        const kids = n.childIds ?? [];
+        if (n.ignored) { for (const c of kids) walk(byId.get(c), inside); return; }
+        if (role === 'StaticText') {
+          const t = fold(name);
+          if (t && !inside.includes(t) && (shownText === null || shownText.includes(t))) text.push(name);
+          return;
+        }
+        if (role === 'heading' && name) {
+          flush();
+          lines.push(`## ${name}`);
+          for (const c of kids) walk(byId.get(c), fold(name));
+          return;
+        }
+        const id = n.backendDOMNodeId;
+        // Focusable wrappers (tabindex=-1 dialogs, <main>) are only controls if they carry a name, value or editing.
+        const focusable = prop(n, 'focusable') && role !== 'RootWebArea' && (name || val(n.value) || prop(n, 'editable'));
+        if (!id || !(CONTROLS.has(role) || focusable)) {
+          if (!BLOCKS.has(role)) { for (const c of kids) walk(byId.get(c), inside); return; }
+          flush();
+          for (const c of kids) walk(byId.get(c), inside);
+          flush();
+          return;
+        }
+        flush();
+        if (lines.length && lines[lines.length - 1].toLowerCase() === name.toLowerCase()) lines.pop(); // its label, printed as its name
+        const value = norm(val(n.value));
+        const checked = prop(n, 'checked'), expanded = prop(n, 'expanded');
+        const states = [
+          checked === undefined ? '' : checked === 'false' ? 'unchecked' : 'checked',
+          expanded === undefined ? '' : expanded ? 'expanded' : 'collapsed',
+          prop(n, 'selected') ? 'selected' : '',
+          prop(n, 'disabled') && !prop(n, 'focusable') ? 'disabled' : '',
+          prop(n, 'focused') ? 'focused' : '',
+        ].filter(Boolean);
+        // A native <select> keeps its options in a popup child: summarize them instead of listing each.
+        const popup = kids.map((c) => byId.get(c)).find((c) => c && val(c.role) === 'MenuListPopup');
+        const options: string[] = [];
+        const collect = (c: AxNode | undefined): void => {
+          if (!c) return;
+          if (val(c.role) === 'option') options.push(norm(val(c.name)));
+          else for (const k of c.childIds ?? []) collect(byId.get(k));
+        };
+        collect(popup);
+        const shown = popup ? 'select' : role === 'button' && value ? 'file' : role === 'generic' && prop(n, 'editable') ? 'textbox' : role;
+        last!.set(id, [shown, name]);
+        const more = options.length > 5 ? ` | … ${options.length - 5} more` : '';
+        lines.push(`${previous && !previous.has(id) ? '*' : ''}[${id}] ${shown}${name ? ` "${clip(name, 150)}"` : ''}${value ? ` = ${quote(clip(value, 100))}` : ''}${states.length ? ` ${states.join(' ')}` : ''}${options.length ? `  options: ${options.slice(0, 5).join(' | ')}${more}` : ''}`);
+        if (popup || NATIVE_INPUTS.has(role)) return; // their children are the browser's own widget parts
+        const said = fold(`${inside} ${clip(name, 150)} ${value}`); // only what the line showed counts as said
+        for (const c of kids) walk(byId.get(c), said);
+        flush();
+      };
+      walk(frame.nodes[0], '');
+      flush();
+      if (frame.url && lines.length > start) lines.splice(start, 0, `--- frame ${frame.url} ---`);
+    }
+    const header = `[state] ${info.title} | ${info.url}`;
+    const fit = (src: string[], budget: number) => { let size = 0; for (let i = 0; i < src.length; i++) { size += src[i].length + 1; if (size > budget) return i; } return src.length; };
+    let body = lines.length ? lines : ['(nothing in the accessibility tree: the page is blank, or a popup hides it; take a screenshot to see it)'];
+    // Over max, keep the top and the last fifth: a dialog's Done/Submit is usually its last line.
+    if (fit(lines, max) < lines.length) {
+      const head = fit(lines, max * 0.8);
+      const tail = fit([...lines].reverse(), max * 0.2);
+      body = [...lines.slice(0, head), `... ${lines.length - head - tail} lines cut here (browser_read with a larger max to see them)`, ...lines.slice(lines.length - tail)];
+    }
+    return `${header}\n${body.join('\n')}\n[/state]`;
+  }
+
+  const describe = (id: number) => {
+    const n = last?.get(id);
+    return n ? `[${id}] ${n[0]}${n[1] ? ` "${clip(n[1], 60)}"` : ''}` : `[${id}]`;
+  };
+
+  /** Scroll into view and return a clickable, unobstructed center point, or say precisely what is in the way. */
+  async function point(id: number, editableCover = false): Promise<{ x: number; y: number }> {
+    await cdp('DOM.scrollIntoViewIfNeeded', { backendNodeId: id }).catch(() => {});
+    type P = { x: number; y: number; covered: boolean; ours?: boolean };
+    let p = await onNode<P>(id, POINT_JS, editableCover);
+    if (!p.covered) return p;
+    try { await onNode(id, CENTER_JS); p = await onNode<P>(id, POINT_JS, editableCover); } catch { /* keep the first answer */ }
+    if (p.covered && p.ours) { // only DeskAuto's own pill is in the way: hide it until the click is done (see mouse)
+      await evaluate(HALO('hidden')).catch(() => {});
+      haloHidden = true;
+      p = await onNode<P>(id, POINT_JS, editableCover);
+    }
+    if (!p.covered) return p;
+    let who = 'another element';
+    try {
+      const hit = await cdp('DOM.getNodeForLocation', { x: Math.floor(p.x + 0.5), y: Math.floor(p.y + 0.5) }) as { backendNodeId?: number };
+      const tree = hit.backendNodeId ? ((await cdp('Accessibility.getPartialAXTree', { backendNodeId: hit.backendNodeId })).nodes ?? []) as AxNode[] : [];
+      const byId = new Map(tree.map((a) => [a.nodeId, a]));
+      let n = tree.find((a) => a.backendDOMNodeId === hit.backendNodeId);
+      const top = n;
+      while (n && val(n.role) !== 'RootWebArea' && (n.ignored || !(norm(val(n.name)) || String(val(n.role)).includes('dialog')))) n = n.parentId ? byId.get(n.parentId) : undefined;
+      if (!n || val(n.role) === 'RootWebArea') n = top;
+      if (n) who = `[${n.backendDOMNodeId}] ${String(val(n.role))} "${clip(norm(val(n.name)), 60)}"`;
+      else if (hit.backendNodeId) who = `[${hit.backendNodeId}]`;
+    } catch { /* name it vaguely */ }
+    throw new Error(`Target covered by ${who}; nothing was clicked`);
+  }
+
+  let haloHidden = false;
+  async function mouse(x: number, y: number) {
+    try {
+      await o.point?.(x, y).catch(() => {});
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+      await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+    } finally {
+      if (haloHidden) { haloHidden = false; await evaluate(HALO('')).catch(() => {}); }
+    }
+  }
+  async function key(k: string, code: number, text?: string) {
+    const base = { key: k, code: k, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code };
+    await cdp('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
+    if (text) await cdp('Input.dispatchKeyEvent', { type: 'char', ...base, text, unmodifiedText: text });
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+  }
+
+  const change = (before: Probe | null, after: Probe | null) => {
+    if (!before || !after) return 'page changed';
+    if (after.doc !== before.doc || after.url !== before.url) return `navigated to ${after.url}`;
+    return after.n !== before.n ? 'page changed' : 'no change';
+  };
+
+  /** Runs one action on id and says in one line what happened. */
+  async function act(op: string, id: number, body: () => Promise<string>): Promise<string> {
+    const before = await probe().catch(() => null);
+    let detail: string;
+    try { detail = await body(); } catch (e) { throw new Error(`${op} ${describe(id)} failed: ${message(e)}`); }
+    actedAt = Date.now();
+    const settled = await settle(800, 80, actedAt);
+    return `[ok] ${op} ${describe(id)}${detail} -> ${change(before, settled.probe)}`;
+  }
+
+  return {
+    state, settle, describe,
+    click: (id: number) => act('click', id, async () => {
+      if (!(await visible())) { await onNode(id, INPAGE_CLICK_JS); return ' (from inside the page: the tab is not on screen)'; }
+      const p = await point(id);
+      await mouse(p.x, p.y);
+      return '';
+    }),
+    type: (id: number, text: string, enter = false) => act('type', id, async () => {
+      const kind = await onNode<{ tag: string; type: string }>(id, KIND_JS);
+      if (kind.tag === 'SELECT') return ` = ${quote(await onNode<string>(id, SELECT_JS, text))}`;
+      if (kind.tag === 'INPUT' && ['date', 'time', 'datetime-local', 'month', 'week'].includes(kind.type)) { await onNode(id, DATE_JS, text); return ` = ${quote(text)}`; }
+      if (kind.tag === 'INPUT' && kind.type === 'password') throw new Error('this is a password field: never type passwords; ask the user to type it in the tab (ask_user)');
+      if (!(await visible())) { await onNode(id, INPAGE_TYPE_JS, { text, enter }); return ` = ${quote(clip(text, 60))} (from inside the page: the tab is not on screen)`; }
+      const p = await point(id, true);
+      await mouse(p.x, p.y);
+      // Comboboxes often move focus to their own overlay input on click; type there, not into the hidden original.
+      const moved = await onNode<boolean>(id, MOVED_JS).catch(() => false);
+      if (!moved) await cdp('DOM.focus', { backendNodeId: id }).catch(() => {});
+      const a = { key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2 };
+      await cdp('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...a, commands: ['selectAll'] });
+      await cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...a });
+      if (text === '') await key('Backspace', 8);
+      else {
+        // Datepickers and autocompletes react to key events, which insertText never sends: type the last character as a key.
+        const chars = [...text], lastChar = chars.pop()!;
+        if (chars.length) await cdp('Input.insertText', { text: chars.join('') });
+        await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: lastChar, text: lastChar });
+        await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: lastChar });
+      }
+      const actual = await (moved ? evaluate<string>(ACTIVE_VALUE_JS) : onNode<string>(id, VALUE_JS)).catch(() => null);
+      if (enter) await key('Enter', 13, '\r');
+      return ` = ${quote(clip(text, 60))}${moved ? ' (into the focused overlay input)' : ''}${actual !== null && actual !== text ? ` (field now shows ${quote(clip(actual, 60))})` : ''}${enter ? ' +Enter' : ''}`;
+    }),
+    /** Mark that a non-id action (a key, a scroll, a click at a point) just happened: the next look waits for its quiet. */
+    acted() { actedAt = Date.now(); },
+    probe, change,
+  };
+}
