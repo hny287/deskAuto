@@ -68,7 +68,7 @@ describe("the side panel's MCP client", () => {
     const { mcpCall } = await import('../extension/mcp.js');
     let url = ''; let init: RequestInit = {};
     const f = async (u: string, i: RequestInit) => { url = u; init = i; return reply(result({ structuredContent: {} }), 'application/json'); };
-    await mcpCall('http://desk.example', 'dka_k', 'stop_session', { session_id: 's1' }, f);
+    await mcpCall('http://desk.example', 'dka_k', 'stop_session', { session_id: 's1' }, f as never);
     expect(url).toBe('http://desk.example/api/mcp');
     const h = init.headers as Record<string, string>;
     expect(h.Authorization).toBe('Bearer dka_k');
