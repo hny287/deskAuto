@@ -51,6 +51,10 @@ function page(io: AgentIo) {
     return (r.result as { value?: unknown } | undefined)?.value as Awaited<R>;
   }
   const ax = createAx(cdp, { point: (x, y) => run(pointInPage, { x, y }, 3_000) });
+  // The model sees screenshots at most 1280×800: bigger ones are shrunk by the model's API without telling us, and its
+  // clicks then land off target. We shrink them ourselves and map the model's picture positions back to the page.
+  let pictureScale = 1;
+  const toPage = (v: number) => v / pictureScale;
   const visible = () => run(() => document.visibilityState === 'visible').catch(() => false);
   const idOf = (ref: string | number) => {
     const id = Number(String(ref).replace(/[^\d]/g, ''));
@@ -124,9 +128,10 @@ function page(io: AgentIo) {
       return after(lines.join('\n'));
     },
     /** Click a point of the screenshot (CSS pixels): for pages drawn on a canvas, like the cells of Google Sheets or a Docs page. */
-    async clickAt(x: number, y: number) {
+    async clickAt(px: number, py: number) {
       if (!(await visible())) return { line: '[failed] The tab is not on screen, so a click at a point cannot reach it: ask the user to bring the tab to the front.' };
-      return around(`click at ${Math.round(x)},${Math.round(y)}`, async () => {
+      const x = toPage(px), y = toPage(py);
+      return around(`click at ${Math.round(px)},${Math.round(py)}`, async () => {
         await run(pointInPage, { x, y }, 3_000).catch(() => {});
         for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
           await cdp('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1 });
@@ -171,9 +176,11 @@ function page(io: AgentIo) {
     },
     async screenshot() {
       const i = await run(pageInfo);
-      // in CSS pixels (a Mac's screen is 2x): a point on this picture is the point browser_click_at clicks
-      const r = await timed(io.cdp('Page.captureScreenshot', { format: 'jpeg', quality: 60, clip: { x: 0, y: 0, width: i.w, height: i.h, scale: 1 / i.dpr } }), STEP_MS, 'the screenshot');
-      return { __workspaceMedia: true as const, text: `${i.title} (${i.url}). The picture is ${i.w}×${i.h}: use its pixel positions with browser_click_at.`, mediaType: 'image/jpeg', data: String(r.data) };
+      // at most 1280×800 (a Mac's 2x screen counted as CSS pixels): browser_click_at maps the picture's positions back
+      pictureScale = Math.min(1, 1280 / i.w, 800 / i.h);
+      const w = Math.round(i.w * pictureScale), h = Math.round(i.h * pictureScale);
+      const r = await timed(io.cdp('Page.captureScreenshot', { format: 'jpeg', quality: 70, clip: { x: 0, y: 0, width: i.w, height: i.h, scale: pictureScale / i.dpr } }), STEP_MS, 'the screenshot');
+      return { __workspaceMedia: true as const, text: `${i.title} (${i.url}). The picture is ${w}×${h} pixels: give browser_click_at positions in this picture's pixels.`, mediaType: 'image/jpeg', data: String(r.data) };
     },
   };
 }

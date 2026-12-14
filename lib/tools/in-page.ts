@@ -162,6 +162,7 @@ export async function pointInPage(target: string | { x: number; y: number }): Pr
   let host = document.querySelector('deskauto-cursor') as HTMLElement | null;
   if (!host) {
     host = document.createElement('deskauto-cursor');
+    host.setAttribute('aria-hidden', 'true'); // ours: not part of the page the agent reads
     host.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;left:50vw;top:50vh;transition:left .22s ease,top .22s ease;width:0;height:0';
     const root = host.attachShadow({ mode: 'open' });
     const style = document.createElement('style');

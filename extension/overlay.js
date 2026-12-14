@@ -7,6 +7,7 @@ export const OVERLAY = `(() => {
   const draw = () => {
     if (document.querySelector('deskauto-halo')) return;
     const host = document.createElement('deskauto-halo');
+    host.setAttribute('aria-hidden', 'true'); // ours: never part of the page the agent reads (it could click our own Stop)
     host.style.cssText = 'position:fixed;inset:0;z-index:2147483646;pointer-events:none';
     // Built node by node, not with innerHTML: sites that enforce Trusted Types (Instagram, Facebook) refuse HTML strings.
     const root = host.attachShadow({ mode: 'open' });

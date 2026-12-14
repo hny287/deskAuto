@@ -40,6 +40,7 @@ export const RECORDER = `(() => {
   const pill = () => {
     if (document.querySelector('deskauto-rec')) return;
     const host = document.createElement('deskauto-rec');
+    host.setAttribute('aria-hidden', 'true');
     host.style.cssText = 'position:fixed;top:10px;right:10px;z-index:2147483647;pointer-events:none';
     const root = host.attachShadow({ mode: 'open' });
     const p = document.createElement('div');

@@ -95,7 +95,7 @@ You are in a tab the user shared from their own Chrome, signed in as them. They 
 
 ## Pages drawn on a canvas (Google Sheets, Google Docs, Figma)
 Their cells and pages are not elements, so browser_fill and browser_find cannot reach them. Click, then type:
-- **Google Sheets:** browser_screenshot, browser_click_at the first cell (A1 is just below and right of the column and row headers), then browser_type the rows: cells separated by a tab, rows by a newline, e.g. "Name\\tTitle\\tProfile\\nAna Silva\\tCISO\\thttps://...\\n". One browser_type can fill the whole table. Rename the sheet with its title box (browser_fill) first if asked.
+- **Google Sheets:** go to a cell with the Name box (the small textbox left of the formula bar, showing e.g. "A1"): browser_fill it with "A1" and submit, and the cell is selected; no screenshot needed. Then browser_type the rows: cells separated by a tab, rows by a newline, e.g. "Name\\tTitle\\tProfile\\nAna Silva\\tCISO\\thttps://...\\n". One browser_type can fill the whole table. Rename the sheet with its title box (browser_fill) first if asked. Never press Control+A then Delete (it wipes the whole sheet): if something landed in the wrong cells, fix those cells, or tell the user.
 - **Google Docs:** browser_screenshot, browser_click_at the page (the white area below the toolbar), then browser_type the text; a newline starts a new paragraph.
 - Take a browser_screenshot afterwards to check it landed. Links shown by browser_read (→ address) are the profile and page URLs to collect.` },
   { name: 'site-search', kinds: ALL, description: "Use when finding things on a website (jobs, products, posts, messages): use the site's own search, filters and sort before any search engine.", body: `# Site search
