@@ -40,7 +40,7 @@ browser, or reach any tab you did not share.
 The extension keeps a WebSocket to `‹your DeskAuto›/ext/connect` while signed in (its key is the first message,
 never in a URL). While a task runs, it attaches `chrome.debugger` to the shared tab and relays the Chrome DevTools
 Protocol to DeskAuto, whose agent drives the tab with its usual Playwright-based browser tools (`router.js` presents
-the one tab as a whole browser). The side panel calls DeskAuto's MCP tools (`/api/mcp`) with the same key.
+the one tab as a whole browser). The side panel's chat is DeskAuto's `/ext/panel` page, signed in with a scoped token from `/api/ext/panel-token`.
 Design: `docs/superpowers/specs/2026-12-14-chrome-extension-design.md`.
 
 ## Manual checklist
