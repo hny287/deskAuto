@@ -226,6 +226,7 @@ async function share(tabId, requestId) {
   if (st.share && st.share.tabId !== tabId) await ungroupTab(st.share.tabId);
   st.share = { tabId, title: tab.title ?? '', url: tab.url ?? '' };
   void groupTab(tabId);
+  void chrome.tabs.update(tabId, { autoDiscardable: false }).catch(() => {}); // Memory Saver must not put a shared tab to sleep
   await chrome.storage.session.set({ share: { tabId } });
   const got = new Promise((res) => shareWaiters.push(res));
   send({ type: 'share', tabId, title: st.share.title, url: st.share.url, ...(requestId ? { requestId } : {}) });
@@ -239,6 +240,7 @@ async function unshare() {
   await dropDebugger();
   send({ type: 'unshare', reason: 'taken-back' });
   await ungroupTab(st.share.tabId);
+  void chrome.tabs.update(st.share.tabId, { autoDiscardable: true }).catch(() => {});
   st.share = null;
   await chrome.storage.session.remove('share');
   publish();
@@ -252,8 +254,11 @@ async function attach() {
   if (!s) { send({ type: 'detached', reason: 'not shared' }); return false; }
   if (router) return true; // already attached
   try {
-    const target = (await chrome.debugger.getTargets()).find((t) => t.tabId === s.tabId);
-    if (!target) throw new Error('The tab is gone.');
+    // the tab itself, not Chrome's debug target list (which can miss a tab that is still open, e.g. one asleep)
+    let tab = await chrome.tabs.get(s.tabId).catch(() => null);
+    if (!tab) throw new Error('The tab is gone.');
+    if (tab.discarded) { await chrome.tabs.reload(s.tabId).catch(() => {}); tab = await chrome.tabs.get(s.tabId).catch(() => tab); } // asleep: wake it
+    const target = (await chrome.debugger.getTargets()).find((t) => t.tabId === s.tabId) ?? { id: `tab-${s.tabId}` };
     await Promise.race([
       chrome.debugger.attach({ tabId: s.tabId }, '1.3'),
       new Promise((_, no) => setTimeout(() => no(new Error('Chrome did not let DeskAuto attach to the tab within 10 s.')), 10_000)),

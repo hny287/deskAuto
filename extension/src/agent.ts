@@ -115,14 +115,35 @@ function page(io: AgentIo, human = false, server?: ServerCall) {
     await cdp('Input.dispatchKeyEvent', { ...base, type: 'keyUp' });
   }
   /** A small picture of the tab after a step, for the person's chat only (never sent to the model). Skipped when off screen. */
+  /**
+   * A picture of the tab: captured as it is drawn (no clip, no scale: a scaled capture makes Chrome resize the page for
+   * a moment, and a heavy page like Google Sheets re-lays out, which looked like a refresh on every click), then cut
+   * and shrunk here. crop: a part of the page in CSS pixels; out: the picture's size in pixels.
+   */
+  async function capture(i: { w: number; h: number; dpr: number }, out: { w: number; h: number }, quality: number, crop?: { x: number; y: number; width: number; height: number }, ms = STEP_MS) {
+    const r = await timed(io.cdp('Page.captureScreenshot', { format: 'jpeg', quality: 92, optimizeForSpeed: true, captureBeyondViewport: false }), ms, 'the picture');
+    const bytes = Uint8Array.from(atob(String(r.data)), (c) => c.charCodeAt(0));
+    const img = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }));
+    const k = img.width / i.w; // device pixels per CSS pixel, as captured
+    const src = crop ? { x: crop.x * k, y: crop.y * k, w: crop.width * k, h: crop.height * k } : { x: 0, y: 0, w: img.width, h: img.height };
+    const canvas = new OffscreenCanvas(Math.max(1, Math.round(out.w)), Math.max(1, Math.round(out.h)));
+    const g = canvas.getContext('2d')!;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(img, src.x, src.y, src.w, src.h, 0, 0, canvas.width, canvas.height);
+    img.close();
+    const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: quality / 100 });
+    const buf = new Uint8Array(await blob.arrayBuffer());
+    let bin = '';
+    for (let j = 0; j < buf.length; j += 0x8000) bin += String.fromCharCode(...buf.subarray(j, j + 0x8000));
+    return btoa(bin);
+  }
   let viewport = { w: 0, h: 0 };
   async function view(): Promise<{ __view?: string }> {
     try {
       const i = await run(pageInfo, undefined, 2_000);
       viewport = { w: i.w, h: i.h };
       if (!(await visible())) return {};
-      const r = await timed(io.cdp('Page.captureScreenshot', { format: 'jpeg', quality: 50, optimizeForSpeed: true, clip: { x: 0, y: 0, width: i.w, height: i.h, scale: 0.5 } }), 3_000, 'the picture');
-      return { __view: String(r.data) };
+      return { __view: await capture(i, { w: i.w / 2, h: i.h / 2 }, 55, undefined, 3_000) };
     } catch { return {}; }
   }
   /** An action's answer: its line, the page now, and the chat's picture. */
@@ -245,6 +266,8 @@ function page(io: AgentIo, human = false, server?: ServerCall) {
     },
     /** Type where the cursor is (after a click): Tab and Enter as keys, so a spreadsheet moves to the next cell and row. */
     async type(text: string) {
+      // a model sometimes writes the codes out ("Name\\tTitle\\n") instead of the characters: they mean Tab and Enter
+      if (!/[\t\n]/.test(text) && /\\[tn]/.test(text)) text = text.replace(/\\t/g, '\t').replace(/\\n/g, '\n');
       if (!(await visible())) return { line: '[failed] The tab is not on screen, so typing cannot reach it: ask the user to bring the tab to the front, or use browser_fill.' };
       return around(`type ${JSON.stringify(text.length > 40 ? `${text.slice(0, 40)}…` : text)}`, async () => {
         for (const part of text.split(/(\t|\n)/)) {
@@ -320,16 +343,16 @@ function page(io: AgentIo, human = false, server?: ServerCall) {
       const i = await run(pageInfo);
       const clip = { x: toPage(r.x), y: toPage(r.y), width: Math.max(8, toPage(r.width)), height: Math.max(8, toPage(r.height)) };
       const fit = Math.min(4, 1280 / clip.width, 800 / clip.height); // larger than the page shows it, up to 4x
-      const shot = await timed(io.cdp('Page.captureScreenshot', { format: 'jpeg', quality: 80, clip: { ...clip, scale: fit / i.dpr } }), STEP_MS, 'the close-up');
-      return { __workspaceMedia: true as const, text: `A close-up of ${r.x},${r.y} ${r.width}×${r.height} of the last screenshot, enlarged. Its positions are not for browser_click_at: use the full screenshot's.`, mediaType: 'image/jpeg', data: String(shot.data) };
+      const data = await capture(i, { w: clip.width * fit, h: clip.height * fit }, 85, clip);
+      return { __workspaceMedia: true as const, text: `A close-up of ${r.x},${r.y} ${r.width}×${r.height} of the last screenshot, enlarged. Its positions are not for browser_click_at: use the full screenshot's.`, mediaType: 'image/jpeg', data };
     },
     async screenshot() {
       const i = await run(pageInfo);
       // at most 1280×800 (a Mac's 2x screen counted as CSS pixels): browser_click_at maps the picture's positions back
       pictureScale = Math.min(1, 1280 / i.w, 800 / i.h);
       const w = Math.round(i.w * pictureScale), h = Math.round(i.h * pictureScale);
-      const r = await timed(io.cdp('Page.captureScreenshot', { format: 'jpeg', quality: 70, clip: { x: 0, y: 0, width: i.w, height: i.h, scale: pictureScale / i.dpr } }), STEP_MS, 'the screenshot');
-      return { __workspaceMedia: true as const, text: `${i.title} (${i.url}). The picture is ${w}×${h} pixels: give browser_click_at positions in this picture's pixels.`, mediaType: 'image/jpeg', data: String(r.data) };
+      const data = await capture(i, { w, h }, 75);
+      return { __workspaceMedia: true as const, text: `${i.title} (${i.url}). The picture is ${w}×${h} pixels: give browser_click_at positions in this picture's pixels.`, mediaType: 'image/jpeg', data };
     },
   };
 }
@@ -454,6 +477,20 @@ function browserTools(io: AgentIo, attached: { name: string; type: string; data:
       description: 'The main text of an article, post or document on the page, without menus: faster than the page state for reading long pages.',
       inputSchema: schema<{ max?: number }>({ max: { type: 'integer', minimum: 1000, maximum: 100_000 } }),
       execute: ({ max }: { max?: number }) => p.text(max),
+      toModelOutput: plainJson,
+    }),
+    file_read: tool({
+      description: `Read a file the user attached in the DeskAuto panel (text, JSON, CSV, Markdown…), in parts: give offset (a character position) for the next part of a big file. ${attached.length ? `Attached: ${attached.map((f) => `"${f.name}"`).join(', ')}.` : 'Nothing is attached now: ask the user to attach it with the paperclip.'}`,
+      inputSchema: schema<{ name: string; offset?: number; maxChars?: number }>({ name: { type: 'string' }, offset: { type: 'integer', minimum: 0 }, maxChars: { type: 'integer', minimum: 1000, maximum: 60_000 } }, ['name']),
+      execute: async ({ name, offset = 0, maxChars = 30_000 }: { name: string; offset?: number; maxChars?: number }) => {
+        const f = ((await io.files?.()) ?? []).find((x) => x.name === name);
+        if (!f) return { error: `No attached file named "${name}". Attached: ${attached.map((x) => x.name).join(', ') || 'none'}.` };
+        const bytes = Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0));
+        if (/^(image|video|audio)\//.test(f.type) || /\.(pdf|png|jpe?g|gif|zip|docx?|xlsx?)$/i.test(f.name)) return { error: `${name} is not a text file: it can be uploaded into a site (browser_upload), not read here.` };
+        const text = new TextDecoder().decode(bytes);
+        const part = text.slice(offset, offset + maxChars);
+        return { name, total: text.length, offset, text: part, ...(offset + part.length < text.length ? { next: offset + part.length, note: `More follows: read again with offset ${offset + part.length}.` } : {}) };
+      },
       toModelOutput: plainJson,
     }),
     browser_upload: tool({
