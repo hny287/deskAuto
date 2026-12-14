@@ -128,6 +128,31 @@ function renderAsk(w) {
   }
 }
 
+// ---- /name attaches a skill (DeskAuto parses it when the task starts) ----
+let skillList = null;
+const loadSkills = async () => {
+  if (skillList) return skillList;
+  try { skillList = (await call('list_skills', {})).skills ?? []; } catch { skillList = []; } // older servers have no list_skills
+  return skillList;
+};
+$('goal').addEventListener('input', async () => {
+  const m = /^(\s*(?:\/[a-z0-9-]+\s+)*)\/([a-z0-9-]*)$/.exec($('goal').value);
+  const box = $('skill-suggest');
+  if (!m) { box.hidden = true; return; }
+  // built-ins for other kinds of sessions are refused anyway; hide the obvious ones
+  const shown = (await loadSkills()).filter((s) => s.name.startsWith(m[2]) && !['computer-use', 'computer-use-e2b', 'browser-use', 'chrome-use'].includes(s.name)).slice(0, 8);
+  box.replaceChildren(...shown.map((s) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    const name = document.createElement('b'); name.textContent = `/${s.name}`;
+    const about = document.createElement('small'); about.textContent = s.description;
+    b.append(name, about);
+    b.onclick = () => { $('goal').value = `${m[1]}/${s.name} `; box.hidden = true; $('goal').focus(); };
+    return b;
+  }));
+  box.hidden = !shown.length;
+});
+
 $('task-stop').onclick = async () => { if (task) await call('stop_session', { session_id: task.id }).catch(fail); void tick(); };
 
 // ---- state from the background worker ----
