@@ -164,7 +164,12 @@ const settle = (page: Page) => page.waitForLoadState('domcontentloaded', { timeo
  * Chrome does not draw a tab the person is not looking at (another tab in front, a minimized or covered window), and
  * real mouse and keyboard input waits for a drawn frame, so it would wait forever. Reading still works there.
  */
-const tabHidden = (page: Page) => page.evaluate(() => document.visibilityState !== 'visible').catch(() => false);
+const tabHidden = (page: Page) => page.evaluate(() => {
+  if (document.visibilityState === 'visible') return false;
+  // In your own Chrome the extension keeps a background tab drawn (a tiny screencast) and says so with a heartbeat.
+  const w = window as unknown as { __deskautoDrawn?: boolean; __deskautoBeat?: number };
+  return !(w.__deskautoDrawn && Date.now() - (w.__deskautoBeat ?? 0) < 5000);
+}).catch(() => false);
 
 /**
  * Show the agent's cursor gliding to the element before it acts, so a person watching the tab sees where it clicks

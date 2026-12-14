@@ -145,8 +145,8 @@ async function attach() {
     for (const q of queue.splice(0)) void router.handle(q);
     st.working = true;
     publish();
+    await keepDrawn(s.tabId);
     void showOverlay(s.tabId);
-    chrome.tabs.update(s.tabId, { active: true }).catch(() => {}); // like Claude in Chrome: the tab it works in comes forward
   } catch (e) {
     queue = [];
     send({ type: 'detached', reason: e instanceof Error ? e.message : String(e) });
@@ -162,9 +162,29 @@ async function showOverlay(tabId) {
     await cdp(tabId, 'Runtime.addBinding', { name: '__deskautoStop' });
     const { identifier } = await cdp(tabId, 'Page.addScriptToEvaluateOnNewDocument', { source: OVERLAY }); // again after each navigation
     await cdp(tabId, 'Runtime.evaluate', { expression: OVERLAY });
-    const beat = setInterval(() => cdp(tabId, 'Runtime.evaluate', { expression: BEAT }).catch(() => {}), 2000);
+    await cdp(tabId, 'Runtime.evaluate', { expression: BEAT(drawing) }); // at once: the first click may come any moment
+    const beat = setInterval(() => cdp(tabId, 'Runtime.evaluate', { expression: BEAT(drawing) }).catch(() => {}), 2000);
     overlay = { scriptId: identifier, beat };
   } catch { /* a page that refuses it: the task goes on without the halo */ }
+}
+
+/**
+ * Chrome stops drawing a tab you are not looking at, and real mouse and keyboard input wait for a drawn frame. While a
+ * task runs: the page is told it has focus, and (not on macOS) a tiny screencast (16x16 px, every 30th frame) keeps
+ * the tab drawn, so the agent can click and type while you use other tabs. On macOS, or a minimized window, the server
+ * falls back to clicking from inside the page.
+ */
+let drawing = false;
+async function keepDrawn(tabId) {
+  await cdp(tabId, 'Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
+  drawing = false;
+  if ((await chrome.runtime.getPlatformInfo()).os === 'mac') return;
+  drawing = await cdp(tabId, 'Page.startScreencast', { format: 'jpeg', quality: 1, maxWidth: 16, maxHeight: 16, everyNthFrame: 30 }).then(() => true, () => false);
+}
+async function stopDrawing(tabId) {
+  if (drawing) await cdp(tabId, 'Page.stopScreencast', {}).catch(() => {});
+  drawing = false;
+  await cdp(tabId, 'Emulation.setFocusEmulationEnabled', { enabled: false }).catch(() => {});
 }
 
 async function hideOverlay(tabId) {
@@ -198,6 +218,7 @@ async function dropDebugger() {
   st.working = false;
   detaching = true;
   await hideOverlay(st.share.tabId);
+  await stopDrawing(st.share.tabId);
   await chrome.debugger.detach({ tabId: st.share.tabId }).catch(() => {});
   detaching = false;
   publish();
@@ -206,6 +227,7 @@ async function dropDebugger() {
 chrome.debugger.onEvent.addListener((source, method, params) => {
   if (source.tabId !== st.share?.tabId) return;
   if (method === 'Runtime.bindingCalled' && params?.name === '__deskautoStop') { void unshare(); return; } // the pill's Stop: ours, not Playwright's
+  if (method === 'Page.screencastFrame') { cdp(source.tabId, 'Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => {}); return; } // keepDrawn's frames: ours
   if (router) router.onTabEvent(method, params, source.sessionId);
 });
 chrome.debugger.onDetach.addListener((source, reason) => {

@@ -30,4 +30,5 @@ export const OVERLAY = `(() => {
 })()`;
 
 export const OVERLAY_OFF = `document.querySelector('deskauto-halo')?.remove(); window.__deskautoBeat = 0;`;
-export const BEAT = `window.__deskautoBeat = Date.now();`;
+/** The heartbeat; drawn: the extension keeps the tab drawn in the background (a tiny screencast), so real input works there. */
+export const BEAT = (drawn) => `window.__deskautoBeat = Date.now(); window.__deskautoDrawn = ${drawn ? 'true' : 'false'};`;
