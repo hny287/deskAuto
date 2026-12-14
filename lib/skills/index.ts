@@ -18,7 +18,25 @@ export type SkillRow = {
   createdBy: string | null; createdAt: string; updatedAt: string; builtin: boolean;
   /** built-ins only: the sessions it fits (team skills fit every session) */
   kinds?: SessionKindForSkills[];
+  /** a recipe: the sites it is for (hostnames); a Chrome task on one of them gets it attached from the start */
+  sites?: string[];
 };
+
+/** A page's site: its hostname without "www." ('' when it is not a web address). Bare hostnames are accepted too. */
+export function siteOf(url: string): string {
+  try {
+    const u = new URL(/^[a-z][\w+.-]*:\/\//i.test(url) ? url : `https://${url}`);
+    if (!/^https?:$/.test(u.protocol) || !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(u.hostname)) return '';
+    return u.hostname.toLowerCase().replace(/^www\./, '');
+  } catch { return ''; }
+}
+
+/** The recipes for a page: skills whose sites include its site or a parent domain of it (jobs.linkedin.com → linkedin.com). */
+export function recipesFor(url: string | undefined, all: SkillRow[]): SkillRow[] {
+  const host = url ? siteOf(url) : '';
+  if (!host) return [];
+  return all.filter((s) => s.sites?.some((site) => host === site || host.endsWith(`.${site}`)));
+}
 type Who = { id: string; role: string };
 
 const BUILTIN = new Map(BUILTIN_SKILLS.map((s) => [s.name, s]));
@@ -36,12 +54,18 @@ const Input = z.object({
   body: z.string().trim().min(1, 'Write the instructions.').max(50_000, 'Instructions have at most 50 000 characters.'),
   files: z.record(z.string().regex(/^[\w.-]{1,80}\.md$/, 'Reference notes are Markdown files, like checklist.md.'), z.string().max(50_000))
     .refine((f) => Object.keys(f).length <= 20, 'At most 20 reference notes.').default({}),
+  sites: z.array(z.string().max(300)).max(10, 'At most 10 sites.').default([])
+    .transform((list, ctx) => {
+      const out = list.map(siteOf);
+      if (out.some((x) => !x)) ctx.addIssue({ code: 'custom', message: 'Each site is a web address or hostname, like linkedin.com.' });
+      return [...new Set(out)];
+    }),
 });
 
-type Row = { id: string; name: string; description: string; body: string; files: Record<string, string>; created_by: string | null; created_at: Date; updated_at: Date };
+type Row = { id: string; name: string; description: string; body: string; files: Record<string, string>; sites?: string[]; created_by: string | null; created_at: Date; updated_at: Date };
 const toRow = (r: Row): SkillRow => ({
   id: r.id, name: r.name, description: r.description, body: r.body, files: r.files ?? {}, createdBy: r.created_by,
-  createdAt: r.created_at.toISOString(), updatedAt: r.updated_at.toISOString(), builtin: false,
+  createdAt: r.created_at.toISOString(), updatedAt: r.updated_at.toISOString(), builtin: false, sites: r.sites ?? [],
 });
 
 async function teamSkills(): Promise<SkillRow[]> {
@@ -64,13 +88,15 @@ export async function saveSkill(who: Who, input: unknown, id?: string): Promise<
   if (BUILTIN.has(v.name)) throw new HttpError(400, `"${v.name}" is a built-in skill.`);
   const k = await db();
   if (id) {
-    const prev = await k.selectFrom('skills').select(['created_by']).where('id', '=', id).executeTakeFirst();
+    const prev = await k.selectFrom('skills').select(['created_by', 'sites']).where('id', '=', id).executeTakeFirst();
     if (!prev) throw new HttpError(404, 'No such skill.');
     if (!mayChange(who, prev.created_by)) throw new HttpError(403, 'Only its author or an admin can change this skill.');
+    // an edit that does not mention sites (the Skills page form) keeps a recipe's sites
+    if (!(input && typeof input === 'object' && 'sites' in input)) v.sites = (prev.sites as string[] | null) ?? [];
   }
   const taken = await k.selectFrom('skills').select('id').where('name', '=', v.name).executeTakeFirst();
   if (taken && taken.id !== id) throw new HttpError(409, `A skill named "${v.name}" already exists.`);
-  const values = { name: v.name, description: v.description, body: v.body, files: JSON.stringify(v.files) };
+  const values = { name: v.name, description: v.description, body: v.body, files: JSON.stringify(v.files), sites: JSON.stringify(v.sites) };
   const row = id
     ? await k.updateTable('skills').set({ ...values, updated_at: new Date().toISOString() }).where('id', '=', id).returningAll().executeTakeFirstOrThrow()
     : await k.insertInto('skills').values({ id: randomUUID(), ...values, created_by: who.id }).returningAll().executeTakeFirstOrThrow();

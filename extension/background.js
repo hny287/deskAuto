@@ -11,6 +11,7 @@
 import { createRouter } from './router.js';
 import { pickRequestTab, shareable } from './tabs.js';
 import { BEAT, OVERLAY, OVERLAY_OFF } from './overlay.js';
+import { RECORDER, RECORDER_OFF } from './recorder.js';
 import { createAgentRunner } from './panel/agent.js'; // built from src/agent.ts by `pnpm build`
 
 const PING_MS = 20_000;
@@ -23,6 +24,7 @@ const st = {
   share: null, // { tabId, title, url, shareId? }
   working: false, // a task is attached to the shared tab
   request: null, // { requestId, tabId, title }
+  recording: null, // { url, steps: [{ kind, ... }] } while the person records a recipe in the shared tab
 };
 let ws = null;
 let pinger = null;
@@ -36,7 +38,7 @@ let inbox = Promise.resolve();
 let overlay = null; // { scriptId, beat } while the halo is shown
 let groupId = null; // the DeskAuto tab group we made for the shared tab // server messages run one at a time: a detach must never overtake the attach before it
 
-const view = () => ({ address: st.address, status: st.status, error: st.error, share: st.share, working: st.working, request: st.request && { requestId: st.request.requestId, title: st.request.title } });
+const view = () => ({ address: st.address, status: st.status, error: st.error, share: st.share, working: st.working, request: st.request && { requestId: st.request.requestId, title: st.request.title }, recording: st.recording });
 const publish = () => chrome.runtime.sendMessage({ type: 'state', state: view() }).catch(() => {}); // no panel open is fine
 const send = (m) => { if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); };
 
@@ -264,6 +266,13 @@ async function dropDebugger() {
 chrome.debugger.onEvent.addListener((source, method, params) => {
   if (source.tabId !== st.share?.tabId) return;
   if (method === 'Runtime.bindingCalled' && params?.name === '__deskautoStop') { void unshare(); return; } // the pill's Stop: ours, not Playwright's
+  if (st.recording) { // recording a recipe: the person's steps, and every page they open
+    if (method === 'Runtime.bindingCalled' && params?.name === '__deskautoRec') { try { noteStep(JSON.parse(params.payload)); } catch { /* not ours */ } return; }
+    if ((method === 'Page.frameNavigated' && !params?.frame?.parentId) || method === 'Page.navigatedWithinDocument') {
+      const url = params?.frame?.url ?? params?.url;
+      if (url && /^https?:/.test(url)) noteStep({ kind: 'open', url });
+    }
+  }
   if (method === 'Page.screencastFrame') { cdp(source.tabId, 'Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => {}); return; } // keepDrawn's frames: ours
   if (router) router.onTabEvent(method, params, source.sessionId);
 });
@@ -312,6 +321,55 @@ async function answerRequest(allow) {
 chrome.notifications.onButtonClicked.addListener((id, i) => { if (id === st.request?.requestId) void answerRequest(i === 0); });
 chrome.notifications.onClosed.addListener((id, byUser) => { if (byUser && id === st.request?.requestId) void answerRequest(false); });
 
+// ---- recording a recipe (the side panel's Record) ----
+
+const MAX_RECORDED = 300;
+function noteStep(step) {
+  const r = st.recording;
+  if (!r || r.steps.length >= MAX_RECORDED) return;
+  const last = r.steps.at(-1);
+  if (step.kind === 'open' && last?.kind === 'open' && last.url === step.url) return; // the same page announced twice
+  r.steps.push(step);
+  publish();
+}
+
+async function startRecording() {
+  const s = st.share;
+  if (!s) throw new Error('Share this tab first.');
+  if (st.working) throw new Error('DeskAuto is working in this tab: stop the task, then record.');
+  const tab = await chrome.tabs.get(s.tabId);
+  st.recording = { url: tab.url ?? s.url, steps: [] };
+  try {
+    await chrome.debugger.attach({ tabId: s.tabId }, '1.3').catch((e) => { if (!/already attached/i.test(String(e?.message))) throw e; });
+    await cdp(s.tabId, 'Page.enable', {});
+    await cdp(s.tabId, 'Runtime.enable', {}); // so the binding comes back on every page the person opens
+    await cdp(s.tabId, 'Runtime.addBinding', { name: '__deskautoRec' });
+    const { identifier } = await cdp(s.tabId, 'Page.addScriptToEvaluateOnNewDocument', { source: RECORDER }); // again on every page they open
+    st.recording.scriptId = identifier;
+    await cdp(s.tabId, 'Runtime.evaluate', { expression: RECORDER });
+  } catch (e) {
+    st.recording = null;
+    publish();
+    throw new Error(`Could not record in this tab: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  publish();
+}
+
+/** Stop recording: what was recorded, for the panel to turn into a recipe draft. */
+async function stopRecording() {
+  const r = st.recording;
+  if (!r) return { url: '', steps: [] };
+  st.recording = null;
+  const tabId = st.share?.tabId;
+  if (tabId !== undefined) {
+    if (r.scriptId) await cdp(tabId, 'Page.removeScriptToEvaluateOnNewDocument', { identifier: r.scriptId }).catch(() => {});
+    await cdp(tabId, 'Runtime.evaluate', { expression: RECORDER_OFF }).catch(() => {});
+    if (!router) { detaching = true; await chrome.debugger.detach({ tabId }).catch(() => {}); detaching = false; } // no task holds it
+  }
+  publish();
+  return { url: r.url, steps: r.steps };
+}
+
 // ---- signing in ----
 
 async function signIn(address) {
@@ -349,7 +407,9 @@ chrome.runtime.onMessage.addListener((m, _sender, reply) => {
       case 'connect': await signIn(m.address); return view();
       case 'disconnect': await signOut(); return view();
       case 'share': return { shareId: await share(m.tabId) };
-      case 'stop': await unshare(); return view();
+      case 'stop': await stopRecording(); await unshare(); return view();
+      case 'record-start': await startRecording(); return view();
+      case 'record-stop': return { recorded: await stopRecording() };
       case 'answer-request': await answerRequest(!!m.allow); return view();
     }
   };
@@ -373,7 +433,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 // For DevTools on this worker (and the end-to-end check): the same actions the panel sends. Not reachable from pages.
-globalThis.deskauto = { state: view, share, stop: unshare, answerRequest };
+globalThis.deskauto = { state: view, share, stop: unshare, answerRequest, startRecording, stopRecording };
 
 // On start (and after Chrome stops an idle worker): reconnect, and re-share the tab that was shared.
 void (async () => {

@@ -52,7 +52,7 @@ export interface DB {
     created_at: Created; updated_at: Stamp; closed_at: ColumnType<Date | null, string | null | undefined, string | null>;
     skills: Json0<string[]>; // skills attached to the session (lib/skills)
   };
-  skills: { id: string; name: string; description: string; body: string; files: Json0<Record<string, string>>; created_by: NullStr; created_at: Created; updated_at: Stamp };
+  skills: { id: string; name: string; description: string; body: string; files: Json0<Record<string, string>>; sites: Json0<string[]>; created_by: NullStr; created_at: Created; updated_at: Stamp };
   notebooks: { session_id: string; markdown: string; updated_at: Stamp };
   events: { session_id: string; seq: number; data: Json<SessionEvent> };
 }
@@ -178,7 +178,7 @@ async function migrate(db: Kysely<DB>, schema: string) {
   // Columns added after the first Postgres release.
   for (const [table, col] of [
     ['secrets', "note text NOT NULL DEFAULT ''"], ['secrets', 'last_used_at timestamptz'], ['presets', 'autonomy text'], ['sessions', 'autonomy text'],
-    ['sessions', 'user_id text'], ['profiles', 'user_id text'], ['secrets', 'user_id text'], ['sessions', "kind text NOT NULL DEFAULT 'desktop'"], ['sessions', 'browser_id text'], ['sessions', 'desktop_id text'], ['sessions', "skills jsonb NOT NULL DEFAULT '[]'"],
+    ['sessions', 'user_id text'], ['profiles', 'user_id text'], ['secrets', 'user_id text'], ['sessions', "kind text NOT NULL DEFAULT 'desktop'"], ['sessions', 'browser_id text'], ['sessions', 'desktop_id text'], ['sessions', "skills jsonb NOT NULL DEFAULT '[]'"], ['skills', "sites jsonb NOT NULL DEFAULT '[]'"],
   ]) {
     await sql.raw(`ALTER TABLE "${schema}"."${table}" ADD COLUMN IF NOT EXISTS ${col}`).execute(db);
   }

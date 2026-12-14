@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Toaster } from 'sonner';
-import { ArrowUp, ExternalLink, Globe, Hand, LogOut, Minus, MoreHorizontal, Plus, SlidersHorizontal, Square, Unplug } from 'lucide-react';
+import { ArrowUp, Circle, ExternalLink, Globe, Hand, LogOut, Minus, MoreHorizontal, Plus, SlidersHorizontal, Square, Unplug } from 'lucide-react';
 import { Settings, SettingsSummary, sessionFields, useSettings } from './settings';
+import { DraftView, RecordingView, useRecipeRecorder, type Recording } from './recipe';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
@@ -19,7 +20,7 @@ import { shareable } from '../tabs.js';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 declare const chrome: any;
 type State = { address: string; status: 'signed-out' | 'connecting' | 'connected' | 'reconnecting'; error: string;
-  share: { tabId: number; title: string; url: string; shareId?: string } | null; working: boolean; request: { requestId: string; title: string } | null };
+  share: { tabId: number; title: string; url: string; shareId?: string } | null; working: boolean; request: { requestId: string; title: string } | null; recording: Recording | null };
 type Tab = { id: number; url?: string; title?: string; favIconUrl?: string };
 
 const bg = async (m: object) => {
@@ -220,6 +221,7 @@ function Chat({ state, share, onNewChat, onSettings }: { state: State; share: st
   const latest = useRef(settings);
   latest.current = settings;
   const c = usePanelChat(share, () => sessionFields(latest.current));
+  const rec = useRecipeRecorder(bg);
   useEffect(() => { onNewChat(() => void c.newChat()); }, [c, onNewChat]);
   const box = useRef<HTMLTextAreaElement>(null);
   const shared = state.share!;
@@ -229,7 +231,11 @@ function Chat({ state, share, onNewChat, onSettings }: { state: State; share: st
         <span className={cn('size-2 shrink-0 rounded-full', c.running ? 'animate-pulse bg-primary' : 'bg-emerald-500')} />
         <span className="min-w-0 flex-1 truncate text-muted-foreground">{c.running ? 'Working in ' : 'Sharing '}<span className="text-foreground">{shared.title || shared.url}</span></span>
         {c.running && <Button size="xs" variant="outline" onClick={() => void c.stop()}><Square className="size-3" />Stop</Button>}
+        {!c.running && !state.recording && !rec.recorded && <Button size="xs" variant="outline" title="Do a task yourself while DeskAuto watches; it becomes a recipe for this site" onClick={() => void rec.start()}><Circle className="size-2.5 fill-destructive text-destructive" />Record</Button>}
       </div>
+      {state.recording ? <RecordingView recording={state.recording} notes={rec.notes} onNotes={rec.setNotes} onStop={() => void rec.stop()} />
+        : rec.recorded ? <DraftView recorded={rec.recorded} notes={rec.notes} modelConfigId={settings.modelConfigId} onDone={rec.done} />
+        : <>
       {!c.sessionId && <SettingsSummary settings={settings} onOpen={onSettings} />}
       {c.sessionId ? (
         <StepFeed sessionId={c.sessionId} events={c.events} running={c.live === 'running'} pendingBelow compact className="min-h-0 flex-1 px-3 pt-3" />
@@ -258,6 +264,7 @@ function Chat({ state, share, onNewChat, onSettings }: { state: State; share: st
           </div>
         </form>
       </div>
+      </>}
     </>
   );
 }

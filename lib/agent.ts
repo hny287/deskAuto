@@ -16,7 +16,7 @@ import { typeSecret } from './tools/type-secret';
 import { browserUseTool } from './tools/browser-use';
 import { present } from './tools/present';
 import { markSensitive, cdpFor, hasBrowser, chromeTab, sessionKindForSkills } from './sessions';
-import { attachedInstructions, defaultSkills, skillsForRun, toMastra } from './skills';
+import { attachedInstructions, defaultSkills, recipesFor, skillsForRun, toMastra } from './skills';
 import { traceSecrets, tracing } from './tracing';
 import { E2BDesktopSandbox } from './sandbox/e2b';
 import { integrationTools } from './integrations';
@@ -72,7 +72,9 @@ export function notebookTools(session: Session) {
 export async function skillsForSession(session: Session) {
   const kind = sessionKindForSkills(session);
   const all = await skillsForRun(kind);
-  const { text, missing } = attachedInstructions([...defaultSkills(kind), ...(session.skills ?? [])], all);
+  // Your Chrome: the recipes recorded for the shared tab's site come from the start (lib/recipes)
+  const recipes = kind === 'chrome' ? recipesFor(chromeTab(session)?.url, all).map((r) => r.name) : [];
+  const { text, missing } = attachedInstructions([...defaultSkills(kind), ...recipes, ...(session.skills ?? [])], all);
   return { skills: all.map(toMastra), instructions: text, missing };
 }
 

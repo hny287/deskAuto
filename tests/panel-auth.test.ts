@@ -58,7 +58,7 @@ describe('panel tokens', () => {
       ['GET', '/api/configs'], ['GET', '/api/prompts'], ['GET', '/api/integrations']]) { // the settings page reads what it can pick
       expect(panelAllowed(m, p), `${m} ${p}`).toBe(true);
     }
-    for (const [m, p] of [['GET', '/api/keys'], ['POST', '/api/keys'], ['GET', '/api/secrets'], ['GET', '/api/users'], ['POST', '/api/skills'],
+    for (const [m, p] of [['GET', '/api/keys'], ['POST', '/api/keys'], ['GET', '/api/secrets'], ['GET', '/api/users'], ['PUT', '/api/skills/s1'], ['DELETE', '/api/skills/s1'],
       ['GET', '/api/sessions/abc/prompt'], ['POST', '/api/auth/password'], ['POST', '/api/configs'], ['POST', '/api/prompts'], ['POST', '/api/integrations'],
       ['GET', '/api/integrations/i1'], ['DELETE', '/api/integrations/i1'], ['GET', '/api/configs/c1']]) {
       expect(panelAllowed(m, p), `${m} ${p}`).toBe(false);

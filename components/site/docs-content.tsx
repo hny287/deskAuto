@@ -186,6 +186,12 @@ pnpm build && pnpm start # http://127.0.0.1:3000`}</Code>
         'On the Skills page: a name (like linkedin-job-search), when to use it, the instructions in Markdown, and optional reference notes the agent reads only when it needs them.',
         'Shared with the whole team; anyone can add one, its author or an admin edits it. A skill’s text becomes agent instructions: add only skills you trust.',
       ]} />
+      <H>Recipes: show it once</H>
+      <L items={[
+        'In the Chrome side panel, press Record and do a task yourself in the shared tab: each click, what you typed into which field, and every page you open is listed as you go. Passwords are never recorded.',
+        'Press Stop: DeskAuto writes a recipe from your steps, a short how-to that names the page’s own buttons and fields, with your values as examples and personal details as placeholders. Read it, edit it, and save it.',
+        'A recipe is a team skill for its site: every Chrome task on that site (linkedin.com, its subdomains too) gets it from the start. The Skills page shows which site each recipe is for.',
+      ]} />
       <H>Attaching a skill</H>
       <L items={[
         <>Start a message with <C>/skill-name</C> (in the chat, New task, Chrome’s side panel, or over MCP): the skill is in force for the whole session, follow-ups and restarts included. Type <C>/</C> to see them.</>,

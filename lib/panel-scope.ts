@@ -15,6 +15,8 @@ export const PANEL_ALLOW: [method: string, path: RegExp][] = [
   ['GET', /^\/api\/sessions\/[^/]+\/screenshots\/[^/]+\/?$/],
   ['POST', /^\/api\/approvals\/[^/]+\/?$/],
   ['GET', /^\/api\/skills\/?$/],
+  ['POST', /^\/api\/skills\/?$/], // saving a recipe the person recorded and read (a team skill, like the Skills page)
+  ['POST', /^\/api\/skills\/recording\/?$/], // turning a recording into a recipe draft (nothing saved)
   ['GET', /^\/api\/ext\/tabs\/?$/],
   // the extension's settings page: what it can pick (no secrets: credentials and integration secrets are left out)
   ['GET', /^\/api\/configs\/?$/],

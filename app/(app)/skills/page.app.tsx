@@ -38,6 +38,7 @@ function SkillEditor({ skill, readOnly, onSaved }: { skill?: SkillRow; readOnly:
         <Input value={d.name} onChange={(e) => set({ name: e.target.value.toLowerCase() })} placeholder="linkedin-job-search" aria-label="Skill name" required readOnly={readOnly}
           className="h-11 max-w-sm font-mono text-lg font-bold" pattern="[a-z0-9]+(-[a-z0-9]+)*" maxLength={64} />
         {skill?.builtin && <Badge variant="secondary">Built in</Badge>}
+        {!!skill?.sites?.length && <Badge variant="outline">Recipe: used on every Chrome task on {skill.sites.join(', ')}</Badge>}
         {!readOnly && <Button type="submit" className="ml-auto" disabled={busy || !d.name.trim()}>Save skill</Button>}
       </div>
       <Field>
@@ -102,7 +103,7 @@ export default function SkillsPage() {
           {shown.map((s) => (
             <div key={s.id} className={cn('group flex items-center gap-1 rounded-xl border border-transparent pr-1', selected === s.id && 'border-border bg-muted')}>
               <button type="button" onClick={() => setSelected(s.id)} className="grid min-w-0 flex-1 gap-0.5 px-3 py-2.5 text-left">
-                <span className="flex items-center gap-2 font-mono text-sm font-semibold">/{s.name}{s.builtin && <Badge variant="secondary">built in</Badge>}</span>
+                <span className="flex items-center gap-2 font-mono text-sm font-semibold">/{s.name}{s.builtin && <Badge variant="secondary">built in</Badge>}{!!s.sites?.length && <Badge variant="outline" title="Recorded in Chrome: used on every task on these sites">recipe · {s.sites.join(', ')}</Badge>}</span>
                 <span className="truncate text-xs text-muted-foreground">{s.description}</span>
               </button>
               {canEdit(s) && <Button variant="ghost" size="icon-sm" aria-label={`Delete ${s.name}`} className="text-destructive opacity-0 group-hover:opacity-100" onClick={() => void remove(s)}><Trash2 /></Button>}
