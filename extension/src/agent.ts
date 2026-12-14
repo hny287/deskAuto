@@ -7,7 +7,7 @@
  */
 import { jsonSchema, stepCountIs, streamText, tool, type ModelMessage, type ToolSet } from 'ai';
 import {
-  clickInPage, describeChange, fillInPage, focusSelectInPage, formatElements, keyInPage, pageInfo, pointInPage,
+  clickInPage, describeChange, fillInPage, focusSelectInPage, formatElements, keyInPage, linkInPage, pageInfo, pointInPage,
   resolveInPage, scrollInPage, settleInPage, snapshotInPage, targetInPage, watchInPage, type Change,
 } from '@/lib/tools/in-page';
 
@@ -24,7 +24,7 @@ export type AgentIo = {
 };
 
 const STEP_MS = 10_000;
-const QUIET_MS = 500, SETTLE_MAX_MS = 4000;
+const QUIET_MS = 400, SETTLE_MAX_MS = 3000; // after an action: 0.4 s of quiet, or 3 s at most
 const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const cleanRef = (ref: string) => ref.replace(/[^\w-]/g, '');
@@ -81,21 +81,42 @@ function page(io: AgentIo) {
     return t;
   }
   const NOT_ON_SCREEN = 'Done from inside the page (the tab is not on screen). If nothing changed, ask the user to bring the tab to the front.';
+  /** A small picture of the tab after a step, for the person's chat only (never sent to the model). Skipped when off screen. */
+  async function view(): Promise<{ __view?: string }> {
+    try {
+      const i = await run(pageInfo, undefined, 2_000);
+      if (!(await visible())) return {};
+      const r = await timed(io.cdp('Page.captureScreenshot', { format: 'jpeg', quality: 50, optimizeForSpeed: true, clip: { x: 0, y: 0, width: i.w, height: i.h, scale: 0.5 } }), 3_000, 'the picture');
+      return { __view: String(r.data) };
+    } catch { return {}; }
+  }
+  async function clickRef(ref: string) {
+    const t = await find(ref);
+    if (!t.visible) await run(clickInPage, ref);
+    else for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+      await timed(io.cdp('Input.dispatchMouseEvent', { type, x: t.x, y: t.y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1 }), 5_000, 'the click');
+    }
+    return t.visible;
+  }
 
   return {
-    async read(maxChars = 8000) {
+    async read(maxChars = 8000, only?: 'elements' | 'text') {
       const snap = await run(snapshotInPage, maxChars);
       const i = await run(pageInfo);
-      return { url: i.url, title: i.title, text: snap.text, elements: formatElements(snap.elements) };
+      return { url: i.url, title: i.title, ...(only !== 'elements' ? { text: snap.text } : {}), ...(only !== 'text' ? { elements: formatElements(snap.elements) } : {}), ...(await view()) };
+    },
+    /** The elements matching a description ("search box", "Easy Apply"), with refs: much smaller than reading the whole page. */
+    async find(query: string) {
+      const snap = await run(snapshotInPage, 0);
+      const words = query.toLowerCase().split(/\W+/).filter((w) => w.length > 1);
+      const scored = snap.elements.map((e) => ({ e, score: words.filter((w) => `${e.role} ${e.name} ${e.value ?? ''}`.toLowerCase().includes(w)).length }))
+        .filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, 20);
+      return { matches: scored.length ? formatElements(scored.map((x) => x.e)) : 'Nothing matches: try other words, or browser_read.' };
     },
     async click(ref: string) {
       ref = cleanRef(ref);
-      const t = await find(ref);
-      if (!t.visible) await run(clickInPage, ref);
-      else for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
-        await timed(io.cdp('Input.dispatchMouseEvent', { type, x: t.x, y: t.y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1 }), 5_000, 'the click');
-      }
-      return { ok: true, change: await changed(), ...(t.visible ? {} : { note: NOT_ON_SCREEN }) };
+      const shown = await clickRef(ref);
+      return { ok: true, change: await changed(), ...(shown ? {} : { note: NOT_ON_SCREEN }), ...(await view()) };
     },
     async fill(ref: string, text: string, submit?: boolean) {
       ref = cleanRef(ref);
@@ -109,23 +130,28 @@ function page(io: AgentIo) {
         else await key('Backspace');
         if (submit) await key('Enter');
       }
-      return { ok: true, change: await changed(), ...(t.visible ? {} : { note: NOT_ON_SCREEN }) };
+      return { ok: true, change: await changed(), ...(t.visible ? {} : { note: NOT_ON_SCREEN }), ...(await view()) };
     },
     async press(name: string) {
       await run(watchInPage).catch(() => {});
       if (await visible()) await key(name);
       else await run(keyInPage, name.split('+').pop()!);
-      return { ok: true, change: await changed() };
+      return { ok: true, change: await changed(), ...(await view()) };
     },
     async scroll(down: boolean) {
       const r = await run(scrollInPage, down);
-      await sleep(300);
-      return { ok: true, ...(r.atEnd ? { note: down ? 'Already at the bottom.' : 'Already at the top.' } : {}) };
+      await sleep(200);
+      return { ok: true, ...(r.atEnd ? { note: down ? 'Already at the bottom.' : 'Already at the top.' } : {}), ...(await view()) };
     },
     async open(url: string) {
-      await timed(io.cdp('Page.navigate', { url: /^[a-z]+:/i.test(url) ? url : `https://${url}` }), STEP_MS, 'opening the page');
+      const full = /^[a-z]+:/i.test(url) ? url : `https://${url}`;
+      // a link to it on this page: click it, with the cursor, as a person would
+      const link = await run(linkInPage, full).catch(() => null);
+      if (link) await clickRef(link);
+      else await timed(io.cdp('Page.navigate', { url: full }), STEP_MS, 'opening the page');
+      if (link) await run(settleInPage, { quiet: QUIET_MS, max: SETTLE_MAX_MS }, SETTLE_MAX_MS + 4_000).catch(() => null);
       const i = await loaded();
-      return { title: i.title, url: i.url };
+      return { title: i.title, url: i.url, ...(link ? { note: 'Clicked the link to it on the page.' } : {}), ...(await view()) };
     },
     async screenshot() {
       const i = await run(pageInfo);
@@ -135,6 +161,13 @@ function page(io: AgentIo) {
   };
 }
 
+/** What the model gets from a step: everything but the chat's picture. */
+const noView = ({ output }: { output: unknown }) => {
+  const { __view: _v, ...rest } = (output ?? {}) as Record<string, unknown>;
+  void _v;
+  return { type: 'json' as const, value: rest as never };
+};
+
 const schema = <T,>(properties: Record<string, object>, required: string[] = []) => jsonSchema<T>({ type: 'object', properties, required, additionalProperties: false } as never);
 
 function browserTools(io: AgentIo): ToolSet {
@@ -142,33 +175,45 @@ function browserTools(io: AgentIo): ToolSet {
   return {
     browser_read: tool({
       description: 'Read the current page: its text and its interactive elements, each with a ref (e1, e2, …) to use with browser_click and browser_fill. Refs change after each read.',
-      inputSchema: schema<{ maxChars?: number }>({ maxChars: { type: 'integer', minimum: 500, maximum: 50_000 } }),
-      execute: ({ maxChars }: { maxChars?: number }) => p.read(maxChars),
+      inputSchema: schema<{ maxChars?: number; only?: 'elements' | 'text' }>({ maxChars: { type: 'integer', minimum: 500, maximum: 50_000 },
+        only: { type: 'string', enum: ['elements', 'text'], description: 'Just the interactive elements (smaller and faster when you only need to act), or just the text.' } }),
+      execute: ({ maxChars, only }: { maxChars?: number; only?: 'elements' | 'text' }) => p.read(maxChars, only),
+      toModelOutput: noView,
+    }),
+    browser_find: tool({
+      description: 'Find elements by what they are or say ("search box", "Easy Apply button", "Next"): returns the matching elements with refs for browser_click and browser_fill. Much faster than reading the whole page when you know what you need.',
+      inputSchema: schema<{ query: string }>({ query: { type: 'string', minLength: 1, maxLength: 200 } }, ['query']),
+      execute: ({ query }: { query: string }) => p.find(query),
     }),
     browser_click: tool({
       description: 'Click an element by its ref from the latest browser_read. Says what changed on the page.',
       inputSchema: schema<{ ref: string }>({ ref: { type: 'string' } }, ['ref']),
       execute: ({ ref }: { ref: string }) => p.click(ref),
+      toModelOutput: noView,
     }),
     browser_fill: tool({
       description: 'Type text into a field by its ref from the latest browser_read, replacing what is there. Set submit to press Enter afterwards.',
       inputSchema: schema<{ ref: string; text: string; submit?: boolean }>({ ref: { type: 'string' }, text: { type: 'string' }, submit: { type: 'boolean' } }, ['ref', 'text']),
       execute: ({ ref, text, submit }: { ref: string; text: string; submit?: boolean }) => p.fill(ref, text, submit),
+      toModelOutput: noView,
     }),
     browser_press: tool({
       description: 'Press a key or shortcut on the current page, e.g. Enter, Escape, Tab, ArrowDown, Control+A.',
       inputSchema: schema<{ key: string }>({ key: { type: 'string', minLength: 1, maxLength: 40 } }, ['key']),
       execute: ({ key }: { key: string }) => p.press(key),
+      toModelOutput: noView,
     }),
     browser_scroll: tool({
       description: 'Scroll the current page up or down by about one screen, then use browser_read.',
       inputSchema: schema<{ direction: 'up' | 'down' }>({ direction: { type: 'string', enum: ['up', 'down'] } }, ['direction']),
       execute: ({ direction }: { direction: 'up' | 'down' }) => p.scroll(direction === 'down'),
+      toModelOutput: noView,
     }),
     browser_open: tool({
       description: 'Open a URL in this tab. Then use browser_read to see the page.',
       inputSchema: schema<{ url: string }>({ url: { type: 'string', minLength: 1 } }, ['url']),
       execute: ({ url }: { url: string }) => p.open(url),
+      toModelOutput: noView,
     }),
     browser_screenshot: tool({
       description: 'See the current page as an image (layout, images, charts, anything browser_read text misses).',

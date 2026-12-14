@@ -144,6 +144,7 @@ export function stepPhrase(name: string, args: unknown): string {
   const a = (args ?? {}) as Record<string, unknown>;
   switch (name) {
     case 'browser_read': return 'Reading the page';
+    case 'browser_find': return `Finding ${quote(a.query)}`;
     case 'browser_click': return 'Clicking';
     case 'browser_fill': return `Typing ${quote(a.text)}`;
     case 'browser_open': return `Opening ${host(a.url)}`;
@@ -184,8 +185,11 @@ export function StepFeed({ sessionId, events, running, pendingBelow, compact, cl
             const failed = r.items.some((i) => i.kind === 'tool' && i.result && !i.result.ok);
             const firstThought = r.items.find((i) => i.kind === 'thinking');
             const title = live ? `${phrase(latest)}…` : firstThought ? phrase(firstThought) : `Worked through ${r.items.length} steps`;
+            // the newest picture of the tab in this run, always in view (the person sees what the agent did)
+            const pic = [...r.items].reverse().find((i): i is Tool => i.kind === 'tool' && !!i.result?.screenshotId);
             return (
-              <TraceCollapsible key={r.key}>
+              <div key={r.key} className="grid gap-1.5">
+              <TraceCollapsible>
                 <TraceCollapsibleTrigger>
                   <TraceLine status={live ? 'running' : undefined}>
                     <TraceIcon className={cn(failed ? 'text-destructive' : 'text-primary')}>{failed ? <AlertTriangle /> : <Brain />}</TraceIcon>
@@ -197,6 +201,8 @@ export function StepFeed({ sessionId, events, running, pendingBelow, compact, cl
                   <Trace className="gap-2 border-l pl-3">{r.items.map((i) => one(i))}</Trace>
                 </TraceCollapsibleContent>
               </TraceCollapsible>
+              {pic && <Shot key={pic.result!.screenshotId} wide src={apiUrl(`/api/sessions/${sessionId}/screenshots/${pic.result!.screenshotId}`)} />}
+              </div>
             );
           }
           if (compact && r.kind === 'note' && r.tone === 'muted') return null; // routine "Ready" lines are noise in the panel's chat
@@ -244,7 +250,7 @@ export function StepFeed({ sessionId, events, running, pendingBelow, compact, cl
 }
 
 /** A step's screenshot. With a token (the Chrome side panel) it is fetched with it and shown from a blob URL. */
-function Shot({ src }: { src: string }) {
+function Shot({ src, wide }: { src: string; wide?: boolean }) {
   const [url, setUrl] = useState<string | null>(apiToken() ? null : src);
   useEffect(() => {
     if (!apiToken()) return;
@@ -254,9 +260,9 @@ function Shot({ src }: { src: string }) {
   }, [src]);
   if (!url) return null;
   return (
-    <a href={url} target="_blank" rel="noreferrer" className="w-fit">
+    <a href={url} target="_blank" rel="noreferrer" className={wide ? "block" : "w-fit"}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={url} alt="The screen after this step" className="h-28 w-auto rounded-lg border" />
+      <img src={url} alt="The screen after this step" className={wide ? 'max-h-56 w-full rounded-lg border object-cover object-top' : 'h-28 w-auto rounded-lg border'} />
     </a>
   );
 }

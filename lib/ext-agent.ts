@@ -73,7 +73,15 @@ function toChunk(p: Msg): Chunk | null {
     case 'text-delta': return { type: 'text-delta', payload: { text: p.text } };
     case 'reasoning-delta': return { type: 'reasoning-delta', payload: { text: p.text } };
     case 'tool-call': return { type: 'tool-call', payload: { toolCallId: p.toolCallId, toolName: p.toolName, args: p.input ?? {} } };
-    case 'tool-result': return { type: 'tool-result', payload: { toolCallId: p.toolCallId, result: p.output } };
+    case 'tool-result': {
+      // a picture of the tab after the step (the extension never sends it to the model): the step's screenshot in the chat
+      const o = p.output as Record<string, unknown> | undefined;
+      if (o && typeof o === 'object' && typeof o.__view === 'string') {
+        const { __view: data, ...rest } = o;
+        return { type: 'tool-result', payload: { toolCallId: p.toolCallId, result: { __workspaceMedia: true, text: JSON.stringify(rest), mediaType: 'image/jpeg', data } } };
+      }
+      return { type: 'tool-result', payload: { toolCallId: p.toolCallId, result: p.output } };
+    }
     case 'tool-error': return { type: 'tool-error', payload: { toolCallId: p.toolCallId, error: p.error } };
     case 'finish-step': return { type: 'step-finish', payload: { usage: p.usage, stepResult: { reason: p.finishReason } } };
     case 'error': return { type: 'error', payload: { error: p.error } };

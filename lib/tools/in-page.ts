@@ -109,7 +109,7 @@ export function settleInPage(o: { quiet: number; max: number }) {
   return new Promise<{ added: number; removed: number; text: number; dialogs: string[]; urlChanged: string | null; title: string | null }>((done) => {
     const tick = () => {
       const now = Date.now();
-      if (now - st.last >= o.quiet || now - t0 >= o.max) {
+      if (now - Math.max(st.last, t0) >= o.quiet || now - t0 >= o.max) { // quiet counts from after the action, not from when watching began
         st.obs.disconnect();
         done({ added: st.added, removed: st.removed, text: st.text, dialogs: st.dialogs,
           urlChanged: location.href !== st.url ? location.href : null, title: document.title !== st.title ? document.title : null });
@@ -155,7 +155,7 @@ export async function pointInPage(ref: string): Promise<void> {
   let host = document.querySelector('deskauto-cursor') as HTMLElement | null;
   if (!host) {
     host = document.createElement('deskauto-cursor');
-    host.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;left:50vw;top:50vh;transition:left .35s ease,top .35s ease;width:0;height:0';
+    host.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;left:50vw;top:50vh;transition:left .22s ease,top .22s ease;width:0;height:0';
     const root = host.attachShadow({ mode: 'open' });
     const style = document.createElement('style');
     style.textContent = 'svg{position:absolute;left:-3px;top:-2px;width:22px;height:22px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}'
@@ -172,7 +172,7 @@ export async function pointInPage(ref: string): Promise<void> {
   }
   host.style.left = `${x}px`;
   host.style.top = `${y}px`;
-  await new Promise((ok) => setTimeout(ok, 380)); // let the glide land before the click
+  await new Promise((ok) => setTimeout(ok, 240)); // let the glide land before the click
   const ring = host.shadowRoot?.querySelector('i');
   ring?.classList.remove('go'); void ring?.getBoundingClientRect(); ring?.classList.add('go');
 }
@@ -253,7 +253,20 @@ export function scrollInPage(down: boolean): { atEnd: boolean } {
   return { atEnd: el.scrollTop === before };
 }
 
-// Runs in the page: where it is.
-export function pageInfo(): { url: string; title: string; ready: string } {
-  return { url: location.href, title: document.title, ready: document.readyState };
+// Runs in the page: where it is, and its size (for a screenshot at half scale).
+export function pageInfo(): { url: string; title: string; ready: string; w: number; h: number } {
+  return { url: location.href, title: document.title, ready: document.readyState, w: innerWidth, h: innerHeight };
+}
+
+// Runs in the page: a visible link to this address, tagged so it can be clicked (with the cursor) instead of jumping there.
+export function linkInPage(url: string): string | null {
+  const norm = (u: string) => { try { const x = new URL(u, location.href); return (x.origin + x.pathname).replace(/\/$/, '') + x.search; } catch { return u; } };
+  const want = norm(url);
+  const a = [...document.querySelectorAll<HTMLAnchorElement>('a[href]')].find((e) => {
+    const r = e.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && norm(e.href) === want && (!e.target || e.target === '_self');
+  });
+  if (!a) return null;
+  a.setAttribute('data-cua-ref', 'link');
+  return 'link';
 }

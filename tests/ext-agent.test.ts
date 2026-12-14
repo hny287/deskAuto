@@ -119,6 +119,17 @@ describe('a run in your Chrome, its agent loop in the extension', () => {
   });
 });
 
+describe("a step's picture, for the chat", () => {
+  it('becomes the step screenshot, and its text stays the summary', async () => {
+    const stream = chromeRun(session(), { model: model() as never, instructions: '', text: 'x', abort: new AbortController().signal });
+    const runId = sent.at(-1)!.runId;
+    relay.onAgent!('sh1', 'u1', { type: 'agent-part', runId, part: { type: 'tool-result', toolCallId: 't1', toolName: 'browser_click', output: { ok: true, change: 'A dialog opened.', __view: 'AAAA' } } });
+    relay.onAgent!('sh1', 'u1', { type: 'agent-end', runId, messages: [] });
+    const [c] = await readAll(stream as never);
+    expect(c.payload?.result).toEqual({ __workspaceMedia: true, text: '{"ok":true,"change":"A dialog opened."}', mediaType: 'image/jpeg', data: 'AAAA' });
+  });
+});
+
 describe('a model that ends its turn without a reply', () => {
   it('says so instead of showing nothing (a refusal, or an empty answer)', async () => {
     for (const [finishReason, rawFinishReason, want] of [['content-filter', 'refusal', /declined/], ['stop', 'end_turn', /without a reply/]] as const) {

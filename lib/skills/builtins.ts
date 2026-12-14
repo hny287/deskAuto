@@ -60,6 +60,7 @@ How to drive web pages with the browser tools.
 
 ## Tools
 - **browser_open** opens a page; **browser_read** returns the page text and its elements with refs.
+- For speed: when you know what you need ("search box", "Easy Apply", "Next"), use **browser_find** if you have it: it returns just those elements with refs. browser_read with only "elements" skips the page text when you only need to act.
 - **browser_click** and **browser_fill** act on an element by its ref from the latest browser_read; **browser_press** sends keys (Enter, Tab, Escape); **browser_scroll** moves the page.
 - **browser_screenshot** when the layout, images or charts matter, or when browser_read does not show what you need.
 

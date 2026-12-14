@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Toaster } from 'sonner';
-import { ArrowUp, ExternalLink, Globe, Hand, LogOut, MoreHorizontal, Plus, SlidersHorizontal, Square, Unplug } from 'lucide-react';
+import { ArrowUp, ExternalLink, Globe, Hand, LogOut, Minus, MoreHorizontal, Plus, SlidersHorizontal, Square, Unplug } from 'lucide-react';
 import { Settings, SettingsSummary, sessionFields, useSettings } from './settings';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
@@ -76,6 +76,36 @@ function usePanelAuth(state: State | null) {
   return { name, error };
 }
 
+/** The panel's zoom: Ctrl/⌘ + and − (0 resets), or the menu. Remembered in this browser. */
+const ZOOMS = [0.8, 0.9, 1, 1.1, 1.25, 1.4, 1.6];
+function useZoom(): [number, (step: -1 | 0 | 1) => void] {
+  const [z, setZ] = useState(1);
+  useEffect(() => { void chrome.storage.local.get('zoom').then((r: { zoom?: number }) => setZ(r.zoom ?? 1)); }, []);
+  useEffect(() => {
+    const st = document.documentElement.style as unknown as { zoom: string; setProperty: (k: string, v: string) => void };
+    st.zoom = String(z);
+    st.setProperty('--zoom', String(z)); // the panel's height divides by it, so a zoomed panel still fits the window
+  }, [z]);
+  const step = useCallback((d: -1 | 0 | 1) => setZ((cur) => {
+    const i = ZOOMS.indexOf(cur);
+    const next = d === 0 ? 1 : ZOOMS[Math.min(ZOOMS.length - 1, Math.max(0, (i < 0 ? 2 : i) + d))];
+    void chrome.storage.local.set({ zoom: next });
+    return next;
+  }), []);
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const d = e.key === '=' || e.key === '+' ? 1 : e.key === '-' ? -1 : e.key === '0' ? 0 : null;
+      if (d === null) return;
+      e.preventDefault();
+      step(d as -1 | 0 | 1);
+    };
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, [step]);
+  return [z, step];
+}
+
 function Mark({ className }: { className?: string }) {
   // eslint-disable-next-line @next/next/no-img-element -- an extension page, not Next.js
   return <img src="icon.png" alt="" className={cn('size-6 rounded-md', className)} />;
@@ -83,6 +113,7 @@ function Mark({ className }: { className?: string }) {
 
 function Header({ state, onNewChat, sessionId, onSettings }: { state: State | null; onNewChat?: () => void; sessionId?: string | null; onSettings?: () => void }) {
   const [menu, setMenu] = useState(false);
+  const [zoom, setZoom] = useZoom();
   const signedIn = state && state.status !== 'signed-out';
   return (
     <header className="relative flex h-12 shrink-0 items-center gap-2 border-b px-3">
@@ -101,6 +132,12 @@ function Header({ state, onNewChat, sessionId, onSettings }: { state: State | nu
           {state?.share && <button type="button" className="flex items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-muted" onClick={() => { setMenu(false); void bg({ type: 'stop' }); }}><Unplug className="size-4" />Stop sharing this tab</button>}
           {onSettings && <button type="button" className="flex items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-muted" onClick={() => { setMenu(false); onSettings(); }}><SlidersHorizontal className="size-4" />Settings</button>}
           <button type="button" className="flex items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-muted" onClick={() => { setMenu(false); void bg({ type: 'disconnect' }); }}><LogOut className="size-4" />Disconnect</button>
+          <div className="flex items-center gap-1 px-3 py-1 text-sm">
+            <span className="flex-1">Zoom</span>
+            <Button size="icon-xs" variant="outline" aria-label="Zoom out" onClick={() => setZoom(-1)}><Minus /></Button>
+            <button type="button" className="w-11 text-center text-xs tabular-nums text-muted-foreground hover:text-foreground" title="Reset (Ctrl/⌘ 0)" onClick={() => setZoom(0)}>{Math.round(zoom * 100)}%</button>
+            <Button size="icon-xs" variant="outline" aria-label="Zoom in" onClick={() => setZoom(1)}><Plus /></Button>
+          </div>
           <p className="px-3 py-1.5 text-[11px] text-muted-foreground">DeskAuto for Chrome {chrome.runtime.getManifest().version}</p>
         </div>
       )}
@@ -235,7 +272,7 @@ function App() {
   const newChat = share ? () => newChatRef.current?.() : undefined;
   const [view, setView] = useState<'chat' | 'settings'>('chat');
   return (
-    <div className="flex h-dvh flex-col bg-background">
+    <div className="flex h-[calc(100dvh/var(--zoom,1))] flex-col bg-background">
       <Header state={state} onNewChat={newChat} sessionId={share ? sessionStorage.getItem(`deskauto-panel-${share}`) : null} onSettings={signedIn ? () => setView('settings') : undefined} />
       {!state ? <div className="grid flex-1 place-items-center"><Spinner /></div>
         : !signedIn ? <Connect state={state} />
