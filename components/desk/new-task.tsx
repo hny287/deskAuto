@@ -11,6 +11,8 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
+import { SkillPicker, SlashSuggest, useSkillList } from '@/components/desk/skill-picker';
+import { parseAttached } from '@/lib/skills/rules';
 import { api, type SessionView } from '@/lib/client';
 import { AUTONOMY, type Autonomy } from '@/lib/autonomy';
 import { cn } from '@/lib/utils';
@@ -38,6 +40,8 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
   const [autonomy, setAutonomy] = useState<Autonomy>('blocked');
   // Where it runs: a full desktop, or only a Cloudflare headless browser (when CF_* is set up on the server).
   const [kind, setKind] = useState<'desktop' | 'browser'>('desktop');
+  const [skills, setSkills] = useState<string[]>([]);
+  const allSkills = useSkillList();
   const [browserId, setBrowserId] = useState('');
   // Tabs shared from your own Chrome (the DeskAuto extension): browserId ext:<shareId>.
   const [tabs, setTabs] = useState<{ id: string; title: string; url: string }[]>([]);
@@ -51,7 +55,7 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
 
   useEffect(() => {
     if (!open) return;
-    setTask(defaults?.task ?? ''); setProfile(defaults?.profile ?? ''); setVars({}); setKind('desktop');
+    setTask(defaults?.task ?? ''); setProfile(defaults?.profile ?? ''); setVars({}); setKind('desktop'); setSkills([]);
     void Promise.all([
       api<Lists['profiles']>('/api/profiles').catch(() => []),
       api<{ presets: Lists['presets']; templates: Lists['templates'] }>('/api/prompts').catch(() => ({ presets: [], templates: [] })),
@@ -82,7 +86,9 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
 
   async function start() {
     if (!task.trim() || missing.length) return;
-    const text = finalTask();
+    // Leading /names attach skills: sent with the new session, so they are checked before it starts.
+    const parsed = parseAttached(finalTask(), (n) => allSkills.some((x) => x.name === n));
+    const text = parsed.text || 'Continue with the attached skills.';
     setBusy(true);
     try {
       const s = await api<SessionView>('/api/sessions', { method: 'POST', json: {
@@ -95,6 +101,7 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
         modelConfigId: model === AUTO ? undefined : model,
         integrationIds: integrations ?? undefined,
         autonomy,
+        skills: [...new Set([...skills, ...parsed.names])],
       } });
       await api(`/api/sessions/${s.id}/messages`, { method: 'POST', json: { text } });
       onOpenChange(false);
@@ -110,6 +117,7 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
   const inChrome = browserId.startsWith('ext:');
   const desktops = (lists?.integrations ?? []).filter((i) => i.enabled && i.kind === 'desktop');
   const onE2B = kind === 'desktop' && desktopId !== HERE;
+  const skillKind = kind === 'browser' ? (browserId.startsWith('ext:') ? 'chrome' : 'browser') : onE2B ? 'e2b' : 'desktop';
   const tools = (lists?.integrations ?? []).filter((i) => i.enabled && i.kind !== 'browser' && i.kind !== 'desktop');
   const visionModels = (lists?.models ?? []).filter((m) => m.vision && m.enabled);
   return (
@@ -124,7 +132,8 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
             <FieldLabel htmlFor="task">What should the agent do?</FieldLabel>
             <Textarea id="task" rows={5} value={task} onChange={(e) => setTask(e.target.value)} autoFocus
               onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void start(); } }}
-              placeholder="Find 50 CFOs at Series B fintechs in Europe and add them to ~/leads.csv. Keep going until there are 50." className="text-[15px]" />
+              placeholder="Find 50 CFOs at Series B fintechs in Europe and add them to ~/leads.csv. Keep going until there are 50. (/ for skills)" className="text-[15px]" />
+            <SlashSuggest text={task} onPick={setTask} kind={skillKind} />
             {!!lists?.templates.length && (
               <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                 Templates:
@@ -148,6 +157,11 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
               {missing.length > 0 && <FieldDescription>Fill in {missing.length === 1 ? 'the last blank' : `${missing.length} blanks`} to start.</FieldDescription>}
             </FieldSet>
           )}
+          <Field>
+            <FieldLabel>Skills</FieldLabel>
+            <SkillPicker value={skills} onChange={setSkills} kind={skillKind} />
+            <FieldDescription>Know-how the agent follows from the first step, for the whole session. It also finds fitting skills on its own.</FieldDescription>
+          </Field>
           <Field>
             <FieldLabel>Runs on</FieldLabel>
             <RadioGroup value={kind} onValueChange={(v) => setKind(v as 'desktop' | 'browser')} className="grid gap-2 sm:grid-cols-2">

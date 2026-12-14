@@ -16,6 +16,8 @@ export type { SessionKindForSkills } from './builtins';
 export type SkillRow = {
   id: string; name: string; description: string; body: string; files: Record<string, string>;
   createdBy: string | null; createdAt: string; updatedAt: string; builtin: boolean;
+  /** built-ins only: the sessions it fits (team skills fit every session) */
+  kinds?: SessionKindForSkills[];
 };
 type Who = { id: string; role: string };
 
@@ -24,7 +26,7 @@ const KIND_WORDS: Record<SessionKindForSkills, string> = { desktop: 'desktop ses
 
 export const builtinRow = (s: BuiltinSkill): SkillRow => ({
   id: `builtin:${s.name}`, name: s.name, description: s.description, body: s.body, files: s.files ?? {},
-  createdBy: null, createdAt: '', updatedAt: '', builtin: true,
+  createdBy: null, createdAt: '', updatedAt: '', builtin: true, kinds: s.kinds,
 });
 
 const Input = z.object({

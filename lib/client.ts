@@ -21,6 +21,8 @@ export type SessionView = {
   id: string; kind: 'desktop' | 'browser'; desktop: 'docker' | 'e2b' | null; liveUrl: string | null; viewport: { width: number; height: number } | null; title: string; status: SessionStatus; profile: string | null; presetId: string | null; modelConfigId: string | null;
   integrationIds: string[] | null; streamUrl: string; lastActiveAt: number; instructions: string; runStartedAt: number | null; autonomy: Autonomy | null;
   steps: number; tokens: number; current: string | null; pending: Pending[];
+  /** skills attached to the session, and the session type's own (always on) */
+  skills: string[]; defaultSkill: string;
 };
 
 /** A closed session from the database. */

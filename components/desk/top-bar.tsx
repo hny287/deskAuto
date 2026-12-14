@@ -16,7 +16,7 @@ import { NewTaskDialog } from './new-task';
 import { pendingCount, useSessions } from './use-sessions';
 
 const NAV = [
-  ['Mission', '/'], ['Sessions', '/sessions'], ['Prompts', '/prompts'], ['Models', '/models'], ['Integrations', '/integrations'],
+  ['Mission', '/'], ['Sessions', '/sessions'], ['Prompts', '/prompts'], ['Skills', '/skills'], ['Models', '/models'], ['Integrations', '/integrations'],
   ['Memory', '/memory'], ['Vault', '/vault'], ['Profiles', '/profiles'], ['Observability', '/observability'], ['Team', '/team'], ['Docs', '/docs'],
 ] as const;
 
