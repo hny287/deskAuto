@@ -34,6 +34,8 @@ export type SessionView = {
   steps: number; tokens: number; current: string | null; pending: Pending[];
   /** skills attached to the session, and the session type's own (always on) */
   skills: string[]; defaultSkill: string;
+  /** the browser integration, or ext:<shareId> for a tab shared from the person's Chrome */
+  browserId: string | null;
 };
 
 /** A closed session from the database. */

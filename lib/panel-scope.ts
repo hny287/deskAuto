@@ -10,6 +10,7 @@ export const PANEL_ALLOW: [method: string, path: RegExp][] = [
   ['POST', /^\/api\/sessions\/[^/]+\/messages\/?$/],
   ['GET', /^\/api\/sessions\/[^/]+\/events\/?$/],
   ['POST', /^\/api\/sessions\/[^/]+\/stop\/?$/],
+  ['POST', /^\/api\/sessions\/[^/]+\/reopen\/?$/], // a follow-up after the task ended: same history and memory
   ['GET', /^\/api\/sessions\/[^/]+\/screenshots\/[^/]+\/?$/],
   ['POST', /^\/api\/approvals\/[^/]+\/?$/],
   ['GET', /^\/api\/skills\/?$/],

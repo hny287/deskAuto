@@ -79,4 +79,12 @@ describe('MCP', () => {
     const got = await deskTools(ana as never, 'http://x').get_session.execute!({ session_id: created.id } as never, {} as never) as { skills: string[] };
     expect(got.skills).toEqual(['computer-use', 'site-search']);
   });
+
+  it('reopening a closed session keeps its skills', async () => {
+    const reopen = await import('@/app/api/sessions/[id]/reopen/route.app');
+    const created = await (await sessions.POST(req('POST', { skills: ['site-search'] }))).json() as { id: string };
+    await oneSession.DELETE(req('DELETE'), ctx(created.id));
+    const back = await reopen.POST(req('POST'), ctx(created.id));
+    expect(await back.json()).toMatchObject({ skills: ['site-search'], browserId: null });
+  });
 });

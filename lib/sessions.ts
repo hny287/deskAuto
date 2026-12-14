@@ -267,7 +267,7 @@ export async function view(s: Session) {
     presetId: s.presetId ?? null, modelConfigId: s.modelConfigId ?? null, integrationIds: s.integrationIds ?? null,
     streamUrl: await viewerUrl(s), lastActiveAt: s.lastActiveAt, instructions: s.instructions ?? '',
     autonomy: s.autonomy ?? null, runStartedAt: s.run?.startedAt ?? null, ...summarize(s.events.since(0)),
-    skills: s.skills ?? [], defaultSkill: defaultSkill(sessionKindForSkills(s)), // attached skills (lib/skills); the default is always on
+    browserId: s.browserId ?? null, skills: s.skills ?? [], defaultSkill: defaultSkill(sessionKindForSkills(s)), // attached skills (lib/skills); the default is always on
   };
 }
 
