@@ -24,10 +24,19 @@ export const GET = route(async (req: Request, { params }: Ctx) => {
     start(c) {
       const send = (e: SessionEvent) => c.enqueue(enc.encode(`id: ${e.seq}\ndata: ${JSON.stringify(e)}\n\n`));
       for (const e of s ? s.events.since(after) : stored!.filter((x) => x.seq > after)) send(e);
-      const off = s ? s.events.subscribe(send) : () => {};
+      const end = () => { cleanup(); try { c.close(); } catch { /* already closed */ } };
+      if (!s) { // a closed session: its log so far, then end; the client reconnects (and gets it live if it was reopened)
+        c.enqueue(enc.encode('retry: 5000\n\n'));
+        cleanup = () => {};
+        return end();
+      }
+      const off = s.events.subscribe(send);
       const beat = setInterval(() => c.enqueue(enc.encode(': keep-alive\n\n')), 15_000);
-      cleanup = () => { off(); clearInterval(beat); };
-      req.signal.addEventListener('abort', () => { cleanup(); try { c.close(); } catch {} });
+      // When this session closes (a browser task ends), end the stream: a reopened session is a new object with the
+      // same id, and the client's reconnect (Last-Event-ID) picks it up live.
+      const watch = setInterval(() => { if (getSession(id) !== s) end(); }, 1000);
+      cleanup = () => { off(); clearInterval(beat); clearInterval(watch); };
+      req.signal.addEventListener('abort', end);
     },
     cancel() { cleanup(); },
   });
