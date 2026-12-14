@@ -10,7 +10,7 @@ import { SkillChips, SlashSuggest, useSkillList } from '@/components/desk/skill-
 import { StatusBadge } from '@/components/desk/status';
 import { StepFeed } from '@/components/desk/steps';
 import { useEvents } from '@/components/desk/use-events';
-import { api, setApiToken, type SessionView } from '@/lib/client';
+import { api, apiUrl, setApiToken, type SessionView } from '@/lib/client';
 import { summarize } from '@/lib/steps';
 import { parseAttached } from '@/lib/skills/rules';
 
@@ -67,7 +67,11 @@ function Notice({ children }: { children: React.ReactNode }) {
   return <main className="grid h-dvh place-items-center p-6 text-center text-sm text-muted-foreground"><p className="flex items-center gap-2">{children}</p></main>;
 }
 
-function Chat({ share, name }: { share: string; name: string }) {
+/**
+ * The chat of one shared tab: its Your Chrome session (or the last one this panel used), live events, sending
+ * (new chat, follow-up, reopen, answering), stop and new chat. Used by the extension's native panel and /ext/panel.
+ */
+export function usePanelChat(share: string) {
   const browserId = `ext:${share}`;
   const memo = `deskauto-panel-${share}`; // the chat's session for this share, across panel reloads
   const [session, setSession] = useState<SessionView | null>(null);
@@ -81,7 +85,6 @@ function Chat({ share, name }: { share: string; name: string }) {
   const answering = waiting?.kind === 'ask' && !waiting.secretName ? waiting : null;
   const live = status ?? session?.status ?? null;
   const running = !!session && (live === 'running' || live === 'waiting_for_user');
-  const scroller = useRef<HTMLDivElement>(null);
 
   /** The open session of this tab, else the last one this panel used (its history stays visible). */
   const refresh = useCallback(async () => {
@@ -120,11 +123,20 @@ function Chat({ share, name }: { share: string; name: string }) {
     } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
   }
 
-  function newChat() {
+  /** A fresh chat: the current session closes (a Your Chrome session stays open between tasks otherwise). */
+  async function newChat() {
+    if (session) await api(`/api/sessions/${session.id}`, { method: 'DELETE' }).catch(() => {});
     sessionStorage.removeItem(memo);
     setSessionId(null);
     setSession(null);
   }
+  const stop = () => (session ? api(`/api/sessions/${session.id}/stop`, { method: 'POST' }).catch((e) => toast.error((e as Error).message)) : undefined);
+  return { session, setSession, sessionId, text, setText, busy, events, live, running, sum, waiting, answering, send, newChat, stop, quick: QUICK };
+}
+
+function Chat({ share, name }: { share: string; name: string }) {
+  const { session, setSession, sessionId, text, setText, busy, events, live, running, sum, waiting, answering, send, newChat } = usePanelChat(share);
+  const scroller = useRef<HTMLDivElement>(null);
 
   return (
     <main className="flex h-dvh flex-col bg-background">
@@ -135,7 +147,7 @@ function Chat({ share, name }: { share: string; name: string }) {
         </div>
         {live && sessionId && <StatusBadge status={sum.pending.length ? 'waiting_for_user' : live} closed={!session} />}
         {running && <Button size="icon-sm" variant="ghost" aria-label="Stop" onClick={() => api(`/api/sessions/${session!.id}/stop`, { method: 'POST' }).catch((e) => toast.error(e.message))}><Square /></Button>}
-        {sessionId && <Button size="icon-sm" variant="ghost" aria-label="Open in DeskAuto" asChild><a href={`/s/${sessionId}`} target="_blank" rel="noreferrer"><ExternalLink /></a></Button>}
+        {sessionId && <Button size="icon-sm" variant="ghost" aria-label="Open in DeskAuto" asChild><a href={apiUrl(`/s/${sessionId}`)} target="_blank" rel="noreferrer"><ExternalLink /></a></Button>}
         <Button size="icon-sm" variant="ghost" aria-label="New chat" onClick={newChat} disabled={running}><Plus /></Button>
       </header>
       <div ref={scroller} className="flex min-h-0 flex-1 flex-col">

@@ -1,0 +1,13 @@
+/* The side panel: the app's own design tokens and components, compiled into the extension. */
+@import "../../app/globals.css";
+@source "../../components";
+@source "./";
+
+/* next/font is not available in an extension: the same stacks, from the system. */
+:root {
+  --font-inter: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-inconsolata: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-bricolage: var(--font-inter);
+}
+html, body { height: 100%; }
+body { overflow: hidden; }

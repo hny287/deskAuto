@@ -3,7 +3,11 @@ import type { Pending } from './steps';
 import type { SessionStatus } from './types';
 import type { Autonomy } from './autonomy';
 
+let base = ''; // the DeskAuto address when the app runs inside the Chrome extension; '' = this site
 let token: string | null = null;
+/** Inside the Chrome extension: every request goes to the connected DeskAuto. */
+export function setApiBase(b: string | null) { base = (b ?? '').replace(/\/$/, ''); }
+export const apiUrl = (path: string) => `${base}${path}`;
 let onUnauthorized: (() => void) | null = null;
 /**
  * The Chrome side panel (/ext/panel) has no cookie: it signs every request with its scoped token, kept in memory.
@@ -16,7 +20,7 @@ export const authHeaders = (): Record<string, string> => (token ? { authorizatio
 /** JSON fetch for the app's own API; throws the server's error message. */
 export async function api<T = unknown>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
   const { json, ...rest } = init ?? {};
-  const res = await fetch(path, {
+  const res = await fetch(apiUrl(path), {
     ...rest,
     headers: { ...(json !== undefined ? { 'content-type': 'application/json' } : {}), ...authHeaders(), ...rest.headers },
     body: json !== undefined ? JSON.stringify(json) : rest.body,

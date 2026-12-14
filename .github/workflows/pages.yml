@@ -41,7 +41,7 @@ jobs:
           MASTRA_TELEMETRY_DISABLED: '1'
       - run: touch .next-site/.nojekyll
       - name: The Chrome extension, for the site's download button
-        run: mkdir -p "$RUNNER_TEMP/ext" && cp -r extension "$RUNNER_TEMP/ext/deskauto" && (cd "$RUNNER_TEMP/ext" && zip -qr "$GITHUB_WORKSPACE/.next-site/deskauto-chrome-extension.zip" deskauto)
+        run: node scripts/build-extension.mjs && mkdir -p "$RUNNER_TEMP/ext" && cp -r extension "$RUNNER_TEMP/ext/deskauto" && rm -rf "$RUNNER_TEMP/ext/deskauto/src" && (cd "$RUNNER_TEMP/ext" && zip -qr "$GITHUB_WORKSPACE/.next-site/deskauto-chrome-extension.zip" deskauto)
       - uses: actions/upload-pages-artifact@v3
         with:
           path: .next-site

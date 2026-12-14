@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { apiToken, authHeaders } from '@/lib/client';
+import { apiToken, apiUrl, authHeaders } from '@/lib/client';
 import { AlertTriangle, Brain, Camera, Globe, Hand, SquareTerminal, Wrench } from 'lucide-react';
 import { Bubble, BubbleContent } from '@/components/ui/bubble';
 import { Marker, MarkerContent } from '@/components/ui/marker';
@@ -32,7 +32,7 @@ function clock(at: string, withDate = false) {
 }
 
 type Tool = { kind: 'tool'; key: string; n: number; at: string; name: string; args: unknown; result?: { ok: boolean; summary: string; screenshotId?: string } };
-type Row =
+export type Row =
   | { kind: 'user'; key: string; text: string }
   | { kind: 'agent'; key: string; text: string }
   | { kind: 'thinking'; key: string; at: string; text: string }
@@ -42,7 +42,7 @@ type Row =
   | { kind: 'divider'; key: string; at: string; text: string };
 
 /** The event stream as a conversation: your messages, the agent's words, its steps (Trace) and its questions. */
-function rows(events: SessionEvent[]): Row[] {
+export function feedRows(events: SessionEvent[]): Row[] {
   const out: Row[] = [];
   const tools = new Map<string, Tool>();
   let n = 0;
@@ -85,7 +85,31 @@ function rows(events: SessionEvent[]): Row[] {
   return out;
 }
 
-function Step({ r, sessionId, running }: { r: Tool; sessionId: string; running: boolean }) {
+/** One run of the agent's thinking and steps between messages: shown as a single line in the compact feed. */
+export type Work = { kind: 'work'; key: string; items: (Tool | Extract<Row, { kind: 'thinking' }>)[]; at: string; seconds: number };
+
+/**
+ * The compact feed (the Chrome side panel): each run of thinking and steps folds into one line that opens to show
+ * them. Messages, questions and visuals the agent presents stay on their own.
+ */
+export function groupWork(list: Row[]): (Row | Work)[] {
+  const out: (Row | Work)[] = [];
+  for (const r of list) {
+    const workish = r.kind === 'thinking' || (r.kind === 'tool' && r.name !== 'present' && r.name !== 'ask_user');
+    if (!workish) { out.push(r); continue; }
+    let w = out.at(-1);
+    if (w?.kind !== 'work') { w = { kind: 'work', key: `w${r.key}`, items: [], at: r.at, seconds: 0 }; out.push(w); }
+    w.items.push(r as Work['items'][number]);
+  }
+  for (const w of out) {
+    if (w.kind !== 'work') continue;
+    const ends = w.items.map((i) => Date.parse(i.kind === 'tool' && i.result && 'at' in i.result ? String((i.result as { at?: string }).at) : i.at));
+    w.seconds = Math.max(0, Math.round((Math.max(...ends) - Date.parse(w.at)) / 1000));
+  }
+  return out;
+}
+
+function Step({ r, sessionId, running, plain }: { r: Tool; sessionId: string; running: boolean; plain?: boolean }) {
   const layer = LAYER[stepLayer(r.name)];
   const Icon = r.result && !r.result.ok ? AlertTriangle : layer.icon;
   const status = !r.result ? (running ? 'running' : 'pending') : r.result.ok ? undefined : 'error';
@@ -94,7 +118,7 @@ function Step({ r, sessionId, running }: { r: Tool; sessionId: string; running: 
       <TraceCollapsibleTrigger>
         <TraceLine status={status}>
           <TraceIcon className={cn(r.result?.ok !== false && layer.tone)}><Icon /></TraceIcon>
-          <TraceTitle><span className="font-mono">{toolLabel(r.name)}</span> <span className="text-muted-foreground">{argText(r.args)}</span></TraceTitle>
+          <TraceTitle>{plain ? <span className="line-clamp-1">{stepPhrase(r.name, r.args)}</span> : <><span className="font-mono">{toolLabel(r.name)}</span> <span className="text-muted-foreground">{argText(r.args)}</span></>}</TraceTitle>
           <TraceDescription className="font-mono">#{r.n} · {clock(r.at)}</TraceDescription>
         </TraceLine>
       </TraceCollapsibleTrigger>
@@ -103,7 +127,7 @@ function Step({ r, sessionId, running }: { r: Tool; sessionId: string; running: 
           <div className="grid gap-2">
             <p className={cn('font-mono text-xs whitespace-pre-wrap', !r.result.ok && 'text-destructive')}>{r.result.summary}</p>
             {r.result.screenshotId && (
-              <Shot src={`/api/sessions/${sessionId}/screenshots/${r.result.screenshotId}`} />
+              <Shot src={apiUrl(`/api/sessions/${sessionId}/screenshots/${r.result.screenshotId}`)} />
             )}
           </div>
         ) : <p className="text-xs">Still running…</p>}
@@ -113,22 +137,82 @@ function Step({ r, sessionId, running }: { r: Tool; sessionId: string; running: 
 }
 
 /** The session's conversation and steps. Keeps itself scrolled to the newest entry while you are at the bottom. */
-export function StepFeed({ sessionId, events, running, pendingBelow, className }: { sessionId: string; events: SessionEvent[]; running: boolean; pendingBelow?: boolean; className?: string }) {
+const host = (u: unknown) => { try { return new URL(String(u).includes('://') ? String(u) : `https://${u}`).host.replace(/^www\./, ''); } catch { return String(u); } };
+const quote = (t: unknown) => { const v = String(t ?? ''); return `“${v.length > 28 ? `${v.slice(0, 28)}…` : v}”`; };
+/** What a step does, in plain words, for the folded line ("Reading the page", "Typing “FDE manager”"). */
+export function stepPhrase(name: string, args: unknown): string {
+  const a = (args ?? {}) as Record<string, unknown>;
+  switch (name) {
+    case 'browser_read': return 'Reading the page';
+    case 'browser_click': return 'Clicking';
+    case 'browser_fill': return `Typing ${quote(a.text)}`;
+    case 'browser_open': return `Opening ${host(a.url)}`;
+    case 'browser_screenshot': return 'Looking at the page';
+    case 'browser_scroll': return 'Scrolling';
+    case 'browser_press': return `Pressing ${String(a.key ?? 'a key')}`;
+    case 'browser_tabs': return 'Checking tabs';
+    case 'type_secret': return 'Entering a saved password';
+    case 'notebook_update': case 'notebook_read': return 'Updating notes';
+    case 'skill': return `Using skill ${String(a.name ?? '')}`.trim();
+    case 'skill_read': return 'Reading skill notes';
+    case 'skill_search': return 'Looking for a skill';
+    default: { const t = argText(args); return `${toolLabel(name)}${t ? ` ${t}` : ''}`; }
+  }
+}
+/** A step or thought as a short phrase for the folded line. */
+function phrase(i: Work['items'][number]): string {
+  if (i.kind === 'thinking') return i.text.trim().split(/(?<=[.!?])\s/)[0].slice(0, 120);
+  return stepPhrase(i.name, i.args).slice(0, 120);
+}
+
+/** compact: the Chrome side panel's feed, each run of thinking and steps folded into one line (like Claude in Chrome). */
+export function StepFeed({ sessionId, events, running, pendingBelow, compact, className }: { sessionId: string; events: SessionEvent[]; running: boolean; pendingBelow?: boolean; compact?: boolean; className?: string }) {
   const end = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = box.current;
     if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 160) end.current?.scrollIntoView({ block: 'end' });
   }, [events.length]);
-  const list = rows(events);
+  const list = feedRows(events);
   return (
     <div ref={box} className={cn('min-h-0 overflow-y-auto', className)}>
       <Trace className="gap-2.5 pb-2">
-        {list.map((r) => {
+        {(compact ? groupWork(list) : list).map((r, idx, all) => {
+          if (r.kind === 'work') {
+            const live = running && idx === all.length - 1;
+            const latest = r.items.at(-1)!;
+            const failed = r.items.some((i) => i.kind === 'tool' && i.result && !i.result.ok);
+            const firstThought = r.items.find((i) => i.kind === 'thinking');
+            const title = live ? `${phrase(latest)}…` : firstThought ? phrase(firstThought) : `Worked through ${r.items.length} steps`;
+            return (
+              <TraceCollapsible key={r.key}>
+                <TraceCollapsibleTrigger>
+                  <TraceLine status={live ? 'running' : undefined}>
+                    <TraceIcon className={cn(failed ? 'text-destructive' : 'text-primary')}>{failed ? <AlertTriangle /> : <Brain />}</TraceIcon>
+                    <TraceTitle className={cn(live && 'text-foreground')}><span className="line-clamp-1">{title}</span></TraceTitle>
+                    <TraceDescription className="font-mono">{r.items.length} {r.items.length === 1 ? 'step' : 'steps'} · {r.seconds}s</TraceDescription>
+                  </TraceLine>
+                </TraceCollapsibleTrigger>
+                <TraceCollapsibleContent>
+                  <Trace className="gap-2 border-l pl-3">{r.items.map((i) => one(i))}</Trace>
+                </TraceCollapsibleContent>
+              </TraceCollapsible>
+            );
+          }
+          if (compact && r.kind === 'note' && r.tone === 'muted') return null; // routine "Ready" lines are noise in the panel's chat
+          return one(r);
+        })}
+        {!list.length && <p className="text-sm text-muted-foreground">Steps appear here as the agent works.</p>}
+      </Trace>
+      <div ref={end} />
+    </div>
+  );
+
+  function one(r: Row) {
           if (r.kind === 'tool') {
             if (r.name === 'present') return <ArtifactView key={r.key} spec={r.args} />; // a visual the agent chose to show
             if (r.name === 'ask_user') return null; // shown as its question card / "Asked:" line instead
-            return <Step key={r.key} r={r} sessionId={sessionId} running={running} />;
+            return <Step key={r.key} r={r} sessionId={sessionId} running={running} plain={compact} />;
           }
           if (r.kind === 'thinking') return (
             <TraceCollapsible key={r.key}>
@@ -156,12 +240,7 @@ export function StepFeed({ sessionId, events, running, pendingBelow, className }
             <Marker key={r.key} variant="separator" className="my-2 text-xs font-semibold text-foreground"><MarkerContent>{r.text} · {clock(r.at, true)}</MarkerContent></Marker>
           );
           return <Marker key={r.key} variant="separator" className={cn('text-xs', r.tone === 'danger' && 'text-destructive')}><MarkerContent><span className="font-mono">{clock(r.at)}</span> · {r.text}</MarkerContent></Marker>;
-        })}
-        {!list.length && <p className="text-sm text-muted-foreground">Steps appear here as the agent works.</p>}
-      </Trace>
-      <div ref={end} />
-    </div>
-  );
+  }
 }
 
 /** A step's screenshot. With a token (the Chrome side panel) it is fetched with it and shown from a blob URL. */

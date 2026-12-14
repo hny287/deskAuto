@@ -2,62 +2,13 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DeskAuto</title>
-  <style>
-    :root { color-scheme: light dark; --accent: #ff8a4c; --muted: #8a8a8a; --line: #8a8a8a40; --bad: #e5484d; }
-    * { box-sizing: border-box; }
-    html, body { height: 100%; margin: 0; }
-    body { display: flex; flex-direction: column; font: 13px/1.45 system-ui, sans-serif; }
-    header, footer, section { padding: 10px 12px; }
-    header { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); }
-    header b { color: var(--accent); }
-    h1 { margin: 0; font-size: 15px; }
-    section { display: grid; gap: 8px; border-bottom: 1px solid var(--line); }
-    [hidden] { display: none !important; }
-    input, button { font: inherit; border-radius: 8px; border: 1px solid var(--line); padding: 7px 10px; background: transparent; color: inherit; }
-    button { cursor: pointer; font-weight: 600; }
-    button.primary { background: var(--accent); border-color: var(--accent); color: #111; }
-    button:disabled { opacity: .5; cursor: default; }
-    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-    .muted { color: var(--muted); font-size: 12px; margin: 0; }
-    .error { color: var(--bad); margin: 0; padding: 8px 12px; }
-    .working { color: var(--accent); font-weight: 600; margin: 0; }
-    #chat { flex: 1; min-height: 0; border: 0; width: 100%; }
-    #empty { flex: 1; display: grid; place-items: center; padding: 24px; text-align: center; color: var(--muted); }
-    footer { display: flex; gap: 8px; align-items: center; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
-    footer button { font-size: 11px; padding: 3px 8px; margin-left: auto; }
-  </style>
+  <!-- Built by `pnpm build` (scripts/build-extension.mjs) from extension/src: the panel ships inside the extension. -->
+  <link rel="stylesheet" href="panel/app.css">
 </head>
 <body>
-  <header><h1>Desk<b>Auto</b></h1><span id="server" class="muted"></span></header>
-  <p id="error" class="error" role="alert" hidden></p>
-
-  <section id="signin">
-    <label for="address">Your DeskAuto address</label>
-    <input id="address" type="url" placeholder="https://desk.example.com" autocomplete="url">
-    <button id="connect" class="primary">Connect</button>
-    <p class="muted">Your DeskAuto must be reachable from this browser.</p>
-  </section>
-
-  <section id="request" hidden>
-    <p id="request-text"></p>
-    <div class="row"><button id="allow" class="primary">Allow</button><button id="deny">Deny</button></div>
-  </section>
-
-  <section id="tab" hidden>
-    <p id="sharing" class="muted" hidden></p>
-    <p id="working" class="working" hidden>DeskAuto is working in this tab</p>
-    <div class="row">
-      <button id="share" class="primary">Let DeskAuto use this tab</button>
-      <button id="stop" hidden>Stop sharing</button>
-    </div>
-    <p id="why" class="muted" hidden></p>
-  </section>
-
-  <iframe id="chat" title="DeskAuto chat" hidden></iframe>
-  <div id="empty" hidden></div>
-
-  <footer><span id="version"></span><button id="disconnect" hidden>Disconnect</button></footer>
-  <script type="module" src="panel.js"></script>
+  <div id="root"></div>
+  <script type="module" src="panel/app.js"></script>
 </body>
 </html>

@@ -1,0 +1,251 @@
+// The extension's side panel, native: built into the extension from the dashboard's own components (pnpm build →
+// extension/panel/). It talks to the person's DeskAuto with a scoped 12-hour panel token minted from the extension's key.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { Toaster } from 'sonner';
+import { ArrowUp, ExternalLink, Globe, Hand, LogOut, MoreHorizontal, Plus, Square, Unplug } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
+import { Textarea } from '@/components/ui/textarea';
+import { PendingCard } from '@/components/desk/ask';
+import { usePanelChat } from '@/components/desk/panel-chat';
+import { SkillChips, SlashSuggest } from '@/components/desk/skill-picker';
+import { StepFeed } from '@/components/desk/steps';
+import { apiUrl, setApiBase, setApiToken } from '@/lib/client';
+import { cn } from '@/lib/utils';
+import { shareable } from '../tabs.js';
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+declare const chrome: any;
+type State = { address: string; status: 'signed-out' | 'connecting' | 'connected' | 'reconnecting'; error: string;
+  share: { tabId: number; title: string; url: string; shareId?: string } | null; working: boolean; request: { requestId: string; title: string } | null };
+type Tab = { id: number; url?: string; title?: string; favIconUrl?: string };
+
+const bg = async (m: object) => {
+  const r = await chrome.runtime.sendMessage(m);
+  if (!r?.ok) throw new Error(r?.error ?? 'The extension did not answer.');
+  return r;
+};
+const activeTab = async (): Promise<Tab | undefined> => (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
+
+/** The extension's state from its background worker, and the tab you are looking at. */
+function useExtension() {
+  const [state, setState] = useState<State | null>(null);
+  const [tab, setTab] = useState<Tab | undefined>();
+  const refreshTab = useCallback(() => { void activeTab().then(setTab); }, []);
+  useEffect(() => {
+    void bg({ type: 'state' }).then((s) => setState(s as State), () => {});
+    const onMsg = (m: { type: string; state: State }) => { if (m.type === 'state') setState(m.state); };
+    chrome.runtime.onMessage.addListener(onMsg);
+    chrome.tabs.onActivated.addListener(refreshTab);
+    chrome.tabs.onUpdated.addListener(refreshTab);
+    refreshTab();
+    return () => { chrome.runtime.onMessage.removeListener(onMsg); chrome.tabs.onActivated.removeListener(refreshTab); chrome.tabs.onUpdated.removeListener(refreshTab); };
+  }, [refreshTab]);
+  return { state, tab };
+}
+
+/** Sign the app's requests in with a panel token for the connected DeskAuto; renewed before it expires or on a 401. */
+function usePanelAuth(state: State | null) {
+  const [name, setName] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const connected = state?.status === 'connected' || state?.status === 'reconnecting';
+  const address = connected ? state!.address : '';
+  useEffect(() => {
+    if (!address) { setName(null); setApiToken(null); return; }
+    setApiBase(address);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let alive = true;
+    const mint = async () => {
+      try {
+        const { key } = await chrome.storage.local.get('key');
+        const r = await fetch(`${address}/api/ext/panel-token`, { method: 'POST', headers: { Authorization: `Bearer ${key}` } });
+        if (!r.ok) throw new Error(r.status === 401 ? 'DeskAuto no longer knows this extension: connect again.' : `DeskAuto answered ${r.status}.`);
+        const t = await r.json() as { token: string; expiresAt: string; user: { name: string } };
+        if (!alive) return;
+        setApiToken(t.token, () => void mint());
+        setName(t.user?.name ?? '');
+        setError('');
+        timer = setTimeout(mint, Math.max(Date.parse(t.expiresAt) - Date.now() - 10 * 60_000, 30_000));
+      } catch (e) { if (alive) setError((e as Error).message); }
+    };
+    void mint();
+    return () => { alive = false; clearTimeout(timer); };
+  }, [address]);
+  return { name, error };
+}
+
+function Mark({ className }: { className?: string }) {
+  // eslint-disable-next-line @next/next/no-img-element -- an extension page, not Next.js
+  return <img src="icon.png" alt="" className={cn('size-6 rounded-md', className)} />;
+}
+
+function Header({ state, onNewChat, sessionId }: { state: State | null; onNewChat?: () => void; sessionId?: string | null }) {
+  const [menu, setMenu] = useState(false);
+  const signedIn = state && state.status !== 'signed-out';
+  return (
+    <header className="relative flex h-12 shrink-0 items-center gap-2 border-b px-3">
+      <Mark />
+      <span className="font-display text-[15px] font-bold">Desk<span className="text-primary">Auto</span></span>
+      {signedIn && <span className="truncate text-xs text-muted-foreground">{new URL(state!.address).host}</span>}
+      <span className="ml-auto flex items-center gap-0.5">
+        {onNewChat && <Button size="icon-sm" variant="ghost" aria-label="New chat" title="New chat" onClick={onNewChat}><Plus /></Button>}
+        {signedIn && <Button size="icon-sm" variant="ghost" aria-label="Open DeskAuto" title="Open in DeskAuto" asChild>
+          <a href={sessionId ? apiUrl(`/s/${sessionId}`) : state!.address} target="_blank" rel="noreferrer"><ExternalLink /></a>
+        </Button>}
+        {signedIn && <Button size="icon-sm" variant="ghost" aria-label="More" onClick={() => setMenu((m) => !m)}><MoreHorizontal /></Button>}
+      </span>
+      {menu && (
+        <div className="absolute top-11 right-2 z-20 grid w-56 gap-0.5 rounded-xl border bg-popover p-1 shadow-xl" onMouseLeave={() => setMenu(false)}>
+          {state?.share && <button type="button" className="flex items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-muted" onClick={() => { setMenu(false); void bg({ type: 'stop' }); }}><Unplug className="size-4" />Stop sharing this tab</button>}
+          <button type="button" className="flex items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-muted" onClick={() => { setMenu(false); void bg({ type: 'disconnect' }); }}><LogOut className="size-4" />Disconnect</button>
+          <p className="px-3 py-1.5 text-[11px] text-muted-foreground">DeskAuto for Chrome {chrome.runtime.getManifest().version}</p>
+        </div>
+      )}
+    </header>
+  );
+}
+
+function Connect({ state }: { state: State | null }) {
+  const [address, setAddress] = useState(state?.address ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(state?.error ?? '');
+  async function go() {
+    setError('');
+    let origin: string;
+    try {
+      const u = new URL(address.trim());
+      if (!/^https?:$/.test(u.protocol)) throw new Error();
+      origin = u.origin;
+    } catch { return setError('Enter the address you open DeskAuto at, e.g. https://desk.example.com'); }
+    // asked in the click itself (Chrome needs the gesture): lets the panel reach your DeskAuto, and nothing else
+    if (!(await chrome.permissions.request({ origins: [`${origin}/*`] }))) return setError('Chrome needs permission to reach your DeskAuto.');
+    setBusy(true);
+    try { await bg({ type: 'connect', address: origin }); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+  return (
+    <div className="grid flex-1 place-items-center p-6">
+      <form className="grid w-full max-w-sm gap-4" onSubmit={(e) => { e.preventDefault(); void go(); }}>
+        <Mark className="size-12 rounded-xl" />
+        <div className="grid gap-1">
+          <h1 className="text-2xl font-bold">Connect your DeskAuto</h1>
+          <p className="text-sm text-muted-foreground">Let your agent work in a tab you share, with your logins, while you watch.</p>
+        </div>
+        <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="https://desk.example.com" aria-label="Your DeskAuto address" type="url" autoFocus
+          className="h-11 rounded-xl border bg-background px-3 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50" />
+        <Button size="lg" disabled={busy || !address.trim()} className="font-display font-bold">{busy && <Spinner />}Connect</Button>
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        <p className="text-xs text-muted-foreground">Your DeskAuto must be reachable from this browser. You sign in there and approve the extension.</p>
+      </form>
+    </div>
+  );
+}
+
+function Request({ state }: { state: State }) {
+  if (!state.request) return null;
+  return (
+    <div className="m-3 grid gap-3 rounded-2xl border border-primary/40 bg-primary/10 p-4">
+      <p className="flex items-start gap-2 text-sm"><Hand className="mt-0.5 size-4 shrink-0 text-primary" />DeskAuto wants to use this tab: <b className="font-semibold">{state.request.title}</b></p>
+      <div className="flex gap-2">
+        <Button size="sm" onClick={() => void bg({ type: 'answer-request', allow: true })}>Allow</Button>
+        <Button size="sm" variant="outline" onClick={() => void bg({ type: 'answer-request', allow: false })}>Deny</Button>
+      </div>
+    </div>
+  );
+}
+
+function ShareThisTab({ state, tab }: { state: State; tab?: Tab }) {
+  const [error, setError] = useState('');
+  const can = !!tab && shareable(tab.url, state.address);
+  const other = state.share && state.share.tabId !== tab?.id;
+  return (
+    <div className="grid flex-1 content-center gap-4 p-6 text-center">
+      <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-primary/15 text-primary"><Globe className="size-6" /></div>
+      <div className="grid gap-1">
+        <h2 className="text-lg font-bold">{other ? 'DeskAuto is using another tab' : 'Work in this tab'}</h2>
+        <p className="text-sm text-muted-foreground">{other ? `Sharing “${state.share!.title || state.share!.url}”.` : 'DeskAuto starts from the page you are on, signed in as you. It reaches nothing else.'}</p>
+      </div>
+      <Button className="mx-auto" disabled={!can || state.status !== 'connected'} onClick={() => tab && bg({ type: 'share', tabId: tab.id }).catch((e) => setError(e.message))}>
+        {other ? 'Use this tab instead' : 'Let DeskAuto use this tab'}
+      </Button>
+      {!can && <p className="text-xs text-muted-foreground">This tab cannot be shared: a Chrome page, or DeskAuto itself.</p>}
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    </div>
+  );
+}
+
+const SUGGESTIONS = ['Summarize this page', 'What can I do here?', 'Find the most relevant results on this site'];
+
+function Chat({ state, share, onNewChat }: { state: State; share: string; onNewChat: (fn: () => void) => void }) {
+  const c = usePanelChat(share);
+  useEffect(() => { onNewChat(() => void c.newChat()); }, [c, onNewChat]);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const shared = state.share!;
+  return (
+    <>
+      <div className="flex items-center gap-2 border-b px-3 py-2 text-xs">
+        <span className={cn('size-2 shrink-0 rounded-full', c.running ? 'animate-pulse bg-primary' : 'bg-emerald-500')} />
+        <span className="min-w-0 flex-1 truncate text-muted-foreground">{c.running ? 'Working in ' : 'Sharing '}<span className="text-foreground">{shared.title || shared.url}</span></span>
+        {c.running && <Button size="xs" variant="outline" onClick={() => void c.stop()}><Square className="size-3" />Stop</Button>}
+      </div>
+      {c.sessionId ? (
+        <StepFeed sessionId={c.sessionId} events={c.events} running={c.live === 'running'} pendingBelow compact className="min-h-0 flex-1 px-3 pt-3" />
+      ) : (
+        <div className="grid flex-1 content-center gap-3 p-6">
+          <p className="text-center text-sm text-muted-foreground">Ask DeskAuto to do something in this tab.</p>
+          <div className="grid gap-2">
+            {SUGGESTIONS.map((t) => <button key={t} type="button" onClick={() => { c.setText(t); box.current?.focus(); }}
+              className="rounded-xl border px-3 py-2 text-left text-sm hover:bg-muted">{t}</button>)}
+          </div>
+        </div>
+      )}
+      <div className="relative grid gap-2 p-3 pt-2">
+        {c.waiting && <PendingCard item={c.waiting} title="Needs you" compact />}
+        {!c.answering && <SlashSuggest text={c.text} onPick={c.setText} kind="chrome" className="absolute inset-x-3 bottom-full mb-1" />}
+        <form className="grid gap-1 rounded-2xl border bg-card p-2 shadow-sm focus-within:ring-3 focus-within:ring-ring/40" onSubmit={(e) => { e.preventDefault(); void c.send(); }}>
+          <Textarea ref={box} rows={2} value={c.text} onChange={(e) => c.setText(e.target.value)} disabled={c.running && !c.answering}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void c.send(); } }}
+            placeholder={c.answering ? 'Type your answer…' : c.running ? 'DeskAuto is working…' : 'Reply to DeskAuto… (/ for skills)'}
+            className="min-h-0 resize-none border-0 bg-transparent px-1.5 shadow-none focus-visible:ring-0 dark:bg-transparent" />
+          <div className="flex items-center gap-2">
+            {c.session && <SkillChips sessionId={c.session.id} skills={c.session.skills.filter((n) => n !== c.session!.defaultSkill)} onChange={(skills) => c.setSession({ ...c.session!, skills })} />}
+            {c.running && !c.answering
+              ? <Button type="button" size="icon-sm" className="ml-auto rounded-full" aria-label="Stop" onClick={() => void c.stop()}><Square className="size-3.5" /></Button>
+              : <Button type="submit" size="icon-sm" className="ml-auto rounded-full" aria-label="Send" disabled={c.busy || !c.text.trim()}>{c.busy ? <Spinner /> : <ArrowUp />}</Button>}
+          </div>
+        </form>
+      </div>
+    </>
+  );
+}
+
+function App() {
+  const { state, tab } = useExtension();
+  const { name, error } = usePanelAuth(state);
+  const newChatRef = useRef<(() => void) | null>(null);
+  const registerNewChat = useCallback((fn: () => void) => { newChatRef.current = fn; }, []);
+  const signedIn = state && state.status !== 'signed-out';
+  const share = state?.share?.shareId;
+  const newChat = share ? () => newChatRef.current?.() : undefined;
+  return (
+    <div className="flex h-dvh flex-col bg-background">
+      <Header state={state} onNewChat={newChat} sessionId={share ? sessionStorage.getItem(`deskauto-panel-${share}`) : null} />
+      {!state ? <div className="grid flex-1 place-items-center"><Spinner /></div>
+        : !signedIn ? <Connect state={state} />
+        : (
+          <>
+            {state.status === 'reconnecting' && <p className="border-b bg-muted px-3 py-1.5 text-xs text-muted-foreground">Reconnecting to {new URL(state.address).host}…</p>}
+            {(error || state.error) && <p role="alert" className="border-b px-3 py-1.5 text-xs text-destructive">{error || state.error}</p>}
+            <Request state={state} />
+            {share && name !== null ? <Chat key={share} state={state} share={share} onNewChat={registerNewChat} />
+              : share ? <div className="grid flex-1 place-items-center"><Spinner /></div>
+              : <ShareThisTab state={state} tab={tab} />}
+            {name && <p className="border-t px-3 py-1.5 text-[11px] text-muted-foreground">Signed in as {name}</p>}
+          </>
+        )}
+      <Toaster position="top-center" />
+    </div>
+  );
+}
+
+createRoot(document.getElementById('root')!).render(<App />);

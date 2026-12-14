@@ -15,6 +15,8 @@ const eslintConfig = [
     ignores: [
       "node_modules/**",
       ".next/**",
+      ".next-site/**", // the GitHub Pages build
+      "extension/panel/**", // the Chrome extension's built side panel (scripts/build-extension.mjs)
       "out/**",
       "build/**",
       "next-env.d.ts",

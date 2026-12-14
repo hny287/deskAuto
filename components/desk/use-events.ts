@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import type { SessionEvent, SessionStatus } from '@/lib/types';
-import { apiToken, authHeaders } from '@/lib/client';
+import { apiToken, apiUrl, authHeaders } from '@/lib/client';
 import { parseSse } from '@/lib/sse';
 
 /**
@@ -15,7 +15,7 @@ function fetchEvents(sessionId: string, onData: (data: string) => void): () => v
   void (async () => {
     while (!stop) {
       try {
-        const res = await fetch(`/api/sessions/${sessionId}/events`, { headers: { ...authHeaders(), ...(lastId ? { 'last-event-id': lastId } : {}) }, signal: ctrl.signal });
+        const res = await fetch(apiUrl(`/api/sessions/${sessionId}/events`), { headers: { ...authHeaders(), ...(lastId ? { 'last-event-id': lastId } : {}) }, signal: ctrl.signal });
         if (!res.ok || !res.body) throw new Error(String(res.status));
         const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
         let carry = '';

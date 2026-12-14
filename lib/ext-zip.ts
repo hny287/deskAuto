@@ -7,7 +7,12 @@ import { join } from 'node:path';
 import { crc32 } from 'node:zlib';
 
 export function extensionZip(dir = join(process.cwd(), 'extension')): Buffer {
-  const files = readdirSync(dir, { withFileTypes: true }).filter((f) => f.isFile()).map((f) => f.name).sort();
+  // every file, sub-folders included (the built side panel is in panel/); the panel's sources (src/) stay out
+  const files = (readdirSync(dir, { recursive: true, withFileTypes: true }) as import('node:fs').Dirent[])
+    .filter((f) => f.isFile())
+    .map((f) => join(f.parentPath, f.name).slice(dir.length + 1).split('\\').join('/'))
+    .filter((f) => !f.startsWith('src/'))
+    .sort();
   const local: Buffer[] = [];
   const central: Buffer[] = [];
   let offset = 0;

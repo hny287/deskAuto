@@ -7,6 +7,7 @@ export const PANEL_ALLOW: [method: string, path: RegExp][] = [
   ['POST', /^\/api\/sessions\/?$/], // the route also requires a Your Chrome session (kind browser, ext:<share>)
   ['GET', /^\/api\/sessions\/[^/]+\/?$/],
   ['PATCH', /^\/api\/sessions\/[^/]+\/?$/],
+  ['DELETE', /^\/api\/sessions\/[^/]+\/?$/], // New chat closes the current one (only the person's own: ownSession)
   ['POST', /^\/api\/sessions\/[^/]+\/messages\/?$/],
   ['GET', /^\/api\/sessions\/[^/]+\/events\/?$/],
   ['POST', /^\/api\/sessions\/[^/]+\/stop\/?$/],

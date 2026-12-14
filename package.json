@@ -25,12 +25,13 @@
   "private": true,
   "scripts": {
     "dev": "NEXT_TELEMETRY_DISABLED=1 MASTRA_TELEMETRY_DISABLED=1 node server.mjs --dev",
-    "build": "NEXT_TELEMETRY_DISABLED=1 MASTRA_TELEMETRY_DISABLED=1 next build --turbopack",
+    "build": "node scripts/build-extension.mjs && NEXT_TELEMETRY_DISABLED=1 MASTRA_TELEMETRY_DISABLED=1 next build --turbopack",
     "start": "NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 MASTRA_TELEMETRY_DISABLED=1 node server.mjs",
     "lint": "eslint",
     "test": "vitest run",
     "image": "docker build -t cua-desktop:latest docker/desktop",
-    "eval": "NEXT_TELEMETRY_DISABLED=1 MASTRA_TELEMETRY_DISABLED=1 tsx --env-file-if-exists=.env scripts/eval.mts"
+    "eval": "NEXT_TELEMETRY_DISABLED=1 MASTRA_TELEMETRY_DISABLED=1 tsx --env-file-if-exists=.env scripts/eval.mts",
+    "build:extension": "node scripts/build-extension.mjs"
   },
   "dependencies": {
     "@ai-sdk/amazon-bedrock": "^5.0.151",
@@ -82,8 +83,10 @@
     "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "esbuild": "0.28.2",
     "eslint": "^9",
     "eslint-config-next": "15.5.29",
+    "postcss": "8.4.31",
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
     "typescript": "^5",
