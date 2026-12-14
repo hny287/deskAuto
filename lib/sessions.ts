@@ -44,6 +44,8 @@ export type Session = {
   instructions?: string;
   /** when the agent involves the user */
   autonomy?: Autonomy;
+  /** skills attached to the session (/name or the picker), in force for every run (lib/skills) */
+  skills?: string[];
   /** "provider:model" of the agent's current run, for cost and usage */
   model?: string;
   /** set by type_secret: the next screenshot is kept out of the log, storage and the model's view */
@@ -54,7 +56,7 @@ export type Session = {
   sensitive?: Set<string>;
 };
 
-export type NewSession = { userId?: string; title?: string; profile?: string; presetId?: string; modelConfigId?: string; integrationIds?: string[]; autonomy?: Autonomy; kind?: SessionKind; browserId?: string; desktopId?: string };
+export type NewSession = { userId?: string; title?: string; profile?: string; presetId?: string; modelConfigId?: string; integrationIds?: string[]; autonomy?: Autonomy; kind?: SessionKind; browserId?: string; desktopId?: string; skills?: string[] };
 
 // The map lives on globalThis so dev hot reload keeps live desktops attached.
 type State = { sessions: Map<string, Session>; reaper?: ReturnType<typeof setInterval> };
@@ -105,7 +107,7 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
   const s: Session = {
     id, userId: i.userId, title: i.title?.trim() || 'Untitled session', status: 'starting',
     profile: i.profile, presetId: i.presetId, modelConfigId: i.modelConfigId, integrationIds: i.integrationIds,
-    kind, browserId: i.browserId, desktopId: remote?.id, viewport: account?.viewport,
+    kind, browserId: i.browserId, desktopId: remote?.id, viewport: account?.viewport, skills: i.skills?.length ? [...new Set(i.skills)] : undefined,
     ...(account ? { cloud: new CloudBrowser(account.spec, account.viewport, shareId === undefined ? {} : {
       // The person's tab went away: stop the task and say why (killSession aborts the run).
       onGone: (message) => { s.events.push({ type: 'error', message }); void killSession(id); },
@@ -125,7 +127,7 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
     await saveRun({
       sessionId: id, userId: s.userId ?? null, title: s.title, profile: s.profile ?? null, presetId: s.presetId ?? null, modelConfigId: s.modelConfigId ?? null,
       integrationIds: s.integrationIds ?? null, instructions: s.instructions ?? '', goal: prev?.goal ?? null, status: 'starting', steps: prev?.steps ?? 0,
-      autonomy: s.autonomy ?? null, kind, browserId: s.browserId ?? null, desktopId: s.desktopId ?? null,
+      autonomy: s.autonomy ?? null, kind, browserId: s.browserId ?? null, desktopId: s.desktopId ?? null, skills: s.skills ?? [],
     });
     if (s.profile) await touchProfile(s.userId, s.profile);
   } catch (e) {
@@ -150,6 +152,12 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
 }
 
 export const getSession = (id: string) => sessions.get(id);
+
+/** Which built-in skills fit a session: desktop (Docker), e2b, browser (cloud/local) or chrome (a shared tab). */
+export function sessionKindForSkills(s: Pick<Session, 'kind' | 'browserId' | 'sandbox'>): 'desktop' | 'e2b' | 'browser' | 'chrome' {
+  if (s.kind === 'browser') return s.browserId?.startsWith('ext:') ? 'chrome' : 'browser';
+  return s.sandbox instanceof E2BDesktopSandbox ? 'e2b' : 'desktop';
+}
 
 /**
  * For a Your Chrome session (browserId ext:<shareId>): the shared tab's current page, from the extension relay, so

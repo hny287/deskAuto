@@ -15,7 +15,8 @@ import { browserTools, pageTools } from './tools/browser';
 import { typeSecret } from './tools/type-secret';
 import { browserUseTool } from './tools/browser-use';
 import { present } from './tools/present';
-import { markSensitive, cdpFor, hasBrowser, chromeTab } from './sessions';
+import { markSensitive, cdpFor, hasBrowser, chromeTab, sessionKindForSkills } from './sessions';
+import { attachedInstructions, defaultSkill, skillsForRun, toMastra } from './skills';
 import { traceSecrets, tracing } from './tracing';
 import { E2BDesktopSandbox } from './sandbox/e2b';
 import { integrationTools } from './integrations';
@@ -62,6 +63,18 @@ function notebookTools(session: Session) {
   };
 }
 
+/**
+ * A run's skills: the built-ins that fit the session plus every team skill (the agent sees them all and loads one with
+ * the skill tool), and the attached ones in full for its instructions: the session type's own skill, then those
+ * attached with /name or the picker. Names that no longer exist are returned in `missing`.
+ */
+export async function skillsForSession(session: Session) {
+  const kind = sessionKindForSkills(session);
+  const all = await skillsForRun(kind);
+  const { text, missing } = attachedInstructions([defaultSkill(kind), ...(session.skills ?? [])], all);
+  return { skills: all.map(toMastra), instructions: text, missing };
+}
+
 /** One Mastra agent per run: the session's model, its desktop as the workspace, memory, and our tools. */
 export async function buildAgent(session: Session, preset?: Preset): Promise<Agent> {
   const { config, model, creds } = await resolveModel('agent', { configId: session.modelConfigId, preset });
@@ -78,6 +91,7 @@ export async function buildAgent(session: Session, preset?: Preset): Promise<Age
   const own: Record<string, AnyTool> = {
     ...integrations, ...notebookTools(session), ...(hasBrowser(session) ? browserTools(page) : {}), ...(session.cloud ? pageTools(page) : {}), ...(session.cloud?.provider === 'browseruse-local' ? { browser_use: browserUseTool(session, { provider: config.provider, model: config.model, ...creds }) } : {}), ask_user: askUser(session), present: present(), type_secret: typeSecret(session, page, session.userId ? await listSecrets(session.userId).catch(() => []) : []),
   } as Record<string, AnyTool>;
+  const runSkills = await skillsForSession(session);
   const tools = Object.fromEntries(Object.entries(own)
     .filter(([name]) => overrides[name]?.enabled !== false)
     .map(([name, t]) => [name, overrides[name]?.requireApproval ? gate(t, 'ask', session) : t]));
@@ -91,7 +105,9 @@ export async function buildAgent(session: Session, preset?: Preset): Promise<Age
     name: 'desk-agent',
     // Fixed for the whole run so the prompt cache holds (lib/context.ts markCache); the notebook's later
     // changes reach the model through its own notebook_update calls, and the next run starts from the new notebook.
-    instructions: await instructionsFor(session.id, assemblePrompt({ preset, sessionInstructions: session.instructions, autonomy, kind: session.kind, desktop: session.sandbox instanceof E2BDesktopSandbox ? 'e2b' : undefined, chrome: chromeTab(session) })),
+    instructions: await instructionsFor(session.id, assemblePrompt({ preset, sessionInstructions: session.instructions, autonomy, kind: session.kind, desktop: session.sandbox instanceof E2BDesktopSandbox ? 'e2b' : undefined, chrome: chromeTab(session) }) + (runSkills.instructions ? `\n\n${runSkills.instructions}` : '')),
+    // Skills the agent may load with the skill tool (Mastra adds skill, skill_search, skill_read and the list of skills).
+    skills: runSkills.skills,
     model: model as never, // AI SDK model; Mastra bundles its own copy of the provider types
     // A desktop session's workspace gives Mastra's screen and shell tools; a browser session has none.
     ...(session.sandbox ? { workspace: new Workspace({

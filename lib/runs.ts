@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { buildAgent } from './agent';
 import { HttpError } from './http';
-import { getSession, killSession, setStatus, type Session } from './sessions';
+import { getSession, killSession, sessionKindForSkills, setStatus, type Session } from './sessions';
+import { builtinRow, checkAttach, listSkills } from './skills';
+import { BUILTIN_SKILLS } from './skills/builtins';
+import { parseAttached } from './skills/rules';
 import { saveRun, updateRun } from './persist';
 import { WITHHELD } from './context';
 import { redact, secretValues } from './secrets';
@@ -77,6 +80,22 @@ function saver(s: Session) {
  * Start a run on a session's desktop. Returns once the agent is built and streaming;
  * the run itself continues in the background, detached from the request.
  */
+/**
+ * Leading /name tokens attach skills to the session for good (lib/skills); a built-in that does not fit is refused.
+ * Attached skills deleted since are dropped with a note. Returns the text without the names, and what was newly attached.
+ */
+async function attachSkills(s: Session, text: string): Promise<{ text: string; added: string[] }> {
+  const all = await listSkills().catch(() => BUILTIN_SKILLS.map(builtinRow)); // the database is down: built-ins still attach
+  const known = new Set(all.map((x) => x.name));
+  const parsed = parseAttached(text, (n) => known.has(n));
+  if (parsed.names.length) checkAttach(parsed.names, sessionKindForSkills(s), all);
+  for (const n of (s.skills ?? []).filter((x) => !known.has(x))) s.events.push({ type: 'error', message: `Skill "${n}" no longer exists.` });
+  const kept = (s.skills ?? []).filter((x) => known.has(x));
+  const added = parsed.names.filter((n) => !kept.includes(n));
+  s.skills = [...kept, ...added];
+  return { text: parsed.names.length ? parsed.text || 'Continue with the attached skills.' : text, added };
+}
+
 export async function startRun(sessionId: string, text: string, o: { goal?: string } = {}): Promise<void> {
   const s = getSession(sessionId);
   if (!s) throw new HttpError(404, 'No such session.');
@@ -86,7 +105,9 @@ export async function startRun(sessionId: string, text: string, o: { goal?: stri
   s.lastActiveAt = Date.now();
   let stream: ReadableStream<Chunk>;
   let budgets: Budgets = {};
+  let added: string[] = [];
   try {
+    ({ text, added } = await attachSkills(s, text));
     const preset = (await getPreset(s.presetId)) ?? (await defaultPreset());
     budgets = { ...preset?.budgets, steps: preset?.budgets?.steps ?? (Number(process.env.MAX_STEPS) || undefined) };
     const agent = await buildAgent(s, preset);
@@ -107,7 +128,7 @@ export async function startRun(sessionId: string, text: string, o: { goal?: stri
     await saveRun({
       sessionId: s.id, userId: s.userId ?? null, title: s.title, profile: s.profile ?? null, presetId: s.presetId ?? null,
       modelConfigId: s.modelConfigId ?? null, goal: o.goal ?? text, status: 'running', steps: 0,
-      integrationIds: s.integrationIds ?? null, instructions: s.instructions ?? null, autonomy: s.autonomy ?? null, kind: s.kind, browserId: s.browserId ?? null, desktopId: s.desktopId ?? null,
+      integrationIds: s.integrationIds ?? null, instructions: s.instructions ?? null, autonomy: s.autonomy ?? null, kind: s.kind, browserId: s.browserId ?? null, desktopId: s.desktopId ?? null, skills: s.skills ?? [],
     });
   } catch (e) {
     // Any failure before the run is going frees the desktop for the next message.
@@ -116,6 +137,11 @@ export async function startRun(sessionId: string, text: string, o: { goal?: stri
     throw e instanceof HttpError ? e : new HttpError(502, `Could not start the agent: ${message(e)}`);
   }
   s.events.push({ type: 'user', text: o.goal ?? text });
+  for (const name of added) { // shown as a step: "Using skill <name>"
+    const callId = `skill-${randomUUID()}`;
+    s.events.push({ type: 'tool', callId, name: 'skill', args: { name } });
+    s.events.push({ type: 'tool_result', callId, ok: true, summary: 'Attached to this session.' });
+  }
   setStatus(s, 'running');
   void drive(s, stream, abort, budgets);
 }
