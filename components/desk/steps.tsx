@@ -1,7 +1,8 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { apiToken, apiUrl, authHeaders } from '@/lib/client';
-import { AlertTriangle, Brain, Camera, Check, ChevronRight, Eye, Globe, Hand, Keyboard, MousePointerClick, SquareTerminal, Upload, Wrench } from 'lucide-react';
+import { AlertTriangle, Brain, Camera, Check, ChevronRight, Eye, Film, Globe, Hand, Keyboard, MousePointerClick, SquareTerminal, Upload, Wrench } from 'lucide-react';
+import { encodeGif } from '@/lib/gif';
 import { Bubble, BubbleContent } from '@/components/ui/bubble';
 import { Marker, MarkerContent } from '@/components/ui/marker';
 import {
@@ -31,7 +32,7 @@ function clock(at: string, withDate = false) {
   return withDate || d.toDateString() !== new Date().toDateString() ? `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${time}` : time;
 }
 
-export type Tool = { kind: 'tool'; key: string; n: number; at: string; name: string; args: unknown; result?: { ok: boolean; summary: string; screenshotId?: string } };
+export type Tool = { kind: 'tool'; key: string; n: number; at: string; name: string; args: unknown; result?: { ok: boolean; summary: string; screenshotId?: string; timing?: Record<string, number> } };
 export type Row =
   | { kind: 'user'; key: string; text: string }
   | { kind: 'agent'; key: string; text: string }
@@ -274,8 +275,11 @@ function Run({ work, sessionId, live }: { work: Work; sessionId: string; live: b
         <ChevronRight className={cn('ml-auto size-3.5 shrink-0 transition-transform', open && 'rotate-90')} />
       </button>
       {!!pics.length && (
-        <div className="grid grid-cols-3 gap-1.5" aria-label="Pictures of the tab during these steps">
-          {pics.map((t, i) => <Shot key={t.result!.screenshotId} thumb current={i === pics.length - 1} src={apiUrl(`/api/sessions/${sessionId}/screenshots/${t.result!.screenshotId}`)} />)}
+        <div className="grid gap-1">
+          <div className="grid grid-cols-3 gap-1.5" aria-label="Pictures of the tab during these steps">
+            {pics.map((t, i) => <Shot key={t.result!.screenshotId} thumb current={i === pics.length - 1} src={apiUrl(`/api/sessions/${sessionId}/screenshots/${t.result!.screenshotId}`)} />)}
+          </div>
+          {!live && steps.filter((t) => t.result?.screenshotId).length > 1 && <GifButton sessionId={sessionId} ids={steps.filter((t) => t.result?.screenshotId).map((t) => t.result!.screenshotId!)} />}
         </div>
       )}
       {open && (
@@ -285,7 +289,29 @@ function Run({ work, sessionId, live }: { work: Work; sessionId: string; live: b
             : <TimelineStep key={i.key} r={i} live={live && k === work.items.length - 1} />))}
         </ol>
       )}
+      {open && !live && <Forensics work={work} steps={steps} />}
     </div>
+  );
+}
+
+const PHASES: [key: string, words: string][] = [['act', 'acting'], ['settle', 'waiting for the page'], ['look', 'reading the page'], ['picture', 'the picture']];
+/** Where a step's time went, for its tooltip ("acting 0.4 s · waiting for the page 0.1 s · …"). */
+const breakdown = (t?: Record<string, number>) => (t ? PHASES.filter(([k]) => t[k] !== undefined).map(([k, w]) => `${w} ${fmtSeconds(t[k])}`).join(' · ') : '');
+/** A phase that took most of a slow step: worth a line in the timeline. */
+function slowPart(t?: Record<string, number>): string | null {
+  if (!t?.total || t.total < 2_500) return null;
+  const [k, w] = PHASES.reduce((a, b) => ((t[b[0]] ?? 0) > (t[a[0]] ?? 0) ? b : a));
+  return (t[k] ?? 0) > t.total / 2 ? `slow: ${fmtSeconds(t[k])} ${w}` : null;
+}
+/** Step timing forensics for a finished run: the model's thinking against the work on the page. */
+function Forensics({ work, steps }: { work: Work; steps: Tool[] }) {
+  const pageMs = steps.reduce((sum, t) => sum + (t.result?.timing?.total ?? 0), 0);
+  if (!pageMs) return null;
+  const modelMs = Math.max(0, work.seconds * 1000 - pageMs);
+  return (
+    <p className="text-xs leading-4 text-muted-foreground tabular-nums" title="Where this run's time went">
+      Model thinking {fmtSeconds(modelMs)} · Working the page {fmtSeconds(pageMs)}
+    </p>
   );
 }
 
@@ -302,8 +328,9 @@ function TimelineStep({ r, live }: { r: Tool; live: boolean }) {
       <span className="min-w-0 text-[13px] leading-[18px]">
         <span className={cn('block break-words', live && !r.result && 'da-shimmer font-medium')}>{did(r)}</span>
         {out && <span className={cn('block break-words text-xs leading-4', out.bad ? 'text-destructive' : 'text-muted-foreground')}>{out.text}</span>}
+        {slowPart(r.result?.timing) && <span className="block text-xs leading-4 text-needs-you/90">{slowPart(r.result?.timing)}</span>}
       </span>
-      <span className="text-xs leading-[18px] text-muted-foreground/80 tabular-nums">{r.result ? (Number.isFinite(ms) ? fmtSeconds(ms) : '') : live ? 'now' : ''}</span>
+      <span className="text-xs leading-[18px] text-muted-foreground/80 tabular-nums" title={breakdown(r.result?.timing) || undefined}>{r.result ? (Number.isFinite(ms) ? fmtSeconds(ms) : '') : live ? 'now' : ''}</span>
     </li>
   );
 }
@@ -351,4 +378,34 @@ export function outcome(r: Tool): { text: string; bad?: boolean } | null {
   const read = /\[state\] ([^|\n]+?) \|/.exec(s);
   if (read && r.name === 'browser_read') return { text: `“${read[1].trim()}”` };
   return null;
+}
+
+/** The run's pictures as an animated GIF, made here in the panel and downloaded (about a second per step). */
+function GifButton({ sessionId, ids }: { sessionId: string; ids: string[] }) {
+  const [busy, setBusy] = useState(false);
+  async function make() {
+    setBusy(true);
+    try {
+      const bitmaps = (await Promise.all(ids.slice(-40).map(async (id) => {
+        const r = await fetch(apiUrl(`/api/sessions/${sessionId}/screenshots/${id}`), { headers: authHeaders() });
+        return r.ok ? createImageBitmap(await r.blob()) : null;
+      }))).filter((b): b is ImageBitmap => !!b);
+      if (!bitmaps.length) return;
+      const w = Math.min(480, bitmaps[0].width), h = Math.round((bitmaps[0].height * w) / bitmaps[0].width);
+      const canvas = document.createElement('canvas');
+      canvas.width = w; canvas.height = h;
+      const g = canvas.getContext('2d', { willReadFrequently: true })!;
+      const frames = bitmaps.map((b) => { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.drawImage(b, 0, 0, w, h); return g.getImageData(0, 0, w, h).data; });
+      const url = URL.createObjectURL(new Blob([encodeGif(w, h, frames, 900) as Uint8Array<ArrayBuffer>], { type: "image/gif" }));
+      const a = document.createElement('a');
+      a.href = url; a.download = `deskauto-run-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.gif`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } finally { setBusy(false); }
+  }
+  return (
+    <button type="button" onClick={() => void make()} disabled={busy} className="flex w-fit items-center gap-1 text-xs text-muted-foreground hover:text-foreground disabled:opacity-60">
+      <Film className="size-3" />{busy ? 'Making the GIF…' : `GIF of these ${ids.length} steps`}
+    </button>
+  );
 }

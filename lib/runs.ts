@@ -41,11 +41,12 @@ export function mapChunk(chunk: Chunk, ctx: Ctx): NewEvent | null {
       return { type: 'tool', callId: String(p.toolCallId), name: String(p.toolName), args: p.args ?? {} };
     case 'tool-result': {
       const r = p.result;
+      const timing = p.timing && typeof p.timing === 'object' ? { timing: p.timing as Record<string, number> } : {}; // Your Chrome's step timing
       if (isMedia(r)) {
         const screenshotId = ctx.saveImage(Buffer.from(r.data, 'base64'));
-        return { type: 'tool_result', callId: String(p.toolCallId), ok: true, summary: short(r.text), screenshotId };
+        return { type: 'tool_result', callId: String(p.toolCallId), ok: true, summary: short(r.text), screenshotId, ...timing };
       }
-      return { type: 'tool_result', callId: String(p.toolCallId), ok: true, summary: short(typeof r === 'string' ? r : JSON.stringify(r ?? null)) };
+      return { type: 'tool_result', callId: String(p.toolCallId), ok: true, summary: short(typeof r === 'string' ? r : JSON.stringify(r ?? null)), ...timing };
     }
     case 'tool-error':
       return { type: 'tool_result', callId: String(p.toolCallId), ok: false, summary: short(message(p.error)) };

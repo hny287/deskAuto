@@ -119,13 +119,25 @@ function page(io: AgentIo, human = false) {
     } catch { return {}; }
   }
   /** An action's answer: its line, the page now, and the chat's picture. */
-  const after = async (line: string, max?: number) => ({ line, state: await ax.state(max), ...(await view()) });
+  const after = async (line: string, max?: number) => {
+    let t = Date.now();
+    const state = await ax.state(max);
+    ax.timing.lap('look', t);
+    t = Date.now();
+    const pic = await view();
+    ax.timing.lap('picture', t);
+    return { line, state, ...pic };
+  };
   /** For a key, a scroll or a click at a point (no id): what changed, from a probe before and after. */
   async function around(what: string, body: () => Promise<void>) {
     const before = await ax.probe().catch(() => null);
+    let t = Date.now();
     await body();
+    ax.timing.lap('act', t);
     ax.acted();
+    t = Date.now();
     const settled = await ax.settle(800, 80, Date.now());
+    ax.timing.lap('settle', t);
     return after(`[ok] ${what} -> ${ax.change(before, settled.probe)}`);
   }
 
@@ -139,7 +151,16 @@ function page(io: AgentIo, human = false) {
   };
 
   return {
-    read: async (max?: number) => ({ state: await ax.state(max), ...(await view()) }),
+    timing: ax.timing,
+    read: async (max?: number) => {
+      let t = Date.now();
+      const state = await ax.state(max);
+      ax.timing.lap('look', t);
+      t = Date.now();
+      const pic = await view();
+      ax.timing.lap('picture', t);
+      return { state, ...pic };
+    },
     /** The state's lines that match a description ("search box", "Easy Apply"): much smaller than the whole page. */
     async find(query: string) {
       const words = query.toLowerCase().split(/\W+/).filter((w) => w.length > 1);
@@ -286,10 +307,17 @@ function page(io: AgentIo, human = false) {
 
 /** What the model gets from a step: the action's line and the page state as plain text; never the chat's picture. */
 const forModel = ({ output }: { output: unknown }) => {
-  const { __view: _v, line, state, ...rest } = (output ?? {}) as Record<string, unknown>;
-  void _v;
+  const { __view: _v, __timing: _t, line, state, ...rest } = (output ?? {}) as Record<string, unknown>;
+  void _v; void _t;
   const extra = Object.keys(rest).length ? JSON.stringify(rest) : '';
   return { type: 'text' as const, value: [line, extra, state].filter(Boolean).join('\n') };
+};
+
+/** A step's JSON for the model, without the trace's own fields. */
+const plainJson = ({ output }: { output: unknown }) => {
+  const { __timing: _t, ...rest } = (output ?? {}) as Record<string, unknown>;
+  void _t;
+  return { type: 'json' as const, value: rest as never };
 };
 
 const schema = <T,>(properties: Record<string, object>, required: string[] = []) => jsonSchema<T>({ type: 'object', properties, required, additionalProperties: false } as never);
@@ -302,7 +330,7 @@ const AT = { type: 'object', additionalProperties: false, description: 'An eleme
 
 function browserTools(io: AgentIo, attached: { name: string; type: string; data: string }[] = [], human = false): ToolSet {
   const p = page(io, human);
-  return inOrder({
+  return inOrder(withTiming(p.timing, {
     browser_read: tool({
       description: 'Look at the page: one line per control, `[id] role "name" = value states`, `## headings` and the text shown, in page order (`*` marks ids new since your last look). Every action already returns this, so read only when you need a fresh look.',
       inputSchema: schema<{ max?: number }>({ max: { type: 'integer', minimum: 1000, maximum: 60_000, description: 'Characters (default 6000); a long page keeps its top and its last fifth.' } }),
@@ -313,6 +341,7 @@ function browserTools(io: AgentIo, attached: { name: string; type: string; data:
       description: 'The page state\'s lines that match a description ("search box", "Easy Apply", "Next"): the ids you need without the whole page.',
       inputSchema: schema<{ query: string }>({ query: { type: 'string', minLength: 1, maxLength: 200 } }, ['query']),
       execute: ({ query }: { query: string }) => p.find(query),
+      toModelOutput: plainJson,
     }),
     browser_click: tool({
       description: 'Click a control by its id from the page state. Answers what happened (navigated / page changed / no change) and the page now. If something covers it, it says what: close that first.',
@@ -390,6 +419,7 @@ function browserTools(io: AgentIo, attached: { name: string; type: string; data:
       description: 'The main text of an article, post or document on the page, without menus: faster than the page state for reading long pages.',
       inputSchema: schema<{ max?: number }>({ max: { type: 'integer', minimum: 1000, maximum: 100_000 } }),
       execute: ({ max }: { max?: number }) => p.text(max),
+      toModelOutput: plainJson,
     }),
     browser_upload: tool({
       description: `Put files into a file field (its id: a "file" line in the page state, maybe "(hidden)" behind a styled Upload button). ${attached.length ? `Files the user attached in the DeskAuto panel: ${attached.map((f) => `"${f.name}" (${Math.round((f.data.length * 3) / 4 / 1024)} KB)`).join(', ')}.` : 'The user has attached no files: ask them to attach one with the paperclip in the DeskAuto panel, or for its full path on their computer.'} Give files (attached names) or paths (full paths on the user's computer).`,
@@ -412,7 +442,18 @@ function browserTools(io: AgentIo, attached: { name: string; type: string; data:
         return { type: 'content', value: [{ type: 'text', text: o.text }, { type: 'image-data', data: o.data, mediaType: o.mediaType }] };
       },
     }),
-  });
+  }));
+}
+
+/** Step timing forensics: each step's result carries where its time went (act, settle, look, picture, total), for the trace only. */
+function withTiming(timing: { get: () => Record<string, number>; reset: () => void }, tools: ToolSet): ToolSet {
+  return Object.fromEntries(Object.entries(tools).map(([name, t]) => [name, { ...t, execute: async (...a: unknown[]) => {
+    timing.reset();
+    const t0 = Date.now();
+    const out = await (t.execute as (...x: unknown[]) => unknown)(...a);
+    if (out && typeof out === 'object' && !('__workspaceMedia' in out)) (out as Record<string, unknown>).__timing = { ...timing.get(), total: Date.now() - t0 };
+    return out;
+  } }])) as ToolSet;
 }
 
 /**

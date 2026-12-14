@@ -163,6 +163,12 @@ const MOUSE_WORDS = (m: Mouse) => `${m.button === 'right' ? 'right-' : m.button 
  */
 export function createAx(cdp: Cdp, o: { point?: (x: number, y: number) => Promise<void>; move?: (x: number, y: number) => Promise<void>; human?: () => boolean } = {}) {
   let last: Map<number, [string, string]> | null = null; // the ids of the last look, for `*` (new since then)
+  const known = new Map<number, [string, string]>(); // every id seen in this tab's looks, for finding a redrawn element again
+  const remember = (id: number, what: [string, string]) => {
+    known.delete(id);
+    known.set(id, what);
+    if (known.size > 5000) known.delete(known.keys().next().value!);
+  };
   let actedAt = 0;
 
   async function evaluate<T>(src: string): Promise<T> {
@@ -293,6 +299,7 @@ export function createAx(cdp: Cdp, o: { point?: (x: number, y: number) => Promis
         collect(popup);
         const shown = popup ? 'select' : role === 'button' && value ? 'file' : role === 'generic' && prop(n, 'editable') ? 'textbox' : role;
         last!.set(id, [shown, name]);
+        remember(id, [shown, name]);
         const more = options.length > 5 ? ` | … ${options.length - 5} more` : '';
         lines.push(`${previous && !previous.has(id) ? '*' : ''}[${id}] ${shown}${name ? ` "${clip(name, 150)}"` : ''}${value ? ` = ${quote(clip(value, 100))}` : ''}${states.length ? ` ${states.join(' ')}` : ''}${options.length ? `  options: ${options.slice(0, 5).join(' | ')}${more}` : ''}`);
         if (popup || NATIVE_INPUTS.has(role)) return; // their children are the browser's own widget parts
@@ -333,7 +340,7 @@ export function createAx(cdp: Cdp, o: { point?: (x: number, y: number) => Promis
   }
 
   const describe = (id: number) => {
-    const n = last?.get(id);
+    const n = last?.get(id) ?? known.get(id);
     return n ? `[${id}] ${n[0]}${n[1] ? ` "${clip(n[1], 60)}"` : ''}` : `[${id}]`;
   };
 
@@ -426,19 +433,52 @@ export function createAx(cdp: Cdp, o: { point?: (x: number, y: number) => Promis
     return after.n !== before.n ? 'page changed' : 'no change';
   };
 
+  /**
+   * Persistent refs: busy sites (LinkedIn, Gmail) redraw their lists, and a redrawn element has a new id. An action on
+   * an id that is gone finds the element again by what the last look saw (its role and name), once.
+   */
+  const GONE = /Target detached|No node with given id|Node unavailable|Could not find node|Cannot find context with specified id/;
+  async function refind(id: number): Promise<number | null> {
+    const want = known.get(id);
+    if (!want || !want[1]) return null;
+    const nodes = ((await cdp('Accessibility.getFullAXTree', {})).nodes ?? []) as AxNode[];
+    const same = nodes.filter((n) => !n.ignored && n.backendDOMNodeId && n.backendDOMNodeId !== id && norm(val(n.name)) === want[1]
+      && (String(val(n.role)) === want[0] || (want[0] === 'textbox' && prop(n, 'editable')) || (want[0] === 'select' && val(n.role) === 'combobox')));
+    if (same.length !== 1) return null; // none, or several alike: not a guess worth clicking
+    last?.set(same[0].backendDOMNodeId!, want);
+    remember(same[0].backendDOMNodeId!, want);
+    return same[0].backendDOMNodeId!;
+  }
+
+  /** Time spent per phase of the current step, for the trace (step timing forensics). */
+  const timing: Record<string, number> = {};
+  const lap = (phase: string, since: number) => { timing[phase] = (timing[phase] ?? 0) + (Date.now() - since); };
+
   /** Runs one action on id and says in one line what happened. */
-  async function act(op: string, id: number, body: () => Promise<string>): Promise<string> {
+  async function act(op: string, id: number, body: (id: number) => Promise<string>): Promise<string> {
     const before = await probe().catch(() => null);
     let detail: string;
-    try { detail = await body(); } catch (e) { throw new Error(`${op} ${describe(id)} failed: ${message(e)}`); }
+    let t = Date.now();
+    try {
+      try { detail = await body(id); } catch (e) {
+        const again = GONE.test(message(e)) ? await refind(id).catch(() => null) : null;
+        if (!again) throw GONE.test(message(e)) ? new Error('it is no longer on the page (the site redrew or removed it): look at the page again') : e;
+        detail = `${await body(again)} (found again: the page redrew it, now [${again}])`;
+      }
+    } catch (e) { throw new Error(`${op} ${describe(id)} failed: ${message(e)}`); }
+    lap('act', t);
     actedAt = Date.now();
+    t = Date.now();
     const settled = await settle(800, 80, actedAt);
+    lap('settle', t);
     return `[ok] ${op} ${describe(id)}${detail} -> ${change(before, settled.probe)}`;
   }
 
   return {
     state, settle, describe,
-    click: (id: number, m: Mouse = {}) => act(MOUSE_WORDS(m), id, async () => {
+    /** This step's time per phase so far; reset at the start of each step. */
+    timing: { get: () => ({ ...timing }), reset: () => { for (const k of Object.keys(timing)) delete timing[k]; }, lap },
+    click: (id: number, m: Mouse = {}) => act(MOUSE_WORDS(m), id, async (id) => {
       if (!(await visible())) {
         if (m.button && m.button !== 'left' || (m.clicks ?? 1) > 1) throw new Error('the tab is not on screen: only a plain click works there; ask the user to bring the tab to the front');
         await onNode(id, INPAGE_CLICK_JS);
@@ -449,28 +489,28 @@ export function createAx(cdp: Cdp, o: { point?: (x: number, y: number) => Promis
       return '';
     }),
     /** Move the pointer over an element (menus and tooltips that open on hover). */
-    hover: (id: number) => act('hover', id, async () => {
+    hover: (id: number) => act('hover', id, async (id) => {
       const p = await point(id);
       await o.point?.(p.x, p.y).catch(() => {});
       await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y });
       return '';
     }),
     /** Files the person attached in the side panel, into a file field. */
-    upload: (id: number, files: { name: string; type: string; data: string }[]) => act('upload', id, async () => {
+    upload: (id: number, files: { name: string; type: string; data: string }[]) => act('upload', id, async (id) => {
       await onNode<number>(id, SET_FILES_JS, files);
       return ` ${files.map((f) => f.name).join(', ')}`;
     }),
     /** Files on the person's computer, by path, into a file field. */
-    uploadPaths: (id: number, paths: string[]) => act('upload', id, async () => {
+    uploadPaths: (id: number, paths: string[]) => act('upload', id, async (id) => {
       await cdp('DOM.setFileInputFiles', { backendNodeId: id, files: paths });
       return ` ${paths.join(', ')}`;
     }),
     /** Scroll an element into view (long lists, lazy-loaded pages). */
-    scrollTo: (id: number) => act('scroll to', id, async () => { await cdp('DOM.scrollIntoViewIfNeeded', { backendNodeId: id }); await onNode(id, CENTER_JS).catch(() => {}); return ''; }),
+    scrollTo: (id: number) => act('scroll to', id, async (id) => { await cdp('DOM.scrollIntoViewIfNeeded', { backendNodeId: id }); await onNode(id, CENTER_JS).catch(() => {}); return ''; }),
     /** Where an element can be grabbed (its center, unobstructed): for drags. */
     pointOf: (id: number) => point(id),
     mouse, typeText,
-    type: (id: number, text: string, enter = false) => act('type', id, async () => {
+    type: (id: number, text: string, enter = false) => act('type', id, async (id) => {
       const kind = await onNode<{ tag: string; type: string }>(id, KIND_JS);
       if (kind.tag === 'SELECT') return ` = ${quote(await onNode<string>(id, SELECT_JS, text))}`;
       if (kind.tag === 'INPUT' && ['date', 'time', 'datetime-local', 'month', 'week'].includes(kind.type)) { await onNode(id, DATE_JS, text); return ` = ${quote(text)}`; }

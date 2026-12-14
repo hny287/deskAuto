@@ -130,6 +130,22 @@ describe("a step's picture, for the chat", () => {
   });
 });
 
+describe('step timing forensics', () => {
+  it('a step’s timing goes into the step, not into its summary', async () => {
+    const stream = chromeRun(session(), { model: model() as never, instructions: '', text: 'x', abort: new AbortController().signal });
+    const runId = sent.at(-1)!.runId;
+    relay.onAgent!('sh1', 'u1', { type: 'agent-part', runId, part: { type: 'tool-result', toolCallId: 't1', toolName: 'browser_click', output: { line: '[ok] click', __timing: { act: 300, settle: 90, total: 600 }, __view: 'AAAA' } } });
+    relay.onAgent!('sh1', 'u1', { type: 'agent-part', runId, part: { type: 'tool-result', toolCallId: 't2', toolName: 'browser_find', output: { matches: 'x', __timing: { total: 40 } } } });
+    relay.onAgent!('sh1', 'u1', { type: 'agent-end', runId, messages: [] });
+    const [a, b] = await readAll(stream as never);
+    expect(a.payload?.timing).toEqual({ act: 300, settle: 90, total: 600 });
+    expect(JSON.stringify(a.payload?.result)).not.toContain('__timing');
+    expect(b.payload).toMatchObject({ timing: { total: 40 }, result: { matches: 'x' } });
+    const { mapChunk } = await import('../lib/runs');
+    expect(mapChunk(b as never, { step: 0, saveImage: () => 'i' })).toMatchObject({ type: 'tool_result', timing: { total: 40 } });
+  });
+});
+
 describe('a model that ends its turn without a reply', () => {
   it('says so instead of showing nothing (a refusal, or an empty answer)', async () => {
     for (const [finishReason, rawFinishReason, want] of [['content-filter', 'refusal', /declined/], ['stop', 'end_turn', /without a reply/]] as const) {

@@ -84,13 +84,17 @@ function toChunk(p: Msg): Chunk | null {
     case 'reasoning-delta': return { type: 'reasoning-delta', payload: { text: p.text } };
     case 'tool-call': return { type: 'tool-call', payload: { toolCallId: p.toolCallId, toolName: p.toolName, args: p.input ?? {} } };
     case 'tool-result': {
-      // a picture of the tab after the step (the extension never sends it to the model): the step's screenshot in the chat
-      const o = p.output as Record<string, unknown> | undefined;
+      // the step's timing (where its time went) goes into the step; a picture of the tab after it (never sent to the
+      // model) becomes the step's screenshot in the chat
+      let o = p.output as Record<string, unknown> | undefined;
+      let timing: unknown;
+      if (o && typeof o === 'object' && '__timing' in o) { const { __timing, ...rest } = o; timing = __timing; o = rest; }
+      const extra = timing && typeof timing === 'object' ? { timing } : {};
       if (o && typeof o === 'object' && typeof o.__view === 'string') {
         const { __view: data, ...rest } = o;
-        return { type: 'tool-result', payload: { toolCallId: p.toolCallId, result: { __workspaceMedia: true, text: JSON.stringify(rest), mediaType: 'image/jpeg', data } } };
+        return { type: 'tool-result', payload: { toolCallId: p.toolCallId, result: { __workspaceMedia: true, text: JSON.stringify(rest), mediaType: 'image/jpeg', data }, ...extra } };
       }
-      return { type: 'tool-result', payload: { toolCallId: p.toolCallId, result: p.output } };
+      return { type: 'tool-result', payload: { toolCallId: p.toolCallId, result: o, ...extra } };
     }
     case 'tool-error': return { type: 'tool-error', payload: { toolCallId: p.toolCallId, error: p.error } };
     case 'finish-step': return { type: 'step-finish', payload: { usage: p.usage, stepResult: { reason: p.finishReason } } };
