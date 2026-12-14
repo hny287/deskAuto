@@ -47,6 +47,7 @@ export function createExtRelay({ userForKey, port, host = '127.0.0.1', requestMs
     shares.delete(s.shareId);
     for (const [k, v] of secrets) if (v.shareId === s.shareId) secrets.delete(k);
     closeCdp(s, reason);
+    relay.onEnd?.(s.shareId, reason);
   }
   function settle(id, err, shareId) {
     const r = requests.get(id);
@@ -93,6 +94,10 @@ export function createExtRelay({ userForKey, port, host = '127.0.0.1', requestMs
         case 'cdp':
           if (typeof m.data?.id === 'number') ext.share?.pending?.delete(m.data.id);
           if (ext.share?.cdp?.readyState === 1) ext.share.cdp.send(JSON.stringify(m.data));
+          return;
+        default:
+          // the agent running in the extension (lib/ext-agent.ts): its model calls, tool calls and progress
+          if (typeof m.type === 'string' && m.type.startsWith('agent-') && ext.share) relay.onAgent?.(ext.share.shareId, ext.userId, m);
           return;
         case 'share-answer': {
           const r = requests.get(m.requestId);
@@ -175,6 +180,19 @@ export function createExtRelay({ userForKey, port, host = '127.0.0.1', requestMs
     },
 
     reason: (shareId) => reasons.get(shareId),
+
+    /** Send a message to the extension that shares this tab (false when it is not shared, or not this person's). */
+    toShare(userId, shareId, m) {
+      const ext = shares.get(shareId);
+      if (!ext?.share || ext.userId !== userId || ext.ws.readyState !== 1) return false;
+      send(ext.ws, m);
+      return true;
+    },
+    /** Set by lib/ext-agent.ts: (shareId, userId, message) for agent-* messages, and (shareId, reason) when a share ends. */
+    /** @type {((shareId: string, userId: string, m: { type: string } & Record<string, unknown>) => void) | undefined} */
+    onAgent: undefined,
+    /** @type {((shareId: string, reason: string) => void) | undefined} */
+    onEnd: undefined,
 
     revoked(keyHash) {
       for (const e of exts) if (e.keyHash === keyHash) e.ws.close(4401, 'Key revoked.');

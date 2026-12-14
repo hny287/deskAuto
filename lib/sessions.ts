@@ -41,6 +41,8 @@ export type Session = {
   screenshots: Map<string, Buffer>;
   lastActiveAt: number;
   run?: { abort: AbortController; startedAt: number };
+  /** Your Chrome: the conversation so far (AI SDK messages), for the agent loop that runs in the extension (lib/ext-agent.ts). */
+  chromeMessages?: unknown[];
   /** extra instructions for this session, editable between runs */
   instructions?: string;
   /** when the agent involves the user */

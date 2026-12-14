@@ -11,6 +11,7 @@
 import { createRouter } from './router.js';
 import { pickRequestTab, shareable } from './tabs.js';
 import { BEAT, OVERLAY, OVERLAY_OFF } from './overlay.js';
+import { createAgentRunner } from './panel/agent.js'; // built from src/agent.ts by `pnpm build`
 
 const PING_MS = 20_000;
 const REQUEST_MS = 60_000;
@@ -39,6 +40,17 @@ const view = () => ({ address: st.address, status: st.status, error: st.error, s
 const publish = () => chrome.runtime.sendMessage({ type: 'state', state: view() }).catch(() => {}); // no panel open is fine
 const send = (m) => { if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); };
 
+// The agent loop for a task in the shared tab (src/agent.ts): it acts on the tab directly through chrome.debugger.
+const agent = createAgentRunner({
+  send,
+  cdp: (method, params) => {
+    if (!st.share) return Promise.reject(new Error('The tab is no longer shared.'));
+    return chrome.debugger.sendCommand({ tabId: st.share.tabId }, method, params);
+  },
+  attach: async () => { if (!(await attach())) throw new Error(st.error || 'DeskAuto could not attach to your tab.'); },
+  detach: () => dropDebugger(),
+});
+
 // ---- the socket ----
 
 function connect() {
@@ -57,12 +69,14 @@ function connect() {
     try { m = JSON.parse(e.data); } catch { return; }
     // the agent's instructions never wait behind anything: a slow step in attach used to hold up every one of them
     if (m.type === 'cdp') { if (router) void router.handle(m.data); else queue.push(m.data); return; }
+    if (typeof m.type === 'string' && m.type.startsWith('agent-')) { agent.onMessage(m); return; } // the agent loop, here in Chrome
     inbox = inbox.then(() => onServer(m)).catch(() => {});
   };
   sock.onclose = (e) => {
     if (ws !== sock) return;
     ws = null;
     clearInterval(pinger);
+    agent.stopAll();
     void dropDebugger();
     if (e.code === 4401) { // the key is gone (revoked, or the person disabled): sign in again
       st.status = 'signed-out'; st.error = 'Signed out: connect again.'; st.key = ''; st.share = null;
@@ -131,9 +145,11 @@ async function unshare() {
 
 // ---- the debugger, only while a task is connected ----
 
+/** Attach the debugger to the shared tab (the halo and pill show). True when attached; else the server is told why. */
 async function attach() {
   const s = st.share;
-  if (!s) return send({ type: 'detached', reason: 'not shared' });
+  if (!s) { send({ type: 'detached', reason: 'not shared' }); return false; }
+  if (router) return true; // already attached
   try {
     const target = (await chrome.debugger.getTargets()).find((t) => t.tabId === s.tabId);
     if (!target) throw new Error('The tab is gone.');
@@ -152,9 +168,12 @@ async function attach() {
     publish();
     // extras on the side: if one of them never finishes, the task still runs
     void keepDrawn(s.tabId).catch(() => {}).then(() => showOverlay(s.tabId));
+    return true;
   } catch (e) {
     queue = [];
-    send({ type: 'detached', reason: e instanceof Error ? e.message : String(e) });
+    st.error = e instanceof Error ? e.message : String(e);
+    send({ type: 'detached', reason: st.error });
+    return false;
   }
 }
 

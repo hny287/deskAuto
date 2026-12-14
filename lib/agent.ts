@@ -43,7 +43,7 @@ async function writeIntoDesktop(session: Session, path: string, text: string) {
   }
 }
 
-function notebookTools(session: Session) {
+export function notebookTools(session: Session) {
   return {
     notebook_update: createTool({
       id: 'notebook_update',

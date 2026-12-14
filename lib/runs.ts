@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { buildAgent } from './agent';
+import { buildAgent, runInstructions } from './agent';
+import { chromeRun } from './ext-agent';
+import { resolveModel } from './providers/configs';
 import { closeBrowser } from './tools/browser';
 import { HttpError } from './http';
 import { getSession, killSession, sessionKindForSkills, setStatus, type Session } from './sessions';
@@ -67,6 +69,12 @@ export function mapChunk(chunk: Chunk, ctx: Ctx): NewEvent | null {
   }
 }
 
+// Claude signs thinking against everything before it; we trim old screenshots and outputs,
+// so let the API drop blocks whose history changed instead of rejecting the request.
+// display 'summarized': Claude's reasoning comes back as readable summaries (for the trace); same cost.
+// cacheControl: automatic prompt caching of the conversation (the breakpoint moves forward each step).
+const PROVIDER_OPTIONS = { anthropic: { cacheControl: { type: 'ephemeral' }, thinking: { type: 'adaptive', display: 'summarized', blockBinding: { prefixMismatchBehavior: 'drop_block' } } } } as const;
+
 const MAX_SCREENSHOTS = 50;
 function saver(s: Session) {
   return (png: Buffer) => {
@@ -113,21 +121,26 @@ export async function startRun(sessionId: string, text: string, o: { goal?: stri
     ({ text, added } = await attachSkills(s, text));
     const preset = (await getPreset(s.presetId)) ?? (await defaultPreset());
     budgets = { ...preset?.budgets, steps: preset?.budgets?.steps ?? (Number(process.env.MAX_STEPS) || undefined) };
-    const agent = await buildAgent(s, preset);
-    // The desktop may have been closed while the agent was being built: never bring a closed run back.
-    if (abort.signal.aborted || getSession(s.id) !== s) throw new HttpError(409, 'The desktop was closed before the run started.');
-    const maxSteps = budgets.steps ?? Number.MAX_SAFE_INTEGER; // no limit unless a budget is set
-    const out = await agent.stream(text, {
-      memory: { thread: s.id, resource: resourceFor(s.userId, s.profile) },
-      maxSteps,
-      abortSignal: abort.signal,
-      // Claude signs thinking against everything before it; we trim old screenshots and outputs,
-      // so let the API drop blocks whose history changed instead of rejecting the request.
-      // display 'summarized': Claude's reasoning comes back as readable summaries (for the trace); same cost.
-      // cacheControl: automatic prompt caching of the conversation (the breakpoint moves forward each step).
-      providerOptions: { anthropic: { cacheControl: { type: 'ephemeral' }, thinking: { type: 'adaptive', display: 'summarized', blockBinding: { prefixMismatchBehavior: 'drop_block' } } } },
-    });
-    stream = (out as unknown as { fullStream: ReadableStream<Chunk> }).fullStream;
+    const closed = () => abort.signal.aborted || getSession(s.id) !== s;
+    if (s.browserId?.startsWith('ext:')) {
+      // Your Chrome: the agent loop runs in the extension, next to the tab (lib/ext-agent.ts); the model stays here.
+      const { config, model } = await resolveModel('agent', { configId: s.modelConfigId, preset });
+      s.model = `${config.provider}:${config.model}`;
+      const instructions = await runInstructions(s, preset);
+      if (closed()) throw new HttpError(409, 'The desktop was closed before the run started.');
+      stream = chromeRun(s, { model: model as never, instructions, text, abort: abort.signal, maxSteps: budgets.steps, providerOptions: PROVIDER_OPTIONS });
+    } else {
+      const agent = await buildAgent(s, preset);
+      // The desktop may have been closed while the agent was being built: never bring a closed run back.
+      if (closed()) throw new HttpError(409, 'The desktop was closed before the run started.');
+      const out = await agent.stream(text, {
+        memory: { thread: s.id, resource: resourceFor(s.userId, s.profile) },
+        maxSteps: budgets.steps ?? Number.MAX_SAFE_INTEGER, // no limit unless a budget is set
+        abortSignal: abort.signal,
+        providerOptions: PROVIDER_OPTIONS,
+      });
+      stream = (out as unknown as { fullStream: ReadableStream<Chunk> }).fullStream;
+    }
     await saveRun({
       sessionId: s.id, userId: s.userId ?? null, title: s.title, profile: s.profile ?? null, presetId: s.presetId ?? null,
       modelConfigId: s.modelConfigId ?? null, goal: o.goal ?? text, status: 'running', steps: 0,

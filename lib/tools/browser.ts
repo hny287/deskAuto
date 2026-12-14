@@ -6,59 +6,15 @@ import { createTool } from '@mastra/core/tools';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { z } from 'zod';
 import type { DockerDesktopSandbox } from '../sandbox/docker';
+import { clickInPage, describeChange, fillInPage, formatElements, pointInPage, resolveInPage, settleInPage, snapshotInPage, watchInPage } from './in-page';
+export { formatElements, type Element } from './in-page';
 
-export type Element = { ref: string; role: string; name: string; value?: string };
 /** cdp: the session's browser (desktopCdp for a desktop, CloudBrowser.get for a browser-only session). */
 /** yours: a tab shared from the person's own Chrome: never pulled to the front, they may be using another tab. */
 type Owner = { id: string; cdp: () => Promise<Browser>; onSensitive?: (value: string) => Promise<void>; viewport?: Viewport; yours?: boolean };
 export type Viewport = { width: number; height: number };
 type Conn = { browser: Browser; active?: Page };
 
-const NAME_MAX = 100;
-
-/** One line per element: `e3 textbox "Email" value="ana@example.com"`. */
-export function formatElements(els: Element[]): string {
-  if (!els.length) return '(no interactive elements)';
-  return els.map((e) => {
-    const name = e.name.length > NAME_MAX ? `${e.name.slice(0, NAME_MAX)}…` : e.name;
-    return [e.ref, e.role, name && `"${name}"`, e.value !== undefined && `value="${e.value.slice(0, 60)}"`].filter(Boolean).join(' ');
-  }).join('\n');
-}
-
-// Runs in the page: tag visible interactive elements with data-cua-ref and describe them.
-function snapshotInPage(maxChars: number) {
-  const sel = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=option],[contenteditable=true]';
-  document.querySelectorAll('[data-cua-ref]').forEach((e) => e.removeAttribute('data-cua-ref'));
-  const shown = (e: HTMLElement) => {
-    const r = e.getBoundingClientRect(); const st = getComputedStyle(e);
-    return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none';
-  };
-  const describe = (e: HTMLElement) => {
-    const tag = e.tagName.toLowerCase();
-    const type = (e.getAttribute('type') ?? '').toLowerCase();
-    const role = e.getAttribute('role')
-      ?? (tag === 'a' ? 'link' : tag === 'button' || ['button', 'submit', 'reset'].includes(type) ? 'button'
-        : tag === 'select' ? 'combobox' : type === 'checkbox' ? 'checkbox' : type === 'radio' ? 'radio'
-        : tag === 'input' || tag === 'textarea' ? 'textbox' : tag);
-    const input = e as HTMLInputElement;
-    const name = (e.getAttribute('aria-label') ?? input.labels?.[0]?.innerText ?? e.innerText?.trim() ?? '')
-      || e.getAttribute('placeholder') || e.getAttribute('title') || e.getAttribute('name') || '';
-    const value = ['input', 'textarea', 'select'].includes(tag) && type !== 'password' && input.value ? input.value : undefined;
-    return { role, name: name.replace(/\s+/g, ' ').trim(), value };
-  };
-  const visible = [...document.querySelectorAll<HTMLElement>(sel)].filter(shown).slice(0, 300);
-  const elements = visible.map((e, i) => {
-    const ref = `e${i + 1}`;
-    e.setAttribute('data-cua-ref', ref);
-    return { ref, ...describe(e) };
-  });
-  // Kept in the page so a click can find an element again after the site redraws it (lib/tools/browser.ts resolveRef).
-  const w = window as unknown as { __cuaFind?: unknown; __cuaRefs?: Record<string, { role: string; name: string }> };
-  w.__cuaRefs = Object.fromEntries(elements.map((e) => [e.ref, { role: e.role, name: e.name }]));
-  w.__cuaFind = (want: { role: string; name: string }) =>
-    [...document.querySelectorAll<HTMLElement>(sel)].filter(shown).find((e) => { const d = describe(e); return d.role === want.role && d.name === want.name; });
-  return { text: (document.body?.innerText ?? '').slice(0, maxChars), elements };
-}
 
 const g = globalThis as typeof globalThis & { __cuaBrowsers?: Map<string, Promise<Conn>> };
 const conns = (g.__cuaBrowsers ??= new Map());
@@ -177,106 +133,7 @@ const tabHidden = (page: Page) => page.evaluate(() => {
  * browser_read never sees it. Best effort: a page that refuses it changes nothing.
  */
 async function pointAt(page: Page, ref: string): Promise<void> {
-  await byRef(page, ref).evaluate(async (node) => {
-    const e = node as HTMLElement;
-    e.scrollIntoView({ block: 'center', inline: 'center' });
-    const r = e.getBoundingClientRect();
-    const x = r.left + r.width / 2, y = r.top + r.height / 2;
-    let host = document.querySelector('deskauto-cursor') as HTMLElement | null;
-    if (!host) {
-      host = document.createElement('deskauto-cursor');
-      host.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;left:50vw;top:50vh;transition:left .35s ease,top .35s ease;width:0;height:0';
-      // Built node by node, not with innerHTML: sites that enforce Trusted Types (Instagram, Facebook) refuse HTML strings.
-      const root = host.attachShadow({ mode: 'open' });
-      const style = document.createElement('style');
-      style.textContent = 'svg{position:absolute;left:-3px;top:-2px;width:22px;height:22px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}'
-        + 'i{position:absolute;left:-14px;top:-14px;width:28px;height:28px;border-radius:50%;border:2px solid #ff8a4c;opacity:0}'
-        + 'i.go{animation:r .45s ease-out}@keyframes r{from{transform:scale(.3);opacity:1}to{transform:scale(1.4);opacity:0}}';
-      const ns = 'http://www.w3.org/2000/svg';
-      const svg = document.createElementNS(ns, 'svg');
-      svg.setAttribute('viewBox', '0 0 24 24');
-      const path = document.createElementNS(ns, 'path');
-      for (const [k, v] of [['d', 'M3 2l7 19 2.6-7.6L20 11z'], ['fill', '#ff8a4c'], ['stroke', '#fff'], ['stroke-width', '1.5'], ['stroke-linejoin', 'round']]) path.setAttribute(k, v);
-      svg.appendChild(path);
-      root.append(style, svg, document.createElement('i'));
-      document.documentElement.appendChild(host);
-    }
-    host.style.left = `${x}px`;
-    host.style.top = `${y}px`;
-    await new Promise((ok) => setTimeout(ok, 380)); // let the glide land before the click
-    const ring = host.shadowRoot?.querySelector('i');
-    ring?.classList.remove('go'); void ring?.getBoundingClientRect(); ring?.classList.add('go');
-  }, undefined, { timeout: 3_000 }).catch(() => {});
-}
-
-// Runs in the page: watch what changes (a MutationObserver) from just before an action. Ticking numbers (clocks,
-// counters) and DeskAuto's own cursor and halo are ignored; elements the site redraws get their refs back.
-function watchInPage() {
-  type W = { __cuaWatch?: { obs: MutationObserver; last: number; added: number; removed: number; text: number; dialogs: string[]; url: string; title: string };
-    __cuaRefs?: Record<string, { role: string; name: string }>; __cuaFind?: (w: { role: string; name: string }) => HTMLElement | undefined };
-  const w = window as unknown as W;
-  w.__cuaWatch?.obs.disconnect();
-  const DIALOG = '[role=dialog],[role=alertdialog],dialog[open],[aria-modal=true]';
-  const ours = (n: Node | null) => !!(n instanceof globalThis.Element ? n : n?.parentElement)?.closest('deskauto-cursor,deskauto-halo,head');
-  const label = (e: globalThis.Element) => (e.getAttribute('aria-label') || e.querySelector('h1,h2,h3,[role=heading]')?.textContent || e.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60);
-  const digitless = (t: string | null) => (t ?? '').replace(/\d+/g, '').trim();
-  const st = { obs: null as unknown as MutationObserver, last: Date.now(), added: 0, removed: 0, text: 0, dialogs: [] as string[], url: location.href, title: document.title };
-  st.obs = new MutationObserver((list) => {
-    let changed = false, lostRefs = false;
-    for (const m of list) {
-      if (ours(m.target)) continue;
-      if (m.type === 'characterData') {
-        if (digitless(m.oldValue) !== digitless(m.target.nodeValue)) { st.text++; changed = true; }
-      } else if (m.type === 'attributes') {
-        const t = m.target as globalThis.Element;
-        if (t.matches(DIALOG) && !st.dialogs.includes(label(t))) st.dialogs.push(label(t));
-        changed = true;
-      } else {
-        const added = [...m.addedNodes].filter((n) => !ours(n)), removed = [...m.removedNodes];
-        if (added.every((n) => n.nodeType === 3) && removed.every((n) => n.nodeType === 3)) { // text swapped: a clock?
-          if (added.map((n) => digitless(n.textContent)).join() !== removed.map((n) => digitless(n.textContent)).join()) { st.text++; changed = true; }
-          continue;
-        }
-        for (const n of added) if (n instanceof Element) {
-          st.added++; changed = true;
-          const d = n.matches(DIALOG) ? n : n.querySelector(DIALOG);
-          if (d && !st.dialogs.includes(label(d))) st.dialogs.push(label(d));
-        }
-        for (const n of removed) if (n instanceof Element) {
-          st.removed++; changed = true;
-          if (n.matches('[data-cua-ref]') || n.querySelector('[data-cua-ref]')) lostRefs = true;
-        }
-      }
-    }
-    if (changed) st.last = Date.now();
-    if (lostRefs && w.__cuaRefs && w.__cuaFind) { // the site redrew elements the agent read: give them their refs back
-      for (const [ref, want] of Object.entries(w.__cuaRefs)) {
-        if (document.querySelector(`[data-cua-ref="${ref}"]`)) continue;
-        w.__cuaFind(want)?.setAttribute('data-cua-ref', ref);
-      }
-    }
-  });
-  st.obs.observe(document, { subtree: true, childList: true, characterData: true, characterDataOldValue: true, attributes: true, attributeFilter: ['open', 'hidden', 'aria-hidden', 'aria-modal'] });
-  w.__cuaWatch = st;
-}
-
-// Runs in the page: wait until it has been quiet a moment (or a cap), then say what changed.
-function settleInPage(o: { quiet: number; max: number }) {
-  type St = { obs: MutationObserver; last: number; added: number; removed: number; text: number; dialogs: string[]; url: string; title: string };
-  const st = (window as unknown as { __cuaWatch?: St }).__cuaWatch;
-  if (!st) return Promise.resolve(null); // a new document: the click went to another page
-  const t0 = Date.now();
-  return new Promise<{ added: number; removed: number; text: number; dialogs: string[]; urlChanged: string | null; title: string | null }>((done) => {
-    const tick = () => {
-      const now = Date.now();
-      if (now - st.last >= o.quiet || now - t0 >= o.max) {
-        st.obs.disconnect();
-        done({ added: st.added, removed: st.removed, text: st.text, dialogs: st.dialogs,
-          urlChanged: location.href !== st.url ? location.href : null, title: document.title !== st.title ? document.title : null });
-      } else setTimeout(tick, 50);
-    };
-    tick();
-  });
+  await Promise.race([page.evaluate(pointInPage, ref), new Promise((ok) => setTimeout(ok, 3_000))]).catch(() => {});
 }
 
 const QUIET_MS = 500, SETTLE_MAX_MS = 4000;
@@ -287,17 +144,8 @@ const startWatch = (page: Page) => page.evaluate(watchInPage).catch(() => {});
 /** After an action: wait until the page is quiet, then what changed, in a line the agent can act on. */
 async function whatChanged(page: Page): Promise<string> {
   const r = await page.evaluate(settleInPage, { quiet: QUIET_MS, max: SETTLE_MAX_MS }).catch(() => null);
-  if (!r) { // another page loaded (the observer went with the old one)
-    await settle(page);
-    return `Opened “${await page.title().catch(() => '')}” (${page.url()}).`;
-  }
-  const parts: string[] = [];
-  if (r.dialogs.length) parts.push(`A dialog opened: ${r.dialogs.filter(Boolean).join('; ') || 'untitled'}.`);
-  if (r.urlChanged) parts.push(`The address is now ${r.urlChanged}.`);
-  if (r.title) parts.push(`The page title is now “${r.title}”.`);
-  if (r.added || r.removed) parts.push(`${r.added} elements added, ${r.removed} removed.`);
-  else if (r.text && !parts.length) parts.push('Some text on the page changed.');
-  return parts.length ? parts.join(' ') : 'Nothing changed on the page.';
+  if (!r) await settle(page); // another page loaded (the observer went with the old one)
+  return describeChange(r, r ? undefined : { title: await page.title().catch(() => ''), url: page.url() });
 }
 
 /** Read the page: its text and interactive elements, each tagged with a ref. */
@@ -309,15 +157,7 @@ export const readPage = (page: Page, maxChars: number) => page.evaluate(snapshot
  * at once instead of waiting.
  */
 async function resolveRef(page: Page, ref: string): Promise<void> {
-  const found = await page.evaluate((r) => {
-    if (document.querySelector(`[data-cua-ref="${r}"]`)) return true;
-    const w = window as unknown as { __cuaFind?: (want: { role: string; name: string }) => HTMLElement | undefined; __cuaRefs?: Record<string, { role: string; name: string }> };
-    const want = w.__cuaRefs?.[r];
-    const e = want && w.__cuaFind?.(want);
-    if (!e) return false;
-    e.setAttribute('data-cua-ref', r);
-    return true;
-  }, ref.replace(/[^\w-]/g, '')).catch(() => true); // the page cannot answer: let the click itself report
+  const found = await page.evaluate(resolveInPage, ref.replace(/[^\w-]/g, '')).catch(() => true); // the page cannot answer: let the click itself report
   if (!found) throw new Error(`Element ${ref} is no longer on the page: read the page again.`);
 }
 
@@ -332,16 +172,7 @@ export async function clickRef(page: Page, ref: string): Promise<{ inPage: boole
     return { inPage: false, change: await whatChanged(page) };
   }
   await startWatch(page);
-  await el.evaluate((node) => {
-    const e = node as HTMLElement;
-    e.scrollIntoView({ block: 'center' });
-    e.focus?.();
-    // pointer and mouse events first: many sites (React and others) listen for those, not only for click
-    for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
-      e.dispatchEvent(new (t.startsWith('pointer') ? PointerEvent : MouseEvent)(t, { bubbles: true, cancelable: true, view: window }));
-    }
-    e.click();
-  }, undefined, { timeout: 10_000 });
+  await page.evaluate(clickInPage, ref.replace(/[^\w-]/g, ''));
   return { inPage: true, change: await whatChanged(page) };
 }
 
@@ -357,26 +188,7 @@ export async function fillRef(page: Page, ref: string, text: string, o: { submit
     return { inPage: false, change: await whatChanged(page) };
   }
   await startWatch(page);
-  await el.evaluate((node, a) => {
-    const e = node as HTMLInputElement | HTMLTextAreaElement | HTMLElement;
-    e.focus();
-    if (e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement) {
-      // the prototype's setter, so frameworks that track the value (React) see the change
-      const proto = e instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
-      Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(e, a.text);
-    } else if (e.isContentEditable) {
-      e.textContent = a.text;
-    }
-    e.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: a.text }));
-    e.dispatchEvent(new Event('change', { bubbles: true }));
-    if (a.submit) {
-      const enter = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true };
-      const go = e.dispatchEvent(new KeyboardEvent('keydown', enter));
-      e.dispatchEvent(new KeyboardEvent('keyup', enter));
-      const form = (e as HTMLInputElement).form;
-      if (go && form) form.requestSubmit();
-    }
-  }, { text, submit: !!o.submit }, { timeout: 10_000 });
+  await page.evaluate(fillInPage, { ref: ref.replace(/[^\w-]/g, ''), text, submit: !!o.submit });
   return { inPage: true, change: await whatChanged(page) };
 }
 

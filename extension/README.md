@@ -44,11 +44,15 @@ The side panel is React, bundled from the dashboard's components: `pnpm build` (
 
 ## How it works
 
-The extension keeps a WebSocket to `‹your DeskAuto›/ext/connect` while signed in (its key is the first message,
-never in a URL). While a task runs, it attaches `chrome.debugger` to the shared tab and relays the Chrome DevTools
-Protocol to DeskAuto, whose agent drives the tab with its usual Playwright-based browser tools (`router.js` presents
-the one tab as a whole browser). The side panel's chat is DeskAuto's `/ext/panel` page, signed in with a scoped token from `/api/ext/panel-token`.
-Design: `docs/superpowers/specs/2026-12-14-chrome-extension-design.md`.
+- **The agent loop runs here, in the extension** (`src/agent.ts`, bundled to `panel/agent.js`), next to the tab. It
+  reads, clicks, types, scrolls and navigates through `chrome.debugger` directly: one DevTools command per action,
+  each with a time limit, no Playwright. After each click or typing step it waits for the page to settle and says what
+  changed.
+- **The model stays on your DeskAuto.** Each model call goes over the extension's WebSocket to your server, which makes
+  it with the session's model and keys and streams the answer back. Keys never reach the browser.
+- **The session stays on your DeskAuto**: instructions and skills come from it, `ask_user` and the notebook run there,
+  and every step, cost and answer is saved there, so the task shows in Sessions like any other.
+- The socket: `/ext/connect` on your server, the API key as its first message (never in a URL), a ping every 20 s.
 
 ## Manual checklist
 

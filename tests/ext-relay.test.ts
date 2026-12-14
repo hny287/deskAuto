@@ -308,3 +308,44 @@ describe.skipIf(!chromePath)('Playwright through the relay into a real tab', () 
     expect(relay.reason(id)).toBe('Your Chrome went away.');
   }, 20_000);
 });
+
+describe('the agent running in the extension', () => {
+  it('messages reach the extension that shares the tab, and only for its owner', async () => {
+    const e = fakeExtension('dka_good');
+    await e.ready();
+    const id = await e.share();
+    expect(relay.toShare('u2', id, { type: 'agent-run' })).toBe(false);
+    expect(relay.toShare('u1', 'no-such-share', { type: 'agent-run' })).toBe(false);
+    expect(relay.toShare('u1', id, { type: 'agent-run', runId: 'r1' })).toBe(true);
+    await until(() => e.seen.some((m) => m.type === 'agent-run' && m.runId === 'r1'));
+  });
+
+  it('agent-* messages from the extension are handed on with its share and person; others are not', async () => {
+    const got: unknown[] = [];
+    relay.onAgent = (shareId: string, userId: string, m: Msg) => { got.push([shareId, userId, m.type]); };
+    try {
+      const e = fakeExtension('dka_good');
+      await e.ready();
+      e.send({ type: 'agent-part', runId: 'r1' }); // not sharing yet: dropped
+      const id = await e.share();
+      e.send({ type: 'agent-part', runId: 'r1' });
+      e.send({ type: 'something-else' });
+      await until(() => got.length > 0);
+      await new Promise((r) => setTimeout(r, 50));
+      expect(got).toEqual([[id, 'u1', 'agent-part']]);
+    } finally { relay.onAgent = undefined; }
+  });
+
+  it('a share that ends is reported with its reason', async () => {
+    const ended: unknown[] = [];
+    relay.onEnd = (shareId: string, reason: string) => { ended.push([shareId, reason]); };
+    try {
+      const e = fakeExtension('dka_good');
+      await e.ready();
+      const id = await e.share();
+      e.send({ type: 'unshare', reason: 'taken-back' });
+      await until(() => ended.some((x) => (x as string[])[0] === id));
+      expect(ended.filter((x) => (x as string[])[0] === id)).toEqual([[id, 'You took your Chrome tab back.']]);
+    } finally { relay.onEnd = undefined; }
+  });
+});

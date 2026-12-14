@@ -164,7 +164,8 @@ pnpm build && pnpm start # http://127.0.0.1:3000`}</Code>
       <H>How it works</H>
       <L items={[
         <>While signed in, the extension keeps a WebSocket to <C>/ext/connect</C> on your server (its key is the first message, never in a URL), pings every 20 s and reconnects on its own.</>,
-        'Only while a task runs does it attach chrome.debugger to the shared tab and relay the Chrome DevTools Protocol. The server’s relay gives the agent’s Playwright a one-time, loopback-only address for that tab, so the agent’s browser tools work unchanged.',
+        'The agent loop runs in the extension, next to the tab: only while a task runs does it attach chrome.debugger, and it reads, clicks and types with direct DevTools commands (no Playwright), each with a time limit.',
+        'The model stays on your server: each model call goes over the WebSocket to DeskAuto, which makes it with the session’s model and keys and streams the answer back. Keys never reach the browser; the session, its steps and costs are saved on your server.',
         <>The side panel is built into the extension (<C>pnpm build</C> bundles it from the dashboard’s components) and talks to your DeskAuto with a 12-hour token from <C>/api/ext/panel-token</C> that only works for this chat; revoking the key ends it at once.</>,
         <>Behind a reverse proxy, forward WebSocket upgrades for <C>/ext/connect</C> (nginx: <C>proxy_set_header Upgrade $http_upgrade</C>). The DevTools endpoint refuses anything that came through a proxy.</>,
       ]} />

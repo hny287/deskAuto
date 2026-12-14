@@ -21,7 +21,15 @@ await build({
   logLevel: 'warning',
 });
 
+// the agent loop for Your Chrome, imported by the service worker (extension/background.js)
+await build({
+  entryPoints: [join(root, 'extension/src/agent.ts')],
+  outfile: join(out, 'agent.js'),
+  bundle: true, format: 'esm', target: 'chrome125', minify: true, legalComments: 'none',
+  alias: { '@': root }, logLevel: 'warning',
+});
+
 const cssIn = join(root, 'extension/src/panel.css');
 const css = await postcss([tailwind({ base: root })]).process(readFileSync(cssIn, 'utf8'), { from: cssIn });
 writeFileSync(join(out, 'app.css'), css.css);
-console.log('extension panel built: extension/panel/app.js, app.css');
+console.log('extension built: extension/panel/app.js, app.css, agent.js');
