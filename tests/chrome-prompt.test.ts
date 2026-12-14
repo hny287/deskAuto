@@ -8,8 +8,7 @@ test('a Your Chrome session is told it is in the person’s own signed-in tab, o
   expect(p).toContain('Feed | LinkedIn');
   expect(p).toMatch(/own Chrome/);
   expect(p).toMatch(/signed in/);
-  expect(p).toMatch(/browser_read/); // look at the page first
-  expect(p).toMatch(/search engine/); // ... and do not go off to one for what this site can do
+  expect(p).toContain('chrome-use'); // how to start from this page lives in that skill (tests/skills-content.test.ts)
   expect(p).not.toContain('headless Chrome in the cloud');
   expect(p).not.toContain('The browser closes when you finish');
 });
@@ -17,7 +16,7 @@ test('a Your Chrome session is told it is in the person’s own signed-in tab, o
 test('without a known page it still says to start from the current tab', () => {
   const p = assemblePrompt({ kind: 'browser', chrome: {} });
   expect(p).toMatch(/own Chrome/);
-  expect(p).toMatch(/browser_read/);
+  expect(p).toContain('chrome-use');
 });
 
 test('cloud browser sessions keep their own instructions', () => {
