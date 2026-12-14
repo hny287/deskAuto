@@ -67,3 +67,8 @@ test("the Chrome extension's sockets are left to the relay, which checks the API
     expect(passed(await middleware(at(`http://127.0.0.1:3100${p}`, {}, false))), p).toBe(true);
   }
 });
+
+test('the login redirect keeps the query string, so the extension approval link survives sign-in', async () => {
+  const r = await middleware(at('http://127.0.0.1:3100/extension/connect?redirect=x&state=y', {}, false));
+  expect(r.headers.get('location')).toBe('http://127.0.0.1:3100/login?next=%2Fextension%2Fconnect%3Fredirect%3Dx%26state%3Dy');
+});

@@ -24,7 +24,7 @@ export async function middleware(req: NextRequest) {
   // From the Host the browser used (validated above), not req.url, which Next may report as localhost.
   const proto = req.headers.get('x-forwarded-proto') ?? req.nextUrl.protocol.replace(':', '');
   const login = new URL(`${proto}://${host}/login`);
-  if (path !== '/') login.searchParams.set('next', path);
+  if (path !== '/') login.searchParams.set('next', path + req.nextUrl.search); // e.g. the extension's approval link
   return NextResponse.redirect(login);
 }
 
