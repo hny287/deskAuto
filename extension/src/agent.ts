@@ -90,12 +90,15 @@ function page(io: AgentIo) {
       return { __view: String(r.data) };
     } catch { return {}; }
   }
+  async function mouseClick(x: number, y: number) {
+    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+      await timed(io.cdp('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1 }), 5_000, 'the click');
+    }
+  }
   async function clickRef(ref: string) {
     const t = await find(ref);
     if (!t.visible) await run(clickInPage, ref);
-    else for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
-      await timed(io.cdp('Input.dispatchMouseEvent', { type, x: t.x, y: t.y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1 }), 5_000, 'the click');
-    }
+    else await mouseClick(t.x, t.y);
     return t.visible;
   }
 
@@ -132,6 +135,25 @@ function page(io: AgentIo) {
       }
       return { ok: true, change: await changed(), ...(t.visible ? {} : { note: NOT_ON_SCREEN }), ...(await view()) };
     },
+    /** Click a point of the screenshot (CSS pixels): for pages drawn on a canvas, like the cells of Google Sheets or a Docs page. */
+    async clickAt(x: number, y: number) {
+      if (!(await visible())) return { ok: false, error: 'The tab is not on screen, so a click at a point cannot reach it: ask the user to bring the tab to the front.' };
+      await run(pointInPage, { x, y }, 3_000).catch(() => {});
+      await run(watchInPage).catch(() => {});
+      await mouseClick(x, y);
+      return { ok: true, change: await changed(), ...(await view()) };
+    },
+    /** Type where the cursor is (after a click): Tab and Enter as keys, so a spreadsheet moves to the next cell and row. */
+    async type(text: string) {
+      if (!(await visible())) return { ok: false, error: 'The tab is not on screen, so typing cannot reach it: ask the user to bring the tab to the front, or use browser_fill.' };
+      await run(watchInPage).catch(() => {});
+      for (const part of text.split(/(\t|\n)/)) {
+        if (part === '\t') await key('Tab');
+        else if (part === '\n') await key('Enter');
+        else if (part) await timed(io.cdp('Input.insertText', { text: part }), 5_000, 'typing');
+      }
+      return { ok: true, change: await changed(), ...(await view()) };
+    },
     async press(name: string) {
       await run(watchInPage).catch(() => {});
       if (await visible()) await key(name);
@@ -155,8 +177,9 @@ function page(io: AgentIo) {
     },
     async screenshot() {
       const i = await run(pageInfo);
-      const r = await timed(io.cdp('Page.captureScreenshot', { format: 'jpeg', quality: 60 }), STEP_MS, 'the screenshot');
-      return { __workspaceMedia: true as const, text: `${i.title} (${i.url})`, mediaType: 'image/jpeg', data: String(r.data) };
+      // in CSS pixels (a Mac's screen is 2x): a point on this picture is the point browser_click_at clicks
+      const r = await timed(io.cdp('Page.captureScreenshot', { format: 'jpeg', quality: 60, clip: { x: 0, y: 0, width: i.w, height: i.h, scale: 1 / i.dpr } }), STEP_MS, 'the screenshot');
+      return { __workspaceMedia: true as const, text: `${i.title} (${i.url}). The picture is ${i.w}×${i.h}: use its pixel positions with browser_click_at.`, mediaType: 'image/jpeg', data: String(r.data) };
     },
   };
 }
@@ -172,7 +195,7 @@ const schema = <T,>(properties: Record<string, object>, required: string[] = [])
 
 function browserTools(io: AgentIo): ToolSet {
   const p = page(io);
-  return {
+  return inOrder({
     browser_read: tool({
       description: 'Read the current page: its text and its interactive elements, each with a ref (e1, e2, …) to use with browser_click and browser_fill. Refs change after each read.',
       inputSchema: schema<{ maxChars?: number; only?: 'elements' | 'text' }>({ maxChars: { type: 'integer', minimum: 500, maximum: 50_000 },
@@ -195,6 +218,18 @@ function browserTools(io: AgentIo): ToolSet {
       description: 'Type text into a field by its ref from the latest browser_read, replacing what is there. Set submit to press Enter afterwards.',
       inputSchema: schema<{ ref: string; text: string; submit?: boolean }>({ ref: { type: 'string' }, text: { type: 'string' }, submit: { type: 'boolean' } }, ['ref', 'text']),
       execute: ({ ref, text, submit }: { ref: string; text: string; submit?: boolean }) => p.fill(ref, text, submit),
+      toModelOutput: noView,
+    }),
+    browser_click_at: tool({
+      description: 'Click a point on the page, in pixels of the latest browser_screenshot (x from the left, y from the top). For pages drawn on a canvas with no element to click, like a cell in Google Sheets or the page of a Google Doc. Prefer browser_click with a ref when there is one.',
+      inputSchema: schema<{ x: number; y: number }>({ x: { type: 'number', minimum: 0 }, y: { type: 'number', minimum: 0 } }, ['x', 'y']),
+      execute: ({ x, y }: { x: number; y: number }) => p.clickAt(x, y),
+      toModelOutput: noView,
+    }),
+    browser_type: tool({
+      description: 'Type text where the cursor is now (click first). A tab character presses Tab and a newline presses Enter, so in Google Sheets "Name\tTitle\nAna\tCISO\n" fills two rows of two cells. Use it for canvas editors (Google Sheets, Docs) and anything browser_fill cannot reach.',
+      inputSchema: schema<{ text: string }>({ text: { type: 'string', minLength: 1, maxLength: 20_000 } }, ['text']),
+      execute: ({ text }: { text: string }) => p.type(text),
       toModelOutput: noView,
     }),
     browser_press: tool({
@@ -224,7 +259,20 @@ function browserTools(io: AgentIo): ToolSet {
         return { type: 'content', value: [{ type: 'text', text: o.text }, { type: 'image-data', data: o.data, mediaType: o.mediaType }] };
       },
     }),
-  };
+  });
+}
+
+/**
+ * The page's steps run one at a time, in the order the model asked for them. A model often asks for "open" and "read"
+ * together; run at once, the read saw the old page and the agent lost its way.
+ */
+function inOrder(tools: ToolSet): ToolSet {
+  let last: Promise<unknown> = Promise.resolve();
+  return Object.fromEntries(Object.entries(tools).map(([name, t]) => [name, { ...t, execute: (...a: unknown[]) => {
+    const run = last.then(() => (t.execute as (...x: unknown[]) => unknown)(...a));
+    last = run.catch(() => {});
+    return run;
+  } }])) as ToolSet;
 }
 
 /** Runs the agent for agent-run messages; hand it every agent-* message from the server. */

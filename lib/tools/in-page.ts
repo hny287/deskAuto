@@ -2,7 +2,7 @@
  * Functions that run inside the page (passed to page.evaluate, or sent as source over the DevTools protocol by the
  * Chrome extension's agent). Each is self-contained: no imports, no helpers from outside its own body.
  */
-export type Element = { ref: string; role: string; name: string; value?: string };
+export type Element = { ref: string; role: string; name: string; value?: string; href?: string };
 const NAME_MAX = 100;
 
 /** One line per element: `e3 textbox "Email" value="ana@example.com"`. */
@@ -10,7 +10,8 @@ export function formatElements(els: Element[]): string {
   if (!els.length) return '(no interactive elements)';
   return els.map((e) => {
     const name = e.name.length > NAME_MAX ? `${e.name.slice(0, NAME_MAX)}…` : e.name;
-    return [e.ref, e.role, name && `"${name}"`, e.value !== undefined && `value="${e.value.slice(0, 60)}"`].filter(Boolean).join(' ');
+    const href = e.href && (e.href.length > 120 ? `${e.href.slice(0, 120)}…` : e.href);
+    return [e.ref, e.role, name && `"${name}"`, e.value !== undefined && `value="${e.value.slice(0, 60)}"`, href && `→ ${href}`].filter(Boolean).join(' ');
   }).join('\n');
 }
 
@@ -33,7 +34,9 @@ export function snapshotInPage(maxChars: number) {
     const name = (e.getAttribute('aria-label') ?? input.labels?.[0]?.innerText ?? e.innerText?.trim() ?? '')
       || e.getAttribute('placeholder') || e.getAttribute('title') || e.getAttribute('name') || '';
     const value = ['input', 'textarea', 'select'].includes(tag) && type !== 'password' && input.value ? input.value : undefined;
-    return { role, name: name.replace(/\s+/g, ' ').trim(), value };
+    const a = e as HTMLAnchorElement;
+    const href = tag === 'a' && /^https?:/.test(a.href) && a.href.split('#')[0] !== location.href.split('#')[0] ? a.href : undefined;
+    return { role, name: name.replace(/\s+/g, ' ').trim(), value, href };
   };
   const visible = [...document.querySelectorAll<HTMLElement>(sel)].filter(shown).slice(0, 300);
   const elements = visible.map((e, i) => {
@@ -146,12 +149,16 @@ export function resolveInPage(ref: string): boolean {
 
 // Runs in the page: the agent's cursor glides to the element (and a ripple marks the click). Drawn in a shadow root
 // that takes no clicks and holds no text; built node by node (Trusted Types sites refuse HTML strings).
-export async function pointInPage(ref: string): Promise<void> {
-  const e = document.querySelector(`[data-cua-ref="${ref}"]`) as HTMLElement | null;
-  if (!e) return;
-  e.scrollIntoView({ block: 'center', inline: 'center' });
-  const r = e.getBoundingClientRect();
-  const x = r.left + r.width / 2, y = r.top + r.height / 2;
+// target: an element's ref, or a point on the screen (CSS pixels, e.g. a cell in Google Sheets' canvas).
+export async function pointInPage(target: string | { x: number; y: number }): Promise<void> {
+  let x: number, y: number;
+  if (typeof target === 'string') {
+    const e = document.querySelector(`[data-cua-ref="${target}"]`) as HTMLElement | null;
+    if (!e) return;
+    e.scrollIntoView({ block: 'center', inline: 'center' });
+    const r = e.getBoundingClientRect();
+    x = r.left + r.width / 2; y = r.top + r.height / 2;
+  } else ({ x, y } = target);
   let host = document.querySelector('deskauto-cursor') as HTMLElement | null;
   if (!host) {
     host = document.createElement('deskauto-cursor');
@@ -254,8 +261,8 @@ export function scrollInPage(down: boolean): { atEnd: boolean } {
 }
 
 // Runs in the page: where it is, and its size (for a screenshot at half scale).
-export function pageInfo(): { url: string; title: string; ready: string; w: number; h: number } {
-  return { url: location.href, title: document.title, ready: document.readyState, w: innerWidth, h: innerHeight };
+export function pageInfo(): { url: string; title: string; ready: string; w: number; h: number; dpr: number } {
+  return { url: location.href, title: document.title, ready: document.readyState, w: innerWidth, h: innerHeight, dpr: devicePixelRatio || 1 };
 }
 
 // Runs in the page: a visible link to this address, tagged so it can be clicked (with the cursor) instead of jumping there.

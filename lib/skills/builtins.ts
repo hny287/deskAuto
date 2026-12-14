@@ -83,7 +83,13 @@ You are in a tab the user shared from their own Chrome, signed in as them. They 
 - Load the site-search skill for finding things on the site, and research-and-compare when you collect results from several pages.
 - The user may use the tab too. If the page changed under you, browser_read again before acting.
 - The tab is often in the background while the user watches DeskAuto. browser_read, browser_click and browser_fill work there; browser_screenshot does not (Chrome does not draw background tabs), so rely on browser_read and avoid browser_screenshot here.
-- Leave the tab on the most useful page when you finish, such as the results.` },
+- Leave the tab on the most useful page when you finish, such as the results.
+
+## Pages drawn on a canvas (Google Sheets, Google Docs, Figma)
+Their cells and pages are not elements, so browser_fill and browser_find cannot reach them. Click, then type:
+- **Google Sheets:** browser_screenshot, browser_click_at the first cell (A1 is just below and right of the column and row headers), then browser_type the rows: cells separated by a tab, rows by a newline, e.g. "Name\\tTitle\\tProfile\\nAna Silva\\tCISO\\thttps://...\\n". One browser_type can fill the whole table. Rename the sheet with its title box (browser_fill) first if asked.
+- **Google Docs:** browser_screenshot, browser_click_at the page (the white area below the toolbar), then browser_type the text; a newline starts a new paragraph.
+- Take a browser_screenshot afterwards to check it landed. Links shown by browser_read (→ address) are the profile and page URLs to collect.` },
   { name: 'site-search', kinds: ALL, description: "Use when finding things on a website (jobs, products, posts, messages): use the site's own search, filters and sort before any search engine.", body: `# Site search
 
 Use when finding things on a website: jobs, products, posts, people, messages.
