@@ -418,11 +418,16 @@ export function createAx(cdp: Cdp, o: { point?: (x: number, y: number) => Promis
         return;
       }
       if (c === '\n') await key('Enter', 13, '\r');
-      else if (/^[\x20-\x7e]$/.test(c)) {
-        const code = /[a-z]/i.test(c) ? `Key${c.toUpperCase()}` : /\d/.test(c) ? `Digit${c}` : c === ' ' ? 'Space' : '';
+      else if (/^[a-z0-9 ]$/i.test(c)) {
+        // letters, digits and space as real key presses: their key codes are their own (A = 65, 0 = 48, space = 32)
+        const code = c === ' ' ? 'Space' : /\d/.test(c) ? `Digit${c}` : `Key${c.toUpperCase()}`;
         await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: c, code, text: c, unmodifiedText: c, windowsVirtualKeyCode: c.toUpperCase().charCodeAt(0) });
         await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: c, code });
-      } else await cdp('Input.insertText', { text: c }); // accents, emoji and other scripts: as a keyboard's input method sends them
+      } else {
+        // everything else as text: a punctuation mark's character code is some other key's code (".", 46, is Delete),
+        // so a key press would make the page drop it, or worse. Accents, emoji and other scripts go in the same way.
+        await cdp('Input.insertText', { text: c });
+      }
       await sleep(40 + Math.random() * 70 + (/[\s.,;:!?]/.test(c) ? 30 + Math.random() * 60 : 0) + (Math.random() < 0.04 ? 150 : 0));
     }
   }

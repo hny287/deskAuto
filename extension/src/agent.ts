@@ -374,7 +374,7 @@ function browserTools(io: AgentIo, attached: { name: string; type: string; data:
       toModelOutput: forModel,
     }),
     browser_type: tool({
-      description: 'Type text where the cursor is now (click first). A tab character presses Tab and a newline presses Enter, so in Google Sheets "Name\\tTitle\\nAna\\tCISO\\n" fills two rows of two cells. For canvas editors (Google Sheets, Docs) and anything browser_fill cannot reach.',
+      description: 'Type text where the cursor is now (click first). A tab character presses Tab and a newline presses Enter, so in Google Sheets "Name\\tTitle\\nAna\\tCISO\\n" fills two rows of two cells. A cell cannot hold a line break (it would start the next row and shift everything after it): put multi-line text, like a message draft, on one line with spaces. For canvas editors (Google Sheets, Docs) and anything browser_fill cannot reach.',
       inputSchema: schema<{ text: string }>({ text: { type: 'string', minLength: 1, maxLength: 20_000 } }, ['text']),
       execute: ({ text }: { text: string }) => p.type(text),
       toModelOutput: forModel,
