@@ -81,7 +81,7 @@ describe('mcpCall against the real /api/mcp handler', () => {
   it('a stateless tools/call works with the extension key (no initialize needed)', async () => {
     const { db } = await import('@/lib/db');
     const { createKey } = await import('@/lib/api-keys');
-    const { default: handler } = await import('@/pages/api/mcp');
+    const { default: handler } = await import('@/pages/api/mcp.app');
     const { mcpCall } = await import('../extension/mcp.js');
     await (await db()).insertInto('users').values({ id: 'mcpLive', email: 'live@x.io', name: 'Live', role: 'member', password_hash: 'x' }).execute();
     const { key } = await createKey('mcpLive', 'Chrome extension');
