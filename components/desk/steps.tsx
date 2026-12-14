@@ -1,5 +1,6 @@
 'use client';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { apiToken, authHeaders } from '@/lib/client';
 import { AlertTriangle, Brain, Camera, Globe, Hand, SquareTerminal, Wrench } from 'lucide-react';
 import { Bubble, BubbleContent } from '@/components/ui/bubble';
 import { Marker, MarkerContent } from '@/components/ui/marker';
@@ -102,10 +103,7 @@ function Step({ r, sessionId, running }: { r: Tool; sessionId: string; running: 
           <div className="grid gap-2">
             <p className={cn('font-mono text-xs whitespace-pre-wrap', !r.result.ok && 'text-destructive')}>{r.result.summary}</p>
             {r.result.screenshotId && (
-              <a href={`/api/sessions/${sessionId}/screenshots/${r.result.screenshotId}`} target="_blank" rel="noreferrer" className="w-fit">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={`/api/sessions/${sessionId}/screenshots/${r.result.screenshotId}`} alt="The screen after this step" className="h-28 w-auto rounded-lg border" />
-              </a>
+              <Shot src={`/api/sessions/${sessionId}/screenshots/${r.result.screenshotId}`} />
             )}
           </div>
         ) : <p className="text-xs">Still running…</p>}
@@ -163,5 +161,23 @@ export function StepFeed({ sessionId, events, running, pendingBelow, className }
       </Trace>
       <div ref={end} />
     </div>
+  );
+}
+
+/** A step's screenshot. With a token (the Chrome side panel) it is fetched with it and shown from a blob URL. */
+function Shot({ src }: { src: string }) {
+  const [url, setUrl] = useState<string | null>(apiToken() ? null : src);
+  useEffect(() => {
+    if (!apiToken()) return;
+    let made: string | null = null;
+    void fetch(src, { headers: authHeaders() }).then((r) => (r.ok ? r.blob() : null)).then((b) => { if (b) { made = URL.createObjectURL(b); setUrl(made); } }, () => {});
+    return () => { if (made) URL.revokeObjectURL(made); };
+  }, [src]);
+  if (!url) return null;
+  return (
+    <a href={url} target="_blank" rel="noreferrer" className="w-fit">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={url} alt="The screen after this step" className="h-28 w-auto rounded-lg border" />
+    </a>
   );
 }

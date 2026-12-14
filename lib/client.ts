@@ -3,14 +3,25 @@ import type { Pending } from './steps';
 import type { SessionStatus } from './types';
 import type { Autonomy } from './autonomy';
 
+let token: string | null = null;
+let onUnauthorized: (() => void) | null = null;
+/**
+ * The Chrome side panel (/ext/panel) has no cookie: it signs every request with its scoped token, kept in memory.
+ * onExpired: called on a 401, so the panel can ask the extension for a new token.
+ */
+export function setApiToken(t: string | null, onExpired?: () => void) { token = t; onUnauthorized = onExpired ?? null; }
+export const apiToken = () => token;
+export const authHeaders = (): Record<string, string> => (token ? { authorization: `Bearer ${token}` } : {});
+
 /** JSON fetch for the app's own API; throws the server's error message. */
 export async function api<T = unknown>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
   const { json, ...rest } = init ?? {};
   const res = await fetch(path, {
     ...rest,
-    headers: { ...(json !== undefined ? { 'content-type': 'application/json' } : {}), ...rest.headers },
+    headers: { ...(json !== undefined ? { 'content-type': 'application/json' } : {}), ...authHeaders(), ...rest.headers },
     body: json !== undefined ? JSON.stringify(json) : rest.body,
   });
+  if (res.status === 401 && token) onUnauthorized?.();
   const data = res.status === 204 ? null : await res.json().catch(() => null);
   if (!res.ok) throw new Error((data as { error?: string } | null)?.error ?? `Request failed (${res.status})`);
   return data as T;
