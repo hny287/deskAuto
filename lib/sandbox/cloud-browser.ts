@@ -12,12 +12,14 @@
  *                is a fresh browser in that one container, closed with the connection.
  * - browseruse-local: the local Browser Use container (lib/sandbox/browseruse-server.ts): a headless Chromium per
  *                session (CDP), plus the browser-use agent the session's agent can hand web tasks to (agentUrl).
+ * - extension:   one tab of the person's own Chrome, shared through the DeskAuto extension and reached through
+ *                the relay (server/ext-relay.mjs, globalThis.__ext). Never replaced when lost, never closed.
  */
 import { chromium, type Browser } from 'playwright-core';
 import { playwrightEndpoint } from './playwright-server';
 import { browserUseServer } from './browseruse-server';
 
-export type BrowserProvider = 'cloudflare' | 'browserbase' | 'browseruse' | 'playwright' | 'browseruse-local';
+export type BrowserProvider = 'cloudflare' | 'browserbase' | 'browseruse' | 'playwright' | 'browseruse-local' | 'extension';
 export type Viewport = { width: number; height: number };
 export type BrowserSpec =
   | { provider: 'cloudflare'; accountId: string; token: string }
@@ -25,11 +27,16 @@ export type BrowserSpec =
   | { provider: 'browseruse'; apiKey: string }
   | { provider: 'playwright' }
   | { provider: 'browseruse-local' }
+  | { provider: 'extension'; userId: string; shareId: string }
   | { provider: 'test'; endpoint: string }; // any CDP browser, for tests
 
 const KEEP_ALIVE_MS = 600_000; // Cloudflare closes a browser after this much inactivity (max 20 min)
 const HEARTBEAT_MS = 60_000; // a CDP command this often keeps it alive while the agent waits on the user
-export const PROVIDER_NAME: Record<BrowserProvider, string> = { cloudflare: 'Cloudflare Browser Run', browserbase: 'Browserbase', browseruse: 'Browser Use', playwright: 'Playwright (local)', 'browseruse-local': 'Browser Use (local)' };
+export const PROVIDER_NAME: Record<BrowserProvider, string> = { cloudflare: 'Cloudflare Browser Run', browserbase: 'Browserbase', browseruse: 'Browser Use', playwright: 'Playwright (local)', 'browseruse-local': 'Browser Use (local)', extension: 'Your Chrome' };
+/** The Chrome extension relay, published by server.mjs. */
+type ExtRelay = { connect(userId: string, shareId: string): string; reason(shareId: string): string | undefined };
+const extRelay = () => (globalThis as { __ext?: ExtRelay }).__ext;
+const GONE = 'Your Chrome went away.';
 
 /** The provider's own error, in words (most answer JSON with errors[].message, message or detail). */
 export function providerError(provider: BrowserProvider, status: number, body: string, hint?: string): string {
@@ -68,8 +75,13 @@ export class CloudBrowser {
   /** set when the remote browser was lost and a fresh one replaced it (open pages and logins are gone) */
   replaced = false;
 
-  /** Legacy shapes ({ accountId, token } = Cloudflare; { endpoint } = test) are still accepted. */
-  constructor(spec: BrowserSpec | { accountId: string; token: string } | { endpoint: string }, private viewport?: Viewport) {
+  private gone?: string;
+
+  /**
+   * Legacy shapes ({ accountId, token } = Cloudflare; { endpoint } = test) are still accepted.
+   * onGone: the extension's tab went away (the person took it back, closed it, or their Chrome is gone).
+   */
+  constructor(spec: BrowserSpec | { accountId: string; token: string } | { endpoint: string }, private viewport?: Viewport, private o: { onGone?: (reason: string) => void } = {}) {
     this.spec = 'provider' in spec ? spec : 'endpoint' in spec ? { provider: 'test', endpoint: spec.endpoint } : { provider: 'cloudflare', ...spec };
   }
   private spec: BrowserSpec;
@@ -137,6 +149,12 @@ export class CloudBrowser {
           release: async () => { await fetch(`${api}/${encodeURIComponent(id)}`, { method: 'PATCH', headers: auth, body: JSON.stringify({ action: 'stop' }) }).catch(() => {}); },
         };
       }
+      case 'extension': {
+        const relay = extRelay();
+        if (!relay) throw new Error('The Chrome extension relay is not running (start DeskAuto with server.mjs).');
+        const url = relay.connect(s.userId, s.shareId);
+        return { connect: () => chromium.connectOverCDP(url, { timeout: 30_000 }), release: async () => {} }; // the relay detaches when Playwright disconnects
+      }
       case 'playwright': {
         const endpoint = await playwrightEndpoint();
         let b: Browser | undefined;
@@ -163,6 +181,7 @@ export class CloudBrowser {
   /** The session's browser; a lost one (expired, provider restart) is replaced by a fresh one. */
   async get(): Promise<Browser> {
     if (this.browser?.isConnected()) return this.browser;
+    if (this.spec.provider === 'extension' && this.browser) throw new Error(this.lose()); // the person's tab is not ours to replace
     const lost = !!this.browser;
     this.connecting ??= (async () => {
       const a = await this.acquire();
@@ -173,9 +192,19 @@ export class CloudBrowser {
       });
       if (lost) this.replaced = true;
       this.browser = b;
+      if (this.spec.provider === 'extension') b.on('disconnected', () => { if (this.browser === b) this.lose(); });
       return b;
     })().finally(() => { this.connecting = undefined; });
     return this.connecting;
+  }
+
+  /** The extension's tab is gone: tell the session once, with the relay's reason. */
+  private lose(): string {
+    if (this.gone) return this.gone;
+    const s = this.spec as { shareId?: string };
+    this.gone = (s.shareId && extRelay()?.reason(s.shareId)) || GONE;
+    this.o.onGone?.(this.gone);
+    return this.gone;
   }
 
   /** Playwright's messages carry the request (URL and headers): never pass a key or token on. */
@@ -206,7 +235,7 @@ export class CloudBrowser {
   async destroy(): Promise<void> {
     clearInterval(this.beat);
     const b = this.browser;
-    this.browser = undefined;
+    this.browser = undefined; // a disconnect from here on is ours, not the tab going away
     if (this.spec.provider === 'test' && b?.isConnected()) await b.newBrowserCDPSession().then((c) => c.send('Browser.close')).catch(() => {});
     await this.end();
     await b?.close().catch(() => {});

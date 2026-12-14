@@ -85,7 +85,12 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
   if ([...sessions.values()].filter((x) => x.kind === kind).length >= max) {
     throw new HttpError(429, kind === 'browser' ? `At most ${max} browser sessions can run at once (MAX_BROWSER_SESSIONS).` : `At most ${max} desktops can run at once (MAX_SESSIONS).`);
   }
-  const account = kind === 'browser' ? await browserAccount(i.browserId) : null;
+  // ext:<shareId> = a tab the person shared from their own Chrome (the extension); no integration, no viewport
+  const shareId = kind === 'browser' && i.browserId?.startsWith('ext:') ? i.browserId.slice(4) : undefined;
+  if (shareId !== undefined && !i.userId) throw new HttpError(400, 'Sign in to use your Chrome.');
+  const account = shareId !== undefined
+    ? { id: i.browserId!, name: 'Your Chrome', provider: 'extension' as const, spec: { provider: 'extension' as const, userId: i.userId!, shareId }, viewport: undefined }
+    : kind === 'browser' ? await browserAccount(i.browserId) : null;
   const remote = kind === 'desktop' && i.desktopId ? await desktopAccount(i.desktopId) : null;
   if (kind === 'desktop' && i.desktopId && !remote) throw new HttpError(400, 'That desktop provider is not available: check it on the Integrations page.');
   if (remote) i = { ...i, profile: undefined }; // profiles are Docker volumes on this server
@@ -101,7 +106,10 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
     id, userId: i.userId, title: i.title?.trim() || 'Untitled session', status: 'starting',
     profile: i.profile, presetId: i.presetId, modelConfigId: i.modelConfigId, integrationIds: i.integrationIds,
     kind, browserId: i.browserId, desktopId: remote?.id, viewport: account?.viewport,
-    ...(account ? { cloud: new CloudBrowser(account.spec, account.viewport) }
+    ...(account ? { cloud: new CloudBrowser(account.spec, account.viewport, shareId === undefined ? {} : {
+      // The person's tab went away: stop the task and say why (killSession aborts the run).
+      onGone: (message) => { s.events.push({ type: 'error', message }); void killSession(id); },
+    }) }
       : { sandbox: remote ? new E2BDesktopSandbox({ sessionId: id, apiKey: remote.apiKey }) : new DockerDesktopSandbox({ sessionId: id, profile: i.profile }) }),
     events: new EventBuffer(restore?.history), screenshots: new Map(), lastActiveAt: Date.now(),
   };

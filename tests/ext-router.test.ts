@@ -8,7 +8,7 @@ let r: ReturnType<typeof createRouter>;
 beforeEach(() => {
   out = [];
   sendToTab = vi.fn(async () => ({ ok: 1 }));
-  r = createRouter({ targetId: 't1', title: 'Inbox', url: 'https://mail.example/', sendToTab, emit: (m: Msg) => out.push(m) });
+  r = createRouter({ targetId: 't1', title: 'Inbox', url: 'https://mail.example/', sendToTab: sendToTab as never, emit: (m: object) => { out.push(m as Msg); } });
 });
 
 describe('the shared tab shown as a one-page browser', () => {

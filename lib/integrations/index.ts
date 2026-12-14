@@ -24,8 +24,9 @@ export type IntegrationKind = 'mcp' | 'search' | 'http' | 'browser' | 'desktop';
 /** A desktop integration: where desktop sessions run instead of this server's Docker (the API key is sealed). */
 export type DesktopSettings = { provider: 'e2b' };
 /** A browser integration: where browser-only sessions run. Secrets (token / API key) are sealed separately. */
-export type BrowserSettings = { provider: BrowserProvider; accountId?: string; projectId?: string; viewport?: { width: number; height: number } };
-const BROWSER_PROVIDERS: BrowserProvider[] = ['cloudflare', 'browserbase', 'browseruse', 'playwright', 'browseruse-local'];
+// 'extension' (Your Chrome) is a tab shared from the extension, never an integration.
+export type BrowserSettings = { provider: Exclude<BrowserProvider, 'extension'>; accountId?: string; projectId?: string; viewport?: { width: number; height: number } };
+const BROWSER_PROVIDERS: BrowserSettings['provider'][] = ['cloudflare', 'browserbase', 'browseruse', 'playwright', 'browseruse-local'];
 /** The page size browser-only sessions use unless the integration sets one (the same as the desktops). */
 export const DEFAULT_VIEWPORT = { width: 1920, height: 1080 };
 export type McpSettings = { transport: 'http'; url: string } | { transport: 'stdio'; command: string; args: string[] };
