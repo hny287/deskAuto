@@ -37,13 +37,13 @@ describe.skipIf(!chromePath)('clicking and typing in a tab that is not visible',
 
   it('a visible tab gets a real click', async () => {
     await load(false);
-    expect(await clickRef(page, 'e1')).toEqual({ inPage: false });
+    expect(await clickRef(page, 'e1')).toMatchObject({ inPage: false });
     expect(await page.title()).toBe('clicked:true');
   });
 
   it('a hidden tab is clicked from inside the page', async () => {
     await load(true);
-    expect(await clickRef(page, 'e1')).toEqual({ inPage: true });
+    expect(await clickRef(page, 'e1')).toMatchObject({ inPage: true });
     expect(await page.title()).toBe('clicked:false');
   });
 
@@ -101,13 +101,13 @@ describe.skipIf(!chromePath)('clicking and typing in a tab that is not visible',
   it('a background tab the extension keeps drawn gets real clicks (not the in-page fallback)', async () => {
     await load(true); // reports hidden
     await page.evaluate(() => { Object.assign(window, { __deskautoDrawn: true, __deskautoBeat: Date.now() }); });
-    expect(await clickRef(page, 'e1')).toEqual({ inPage: false });
+    expect(await clickRef(page, 'e1')).toMatchObject({ inPage: false });
     expect(await page.title()).toBe('clicked:true');
   });
 
   it('a stale keep-drawn signal (extension gone) does not count', async () => {
     await load(true);
     await page.evaluate(() => { Object.assign(window, { __deskautoDrawn: true, __deskautoBeat: Date.now() - 60_000 }); });
-    expect(await clickRef(page, 'e1')).toEqual({ inPage: true });
+    expect(await clickRef(page, 'e1')).toMatchObject({ inPage: true });
   });
 });

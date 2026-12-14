@@ -65,7 +65,7 @@ How to drive web pages with the browser tools.
 
 ## Rhythm
 - Read before you act, and act by ref, never by guessing. If a click says the element is gone or a ref fails, read the page again and pick the element by its name: never try a neighbouring ref (e21 failing does not make e22 the same thing).
-- After every action, read again (or take a screenshot) to check that it worked before moving on. Refs change when the page changes.
+- Every click and typing step waits for the page to settle and says what it changed ("change"): a dialog that opened, elements added or removed, a new page, or "Nothing changed on the page". Use it: a dialog means read the page again to act in it; "Nothing changed" means the click probably missed, so read again and pick the element by name. Refs change when the page changes.
 - When a task covers many pages, work through them one by one, keeping track in the notebook.
 - If a page is slow, blocked by a cookie banner or a pop-up, deal with that first (accept or close it), then read again.` },
   { name: 'chrome-use', kinds: ['chrome'], default: 'chrome', description: 'How to work in a tab the user shared from their own Chrome: start from that page, use that site with their accounts, never leave it for a search engine. Loaded for every Your Chrome task.', body: `# Chrome use

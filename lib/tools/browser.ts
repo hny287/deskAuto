@@ -209,6 +209,97 @@ async function pointAt(page: Page, ref: string): Promise<void> {
   }, undefined, { timeout: 3_000 }).catch(() => {});
 }
 
+// Runs in the page: watch what changes (a MutationObserver) from just before an action. Ticking numbers (clocks,
+// counters) and DeskAuto's own cursor and halo are ignored; elements the site redraws get their refs back.
+function watchInPage() {
+  type W = { __cuaWatch?: { obs: MutationObserver; last: number; added: number; removed: number; text: number; dialogs: string[]; url: string; title: string };
+    __cuaRefs?: Record<string, { role: string; name: string }>; __cuaFind?: (w: { role: string; name: string }) => HTMLElement | undefined };
+  const w = window as unknown as W;
+  w.__cuaWatch?.obs.disconnect();
+  const DIALOG = '[role=dialog],[role=alertdialog],dialog[open],[aria-modal=true]';
+  const ours = (n: Node | null) => !!(n instanceof globalThis.Element ? n : n?.parentElement)?.closest('deskauto-cursor,deskauto-halo,head');
+  const label = (e: globalThis.Element) => (e.getAttribute('aria-label') || e.querySelector('h1,h2,h3,[role=heading]')?.textContent || e.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  const digitless = (t: string | null) => (t ?? '').replace(/\d+/g, '').trim();
+  const st = { obs: null as unknown as MutationObserver, last: Date.now(), added: 0, removed: 0, text: 0, dialogs: [] as string[], url: location.href, title: document.title };
+  st.obs = new MutationObserver((list) => {
+    let changed = false, lostRefs = false;
+    for (const m of list) {
+      if (ours(m.target)) continue;
+      if (m.type === 'characterData') {
+        if (digitless(m.oldValue) !== digitless(m.target.nodeValue)) { st.text++; changed = true; }
+      } else if (m.type === 'attributes') {
+        const t = m.target as globalThis.Element;
+        if (t.matches(DIALOG) && !st.dialogs.includes(label(t))) st.dialogs.push(label(t));
+        changed = true;
+      } else {
+        const added = [...m.addedNodes].filter((n) => !ours(n)), removed = [...m.removedNodes];
+        if (added.every((n) => n.nodeType === 3) && removed.every((n) => n.nodeType === 3)) { // text swapped: a clock?
+          if (added.map((n) => digitless(n.textContent)).join() !== removed.map((n) => digitless(n.textContent)).join()) { st.text++; changed = true; }
+          continue;
+        }
+        for (const n of added) if (n instanceof Element) {
+          st.added++; changed = true;
+          const d = n.matches(DIALOG) ? n : n.querySelector(DIALOG);
+          if (d && !st.dialogs.includes(label(d))) st.dialogs.push(label(d));
+        }
+        for (const n of removed) if (n instanceof Element) {
+          st.removed++; changed = true;
+          if (n.matches('[data-cua-ref]') || n.querySelector('[data-cua-ref]')) lostRefs = true;
+        }
+      }
+    }
+    if (changed) st.last = Date.now();
+    if (lostRefs && w.__cuaRefs && w.__cuaFind) { // the site redrew elements the agent read: give them their refs back
+      for (const [ref, want] of Object.entries(w.__cuaRefs)) {
+        if (document.querySelector(`[data-cua-ref="${ref}"]`)) continue;
+        w.__cuaFind(want)?.setAttribute('data-cua-ref', ref);
+      }
+    }
+  });
+  st.obs.observe(document, { subtree: true, childList: true, characterData: true, characterDataOldValue: true, attributes: true, attributeFilter: ['open', 'hidden', 'aria-hidden', 'aria-modal'] });
+  w.__cuaWatch = st;
+}
+
+// Runs in the page: wait until it has been quiet a moment (or a cap), then say what changed.
+function settleInPage(o: { quiet: number; max: number }) {
+  type St = { obs: MutationObserver; last: number; added: number; removed: number; text: number; dialogs: string[]; url: string; title: string };
+  const st = (window as unknown as { __cuaWatch?: St }).__cuaWatch;
+  if (!st) return Promise.resolve(null); // a new document: the click went to another page
+  const t0 = Date.now();
+  return new Promise<{ added: number; removed: number; text: number; dialogs: string[]; urlChanged: string | null; title: string | null }>((done) => {
+    const tick = () => {
+      const now = Date.now();
+      if (now - st.last >= o.quiet || now - t0 >= o.max) {
+        st.obs.disconnect();
+        done({ added: st.added, removed: st.removed, text: st.text, dialogs: st.dialogs,
+          urlChanged: location.href !== st.url ? location.href : null, title: document.title !== st.title ? document.title : null });
+      } else setTimeout(tick, 50);
+    };
+    tick();
+  });
+}
+
+const QUIET_MS = 500, SETTLE_MAX_MS = 4000;
+
+/** Start watching the page before an action. */
+const startWatch = (page: Page) => page.evaluate(watchInPage).catch(() => {});
+
+/** After an action: wait until the page is quiet, then what changed, in a line the agent can act on. */
+async function whatChanged(page: Page): Promise<string> {
+  const r = await page.evaluate(settleInPage, { quiet: QUIET_MS, max: SETTLE_MAX_MS }).catch(() => null);
+  if (!r) { // another page loaded (the observer went with the old one)
+    await settle(page);
+    return `Opened “${await page.title().catch(() => '')}” (${page.url()}).`;
+  }
+  const parts: string[] = [];
+  if (r.dialogs.length) parts.push(`A dialog opened: ${r.dialogs.filter(Boolean).join('; ') || 'untitled'}.`);
+  if (r.urlChanged) parts.push(`The address is now ${r.urlChanged}.`);
+  if (r.title) parts.push(`The page title is now “${r.title}”.`);
+  if (r.added || r.removed) parts.push(`${r.added} elements added, ${r.removed} removed.`);
+  else if (r.text && !parts.length) parts.push('Some text on the page changed.');
+  return parts.length ? parts.join(' ') : 'Nothing changed on the page.';
+}
+
 /** Read the page: its text and interactive elements, each tagged with a ref. */
 export const readPage = (page: Page, maxChars: number) => page.evaluate(snapshotInPage, maxChars);
 
@@ -231,10 +322,16 @@ async function resolveRef(page: Page, ref: string): Promise<void> {
 }
 
 /** Click by ref: a real click when the tab is visible, else from inside the page (the element's own click). */
-export async function clickRef(page: Page, ref: string): Promise<{ inPage: boolean }> {
+export async function clickRef(page: Page, ref: string): Promise<{ inPage: boolean; change: string }> {
   await resolveRef(page, ref);
   const el = byRef(page, ref);
-  if (!(await tabHidden(page))) { await pointAt(page, ref); await el.click({ timeout: 10_000 }); return { inPage: false }; }
+  if (!(await tabHidden(page))) {
+    await pointAt(page, ref);
+    await startWatch(page);
+    await el.click({ timeout: 10_000 });
+    return { inPage: false, change: await whatChanged(page) };
+  }
+  await startWatch(page);
   await el.evaluate((node) => {
     const e = node as HTMLElement;
     e.scrollIntoView({ block: 'center' });
@@ -245,19 +342,21 @@ export async function clickRef(page: Page, ref: string): Promise<{ inPage: boole
     }
     e.click();
   }, undefined, { timeout: 10_000 });
-  return { inPage: true };
+  return { inPage: true, change: await whatChanged(page) };
 }
 
 /** Type into a field by ref, replacing its value: real typing when the tab is visible, else set from inside the page. */
-export async function fillRef(page: Page, ref: string, text: string, o: { submit?: boolean } = {}): Promise<{ inPage: boolean }> {
+export async function fillRef(page: Page, ref: string, text: string, o: { submit?: boolean } = {}): Promise<{ inPage: boolean; change: string }> {
   await resolveRef(page, ref);
   const el = byRef(page, ref);
   if (!(await tabHidden(page))) {
     await pointAt(page, ref);
+    await startWatch(page);
     await el.fill(text, { timeout: 10_000 });
     if (o.submit) await el.press('Enter');
-    return { inPage: false };
+    return { inPage: false, change: await whatChanged(page) };
   }
+  await startWatch(page);
   await el.evaluate((node, a) => {
     const e = node as HTMLInputElement | HTMLTextAreaElement | HTMLElement;
     e.focus();
@@ -278,7 +377,7 @@ export async function fillRef(page: Page, ref: string, text: string, o: { submit
       if (go && form) form.requestSubmit();
     }
   }, { text, submit: !!o.submit }, { timeout: 10_000 });
-  return { inPage: true };
+  return { inPage: true, change: await whatChanged(page) };
 }
 
 export function browserTools(o: Owner) {
@@ -313,10 +412,9 @@ export function browserTools(o: Owner) {
       inputSchema: z.object({ ref: z.string() }),
       execute: async ({ ref }) => {
         const page = await activePage(await conn(o), o.viewport);
-        const { inPage } = await clickRef(page, ref);
-        await settle(page);
-        // inPage: the tab is not on screen, so the click came from inside the page; a few sites ignore that kind
-        return { ok: true, url: page.url(), ...(inPage ? { note: 'Clicked from inside the page (the tab is not on screen). Read the page to check it worked; if nothing changed, ask the user to bring the tab to the front.' } : {}) };
+        const { inPage, change } = await clickRef(page, ref);
+        // change: what the click did (dialog, list, new page, or nothing); inPage: clicked from inside the page
+        return { ok: true, url: page.url(), change, ...(inPage ? { note: 'Clicked from inside the page (the tab is not on screen). If nothing changed, ask the user to bring the tab to the front.' } : {}) };
       },
     }),
     browser_fill: createTool({
@@ -331,9 +429,8 @@ export function browserTools(o: Owner) {
           await o.onSensitive?.(text);
           return { ok: false, error: `This is a password field. Never type passwords yourself. If the password is stored, use type_secret with its name and ref "${ref}"; if not, ask the user with ask_user and secretName, then use type_secret.` };
         }
-        const { inPage } = await fillRef(page, ref, text, { submit });
-        if (submit) await settle(page);
-        return { ok: true, url: page.url(), ...(inPage ? { note: 'Typed from inside the page (the tab is not on screen). Read the page to check it took.' } : {}) };
+        const { inPage, change } = await fillRef(page, ref, text, { submit });
+        return { ok: true, url: page.url(), change, ...(inPage ? { note: 'Typed from inside the page (the tab is not on screen). Read the page to check it took.' } : {}) };
       },
     }),
     browser_tabs: createTool({
