@@ -384,8 +384,8 @@ function browserTools(io: AgentIo, attached: { name: string; type: string; data:
   const p = page(io, human, server);
   return inOrder(withTiming(p.timing, p.pointer, {
     browser_read: tool({
-      description: 'Look at the page: one line per control, `[id] role "name" = value states`, `## headings` and the text shown, in page order (`*` marks ids new since your last look). Every action already returns this, so read only when you need a fresh look.',
-      inputSchema: schema<{ max?: number }>({ max: { type: 'integer', minimum: 1000, maximum: 60_000, description: 'Characters (default 6000); a long page keeps its top and its last fifth.' } }),
+      description: 'Look at the whole page, not just the part on screen: one line per control, `[id] role "name" = value states`, `## headings` and the text shown, in page order (`*` marks ids new since your last look). Every action already returns this, so read only when you need a fresh look.',
+      inputSchema: schema<{ max?: number }>({ max: { type: 'integer', minimum: 1000, maximum: 60_000, description: 'Characters (default 20000, the whole page for most sites); a longer page keeps its top and its last fifth.' } }),
       execute: ({ max }: { max?: number }) => p.read(max),
       toModelOutput: forModel,
     }),
@@ -438,7 +438,7 @@ function browserTools(io: AgentIo, attached: { name: string; type: string; data:
       toModelOutput: forModel,
     }),
     browser_scroll: tool({
-      description: 'Scroll the page up or down by about one screen, or bring an element into view (to: its id). Answers with the page now.',
+      description: 'Scroll the page up or down by about one screen, or bring an element into view (to: its id). Rarely needed: the page state already lists the whole page, and clicks bring their element into view. Use it for lists that load more as you scroll, and canvas apps. Answers with the page now.',
       inputSchema: schema<{ direction?: 'up' | 'down'; to?: string | number }>({ direction: { type: 'string', enum: ['up', 'down'] }, to: ID }),
       execute: ({ direction, to }: { direction?: 'up' | 'down'; to?: string | number }) => (to !== undefined ? p.scrollTo(to) : p.scroll(direction !== 'up')),
       toModelOutput: forModel,

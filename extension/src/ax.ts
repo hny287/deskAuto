@@ -232,7 +232,7 @@ export function createAx(cdp: Cdp, o: { point?: (x: number, y: number) => Promis
   }
 
   /** The page as one list in page order. */
-  async function state(max = 6000): Promise<string> {
+  async function state(max = 20_000): Promise<string> { // the whole page in one read (Chrome gives the full tree in one call); leanPrompt keeps only the two newest
     const since = actedAt;
     actedAt = 0;
     const settled = await settle(3000, 80, since);
