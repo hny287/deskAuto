@@ -39,23 +39,93 @@ let queue = [];
 let detaching = false;
 let shareWaiters = [];
 let inbox = Promise.resolve();
-let overlay = null; // { scriptId, beat } while the halo is shown
+const overlays = new Map(); // tabId → { scriptId, beat } while the halo is shown there
 let groupId = null; // the DeskAuto tab group we made for the shared tab // server messages run one at a time: a detach must never overtake the attach before it
 
 const view = () => ({ address: st.address, status: st.status, error: st.error, share: st.share, working: st.working, request: st.request && { requestId: st.request.requestId, title: st.request.title }, recording: st.recording, files: files.map((f) => ({ name: f.name, size: Math.round((f.data.length * 3) / 4) })) });
 const publish = () => chrome.runtime.sendMessage({ type: 'state', state: view() }).catch(() => {}); // no panel open is fine
 const send = (m) => { if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); };
 
+// ---- the tabs of the DeskAuto group: the shared tab, and the ones the agent opened during a task ----
+
+const extra = new Map(); // tabId → { attached } for tabs the agent opened (it may close only these)
+let agentTab = null; // the tab the agent works in; null = the shared tab
+const inUse = () => (agentTab !== null && extra.has(agentTab) ? agentTab : st.share?.tabId);
+
+async function attachExtra(tabId) {
+  const x = extra.get(tabId);
+  if (!x || x.attached) return;
+  await chrome.debugger.attach({ tabId }, '1.3').catch((e) => { if (!/already attached/i.test(String(e?.message))) throw e; });
+  x.attached = true;
+  void keepDrawn(tabId).catch(() => {}).then(() => showOverlay(tabId));
+}
+async function detachExtra(tabId) {
+  const x = extra.get(tabId);
+  if (!x?.attached) return;
+  x.attached = false;
+  detaching = true;
+  await hideOverlay(tabId);
+  await stopDrawing(tabId);
+  await chrome.debugger.detach({ tabId }).catch(() => {});
+  detaching = false;
+}
+const tabInfo = async (tabId) => {
+  const t = await chrome.tabs.get(tabId);
+  return { id: t.id, title: t.title ?? '', url: t.url ?? t.pendingUrl ?? '', inUse: t.id === inUse(), shared: t.id === st.share?.tabId };
+};
+const groupTabs = {
+  async list() {
+    const ids = [st.share?.tabId, ...extra.keys()].filter((id) => id !== undefined);
+    return (await Promise.all(ids.map((id) => tabInfo(id).catch(() => null)))).filter(Boolean);
+  },
+  /** A page in a new tab of the group, next to the shared tab, without taking the person's focus. */
+  async open(url) {
+    if (!st.share) throw new Error('The tab is no longer shared.');
+    if (extra.size >= 8) throw new Error('There are already 8 tabs open for this task: close some first.');
+    const home = await chrome.tabs.get(st.share.tabId);
+    const t = await chrome.tabs.create({ url, active: false, windowId: home.windowId, index: home.index + 1 + extra.size });
+    const gid = home.groupId !== -1 ? home.groupId : groupId;
+    if (gid !== null && gid !== -1) await chrome.tabs.group({ tabIds: [t.id], groupId: gid }).catch(() => {});
+    extra.set(t.id, { attached: false });
+    await attachExtra(t.id);
+    agentTab = t.id;
+    return tabInfo(t.id);
+  },
+  async use(tabId) {
+    if (tabId === st.share?.tabId) { agentTab = null; if (!(await attach())) throw new Error(st.error || 'Could not attach to the shared tab.'); return tabInfo(tabId); }
+    if (!extra.has(tabId)) throw new Error(`Tab ${tabId} is not one of this task's tabs: list them.`);
+    await attachExtra(tabId);
+    agentTab = tabId;
+    return tabInfo(tabId);
+  },
+  async close(tabId) {
+    if (tabId === st.share?.tabId) throw new Error('That is the tab the user shared: only they close it.');
+    if (!extra.has(tabId)) throw new Error(`Tab ${tabId} is not one this task opened: it can close only those.`);
+    await detachExtra(tabId);
+    extra.delete(tabId);
+    if (agentTab === tabId) agentTab = null;
+    await chrome.tabs.remove(tabId).catch(() => {});
+  },
+};
+
 // The agent loop for a task in the shared tab (src/agent.ts): it acts on the tab directly through chrome.debugger.
 const agent = createAgentRunner({
   send,
+  tabs: groupTabs,
+  human: async () => (await chrome.storage.local.get('settings')).settings?.human !== false,
   cdp: async (method, params) => {
     if (!st.share) throw new Error('The tab is no longer shared.');
+    const tabId = inUse();
     try {
-      return await chrome.debugger.sendCommand({ tabId: st.share.tabId }, method, params);
+      return await chrome.debugger.sendCommand({ tabId }, method, params);
     } catch (e) {
       // Chrome let go of the tab mid-task (some navigations do): attach again and go on, instead of failing every step after.
       if (!/not attached|Detached while handling/i.test(String(e?.message)) || !st.share) throw e;
+      if (extra.has(tabId)) {
+        extra.get(tabId).attached = false;
+        await attachExtra(tabId);
+        return method.startsWith('Input.') ? {} : chrome.debugger.sendCommand({ tabId }, method, params);
+      }
       router = null; // whatever Chrome reported or not, it is not attached: attach for real
       if (!(await attach())) {
         throw new Error(`Chrome let go of the tab and will not let DeskAuto back in (${st.error || 'no reason given'}): it may be on a page extensions cannot control, like a PDF or a chrome:// page. Ask the user to go back to a normal page.`);
@@ -206,9 +276,9 @@ async function showOverlay(tabId) {
     await cdp(tabId, 'Runtime.addBinding', { name: '__deskautoStop' });
     const { identifier } = await cdp(tabId, 'Page.addScriptToEvaluateOnNewDocument', { source: OVERLAY }); // again after each navigation
     await cdp(tabId, 'Runtime.evaluate', { expression: OVERLAY });
-    await cdp(tabId, 'Runtime.evaluate', { expression: BEAT(drawing) }); // at once: the first click may come any moment
-    const beat = setInterval(() => cdp(tabId, 'Runtime.evaluate', { expression: BEAT(drawing) }).catch(() => {}), 2000);
-    overlay = { scriptId: identifier, beat };
+    await cdp(tabId, 'Runtime.evaluate', { expression: BEAT(drawn.has(tabId)) }); // at once: the first click may come any moment
+    const beat = setInterval(() => cdp(tabId, 'Runtime.evaluate', { expression: BEAT(drawn.has(tabId)) }).catch(() => {}), 2000);
+    overlays.set(tabId, { scriptId: identifier, beat });
   } catch { /* a page that refuses it: the task goes on without the halo */ }
 }
 
@@ -218,24 +288,24 @@ async function showOverlay(tabId) {
  * the tab drawn, so the agent can click and type while you use other tabs. On macOS, or a minimized window, the server
  * falls back to clicking from inside the page.
  */
-let drawing = false;
+const drawn = new Set(); // tabs kept drawn by a tiny screencast
 async function keepDrawn(tabId) {
   await cdp(tabId, 'Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
-  drawing = false;
+  drawn.delete(tabId);
   if ((await chrome.runtime.getPlatformInfo()).os === 'mac') return;
-  drawing = await cdp(tabId, 'Page.startScreencast', { format: 'jpeg', quality: 1, maxWidth: 16, maxHeight: 16, everyNthFrame: 30 }).then(() => true, () => false);
+  if (await cdp(tabId, 'Page.startScreencast', { format: 'jpeg', quality: 1, maxWidth: 16, maxHeight: 16, everyNthFrame: 30 }).then(() => true, () => false)) drawn.add(tabId);
 }
 async function stopDrawing(tabId) {
-  if (drawing) await cdp(tabId, 'Page.stopScreencast', {}).catch(() => {});
-  drawing = false;
+  if (drawn.delete(tabId)) await cdp(tabId, 'Page.stopScreencast', {}).catch(() => {});
   await cdp(tabId, 'Emulation.setFocusEmulationEnabled', { enabled: false }).catch(() => {});
 }
 
 async function hideOverlay(tabId) {
+  const overlay = overlays.get(tabId);
   if (!overlay) return;
   clearInterval(overlay.beat);
   const { scriptId } = overlay;
-  overlay = null;
+  overlays.delete(tabId);
   await cdp(tabId, 'Page.removeScriptToEvaluateOnNewDocument', { identifier: scriptId }).catch(() => {});
   await cdp(tabId, 'Runtime.evaluate', { expression: OVERLAY_OFF }).catch(() => {});
 }
@@ -257,6 +327,8 @@ async function ungroupTab(tabId) {
 
 async function dropDebugger() {
   queue = [];
+  for (const tabId of extra.keys()) await detachExtra(tabId); // the tabs it opened stay open, in the group, for the person
+  agentTab = null;
   if (!router || !st.share) { router = null; st.working = false; return; }
   router = null;
   st.working = false;
@@ -269,7 +341,7 @@ async function dropDebugger() {
 }
 
 chrome.debugger.onEvent.addListener((source, method, params) => {
-  if (source.tabId !== st.share?.tabId) return;
+  if (source.tabId !== st.share?.tabId && !extra.has(source.tabId)) return;
   if (method === 'Runtime.bindingCalled' && params?.name === '__deskautoStop') { void unshare(); return; } // the pill's Stop: ours, not Playwright's
   if (st.recording) { // recording a recipe: the person's steps, and every page they open
     if (method === 'Runtime.bindingCalled' && params?.name === '__deskautoRec') { try { noteStep(JSON.parse(params.payload)); } catch { /* not ours */ } return; }
@@ -279,16 +351,24 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
     }
   }
   if (method === 'Page.screencastFrame') { cdp(source.tabId, 'Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => {}); return; } // keepDrawn's frames: ours
-  if (router) router.onTabEvent(method, params, source.sessionId);
+  if (router && source.tabId === st.share?.tabId) router.onTabEvent(method, params, source.sessionId);
 });
 chrome.debugger.onDetach.addListener((source, reason) => {
-  if (detaching || source.tabId !== st.share?.tabId) return;
+  if (detaching) return;
+  const x = extra.get(source.tabId);
+  if (x) { x.attached = false; const o = overlays.get(source.tabId); if (o) { clearInterval(o.beat); overlays.delete(source.tabId); } drawn.delete(source.tabId); return; } // one it opened: attached again when used
+  if (source.tabId !== st.share?.tabId) return;
   router = null; st.working = false; queue = [];
-  if (overlay) { clearInterval(overlay.beat); overlay = null; } // the halo removes itself without its heartbeat
+  const o = overlays.get(source.tabId);
+  if (o) { clearInterval(o.beat); overlays.delete(source.tabId); } // the halo removes itself without its heartbeat
+  drawn.delete(source.tabId);
   if (reason === 'canceled_by_user') void unshare(); // the × on Chrome's "is debugging" banner
   else { send({ type: 'detached', reason }); publish(); } // e.g. the tab went to a chrome:// page
 });
-chrome.tabs.onRemoved.addListener((tabId) => { if (tabId === st.share?.tabId) { router = null; st.working = false; void unshare(); } });
+chrome.tabs.onRemoved.addListener((tabId) => {
+  if (extra.delete(tabId)) { if (agentTab === tabId) agentTab = null; overlays.delete(tabId); drawn.delete(tabId); return; } // the person closed one the agent opened
+  if (tabId === st.share?.tabId) { router = null; st.working = false; void unshare(); }
+});
 chrome.tabs.onUpdated.addListener((tabId, change) => {
   if (tabId !== st.share?.tabId || (change.title === undefined && change.url === undefined)) return;
   if (change.title !== undefined) st.share.title = change.title;

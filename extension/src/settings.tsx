@@ -21,6 +21,8 @@ export type PanelSettings = {
   integrationIds?: string[] | null;
   skills?: string[];
   browserToolsOff?: string[];
+  /** Move the mouse along a hand-like path and type key by key (missing: on). */
+  human?: boolean;
 };
 type Config = { id: string; name: string; provider: string; model: string };
 type Preset = { id: string; name?: string; isDefault?: boolean };
@@ -145,6 +147,9 @@ export function Settings({ onClose }: { onClose: () => void }) {
               {skills.length ? skills.map((x) => <Check key={x.name} checked={skillOn(x.name)} label={x.name} note={x.description}
                 onChange={(v) => set({ skills: v ? [...(s.skills ?? []), x.name] : (s.skills ?? []).filter((n) => n !== x.name) })} />)
                 : <p className="text-xs text-muted-foreground">No other skills yet.</p>}
+            </Section>
+            <Section title="How it acts" hint="Like a person is calmer to watch and looks less like a bot to sites; off is fastest.">
+              <Check checked={s.human !== false} label="Move and type like a person" note="A hand-like mouse path, key-by-key typing" onChange={(v) => set({ human: v })} />
             </Section>
             <Section title="Browser tools" hint="Reading, clicking, typing and scrolling are always on.">
               {OPTIONAL_TOOLS.map(([name, label]) => <Check key={name} checked={!off.has(name)} label={label}

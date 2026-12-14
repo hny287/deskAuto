@@ -156,7 +156,12 @@ export type Mouse = { button?: 'left' | 'right' | 'middle'; clicks?: 1 | 2 | 3 }
 const MOUSE_WORDS = (m: Mouse) => `${m.button === 'right' ? 'right-' : m.button === 'middle' ? 'middle-' : ''}${m.clicks === 2 ? 'double-' : m.clicks === 3 ? 'triple-' : ''}click`;
 
 /** cdp: a DevTools command on the shared tab, with a time limit. point: the agent's cursor glides to x, y (best effort). */
-export function createAx(cdp: Cdp, o: { point?: (x: number, y: number) => Promise<void> } = {}) {
+/**
+ * point: the agent's cursor glides to x, y (best effort). move: the pointer travels there like a hand (real mouse moves
+ * along a curved path; set when the person wants it to move like a person). human: type key by key, with a person's
+ * rhythm, instead of all at once.
+ */
+export function createAx(cdp: Cdp, o: { point?: (x: number, y: number) => Promise<void>; move?: (x: number, y: number) => Promise<void>; human?: () => boolean } = {}) {
   let last: Map<number, [string, string]> | null = null; // the ids of the last look, for `*` (new since then)
   let actedAt = 0;
 
@@ -365,7 +370,7 @@ export function createAx(cdp: Cdp, o: { point?: (x: number, y: number) => Promis
   async function mouse(x: number, y: number, m: Mouse = {}) {
     const button = m.button ?? 'left', clicks = m.clicks ?? 1;
     try {
-      await o.point?.(x, y).catch(() => {});
+      await (o.move ?? o.point)?.(x, y).catch(() => {});
       await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
       for (let n = 1; n <= clicks; n++) {
         await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, clickCount: n });
@@ -380,6 +385,39 @@ export function createAx(cdp: Cdp, o: { point?: (x: number, y: number) => Promis
     await cdp('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
     if (text) await cdp('Input.dispatchKeyEvent', { type: 'char', ...base, text, unmodifiedText: text });
     await cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+  }
+
+  /**
+   * Type text into what has focus. Like a person (o.human): key by key, 40–110 ms apart, a little longer after a space
+   * or punctuation; past 160 characters the rest goes in quick chunks, so a cover letter does not take minutes. Else
+   * all at once, the last character as a key (datepickers and autocompletes react to key events, which insertText
+   * never sends). Either way the text is exactly the one asked for.
+   */
+  async function typeText(text: string) {
+    const chars = [...text];
+    if (!o.human?.()) {
+      const lastChar = chars.pop()!;
+      if (chars.length) await cdp('Input.insertText', { text: chars.join('') });
+      await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: lastChar, text: lastChar });
+      await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: lastChar });
+      return;
+    }
+    const HAND = 160;
+    for (let i = 0; i < chars.length; i++) {
+      const c = chars[i];
+      if (i === HAND) { // the rest in quick chunks
+        const rest = chars.slice(i);
+        for (let j = 0; j < rest.length; j += 24) { await cdp('Input.insertText', { text: rest.slice(j, j + 24).join('') }); await sleep(25); }
+        return;
+      }
+      if (c === '\n') await key('Enter', 13, '\r');
+      else if (/^[\x20-\x7e]$/.test(c)) {
+        const code = /[a-z]/i.test(c) ? `Key${c.toUpperCase()}` : /\d/.test(c) ? `Digit${c}` : c === ' ' ? 'Space' : '';
+        await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: c, code, text: c, unmodifiedText: c, windowsVirtualKeyCode: c.toUpperCase().charCodeAt(0) });
+        await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: c, code });
+      } else await cdp('Input.insertText', { text: c }); // accents, emoji and other scripts: as a keyboard's input method sends them
+      await sleep(40 + Math.random() * 70 + (/[\s.,;:!?]/.test(c) ? 30 + Math.random() * 60 : 0) + (Math.random() < 0.04 ? 150 : 0));
+    }
   }
 
   const change = (before: Probe | null, after: Probe | null) => {
@@ -431,7 +469,7 @@ export function createAx(cdp: Cdp, o: { point?: (x: number, y: number) => Promis
     scrollTo: (id: number) => act('scroll to', id, async () => { await cdp('DOM.scrollIntoViewIfNeeded', { backendNodeId: id }); await onNode(id, CENTER_JS).catch(() => {}); return ''; }),
     /** Where an element can be grabbed (its center, unobstructed): for drags. */
     pointOf: (id: number) => point(id),
-    mouse,
+    mouse, typeText,
     type: (id: number, text: string, enter = false) => act('type', id, async () => {
       const kind = await onNode<{ tag: string; type: string }>(id, KIND_JS);
       if (kind.tag === 'SELECT') return ` = ${quote(await onNode<string>(id, SELECT_JS, text))}`;
@@ -447,13 +485,7 @@ export function createAx(cdp: Cdp, o: { point?: (x: number, y: number) => Promis
       await cdp('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...a, commands: ['selectAll'] });
       await cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...a });
       if (text === '') await key('Backspace', 8);
-      else {
-        // Datepickers and autocompletes react to key events, which insertText never sends: type the last character as a key.
-        const chars = [...text], lastChar = chars.pop()!;
-        if (chars.length) await cdp('Input.insertText', { text: chars.join('') });
-        await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: lastChar, text: lastChar });
-        await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: lastChar });
-      }
+      else await typeText(text);
       const actual = await (moved ? evaluate<string>(ACTIVE_VALUE_JS) : onNode<string>(id, VALUE_JS)).catch(() => null);
       if (enter) await key('Enter', 13, '\r');
       return ` = ${quote(clip(text, 60))}${moved ? ' (into the focused overlay input)' : ''}${actual !== null && actual !== text ? ` (field now shows ${quote(clip(actual, 60))})` : ''}${enter ? ' +Enter' : ''}`;

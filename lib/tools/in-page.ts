@@ -149,9 +149,11 @@ export function resolveInPage(ref: string): boolean {
 
 // Runs in the page: the agent's cursor glides to the element (and a ripple marks the click). Drawn in a shadow root
 // that takes no clicks and holds no text; built node by node (Trusted Types sites refuse HTML strings).
-// target: an element's ref, or a point on the screen (CSS pixels, e.g. a cell in Google Sheets' canvas).
-export async function pointInPage(target: string | { x: number; y: number }): Promise<void> {
+// target: an element's ref, or a point on the screen (CSS pixels, e.g. a cell in Google Sheets' canvas). instant: the
+// cursor jumps there (the extension moves it along a hand-like path, one step at a time); ring: the click's ripple.
+export async function pointInPage(target: string | { x: number; y: number; instant?: boolean; ring?: boolean }): Promise<void> {
   let x: number, y: number;
+  const instant = typeof target !== 'string' && !!target.instant, ring = typeof target !== 'string' && !!target.ring;
   if (typeof target === 'string') {
     const e = document.querySelector(`[data-cua-ref="${target}"]`) as HTMLElement | null;
     if (!e) return;
@@ -178,11 +180,13 @@ export async function pointInPage(target: string | { x: number; y: number }): Pr
     root.append(style, svg, document.createElement('i'));
     document.documentElement.appendChild(host);
   }
+  host.style.transition = instant ? 'none' : 'left .22s ease,top .22s ease';
   host.style.left = `${x}px`;
   host.style.top = `${y}px`;
-  await new Promise((ok) => setTimeout(ok, 240)); // let the glide land before the click
-  const ring = host.shadowRoot?.querySelector('i');
-  ring?.classList.remove('go'); void ring?.getBoundingClientRect(); ring?.classList.add('go');
+  if (instant && !ring) return;
+  if (!instant) await new Promise((ok) => setTimeout(ok, 240)); // let the glide land before the click
+  const ripple = host.shadowRoot?.querySelector('i');
+  ripple?.classList.remove('go'); void ripple?.getBoundingClientRect(); ripple?.classList.add('go');
 }
 
 // Runs in the page: where to click a ref (its centre, in CSS pixels of the viewport), and whether the page is on screen.

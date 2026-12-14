@@ -21,8 +21,18 @@ export type AgentIo = {
   toolsOff?: () => Promise<string[]>;
   /** Files the person attached in the side panel, for browser_upload (they stay in the browser). */
   files?: () => Promise<{ name: string; type: string; data: string }[]>;
+  /** Move the mouse and type like a person (this browser's settings; on unless turned off). */
+  human?: () => Promise<boolean>;
+  /** The tabs of the DeskAuto group: the shared tab and the ones the agent opened. cdp goes to the one in use. */
+  tabs?: {
+    list: () => Promise<TabInfo[]>;
+    open: (url: string) => Promise<TabInfo>;
+    use: (tabId: number) => Promise<TabInfo>;
+    close: (tabId: number) => Promise<void>;
+  };
 };
 
+export type TabInfo = { id: number; title: string; url: string; inUse: boolean; shared: boolean };
 const STEP_MS = 10_000;
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
@@ -44,7 +54,7 @@ const MODS: Record<string, number> = { Alt: 1, Control: 2, Ctrl: 2, Meta: 4, Cmd
  * browser-use); every action answers with what happened (navigated / page changed / no change) and the page as it is
  * now, so the agent does not spend a model call on a separate look.
  */
-function page(io: AgentIo) {
+function page(io: AgentIo, human = false) {
   const cdp = (method: string, params?: object) => timed(io.cdp(method, params), STEP_MS, method);
   async function run<A, R>(fn: (a: A) => R, arg?: A, ms = STEP_MS): Promise<Awaited<R>> {
     const expression = `(${fn.toString()})(${arg === undefined ? '' : JSON.stringify(arg)})`;
@@ -53,7 +63,32 @@ function page(io: AgentIo) {
     if (ex) throw new Error((ex.exception?.description ?? ex.text ?? 'The page refused.').split('\n')[0].replace(/^Error: /, ''));
     return (r.result as { value?: unknown } | undefined)?.value as Awaited<R>;
   }
-  const ax = createAx(cdp, { point: (x, y) => run(pointInPage, { x, y }, 3_000) });
+  /**
+   * The pointer goes to x, y like a hand: a gently curved path that speeds up and slows into the target (minimum-jerk
+   * timing), through real mouse moves, with the agent's cursor drawn along it. Off (settings): the cursor just glides.
+   */
+  let at: { x: number; y: number } | null = null;
+  async function move(x: number, y: number) {
+    if (!human) { await run(pointInPage, { x, y }, 3_000).catch(() => {}); return; }
+    const from = at ?? await run(pageInfo, undefined, 2_000).then((i) => ({ x: i.w / 2, y: i.h / 2 }), () => ({ x, y }));
+    const dx = x - from.x, dy = y - from.y, dist = Math.hypot(dx, dy);
+    if (dist >= 2) {
+      const ms = Math.min(650, 150 + dist * 0.35), steps = Math.max(8, Math.min(28, Math.round(ms / 22)));
+      const bend = (Math.random() - 0.5) * Math.min(120, dist * 0.25); // a hand never moves in a straight line
+      const cx = from.x + dx / 2 - (dy / dist) * bend, cy = from.y + dy / 2 + (dx / dist) * bend;
+      for (let k = 1; k <= steps; k++) {
+        const t = k / steps, e = t * t * t * (10 - 15 * t + 6 * t * t);
+        const px = (1 - e) * (1 - e) * from.x + 2 * (1 - e) * e * cx + e * e * x;
+        const py = (1 - e) * (1 - e) * from.y + 2 * (1 - e) * e * cy + e * e * y;
+        await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: px, y: py });
+        void run(pointInPage, { x: px, y: py, instant: true }, 1_000).catch(() => {});
+        await sleep(ms / steps);
+      }
+    }
+    await run(pointInPage, { x, y, instant: true, ring: true }, 1_000).catch(() => {});
+    at = { x, y };
+  }
+  const ax = createAx(cdp, { point: (x, y) => run(pointInPage, { x, y }, 3_000), move, human: () => human });
   // The model sees screenshots at most 1280×800: bigger ones are shrunk by the model's API without telling us, and its
   // clicks then land off target. We shrink them ourselves and map the model's picture positions back to the page.
   let pictureScale = 1;
@@ -117,19 +152,20 @@ function page(io: AgentIo) {
     async hover(target: { ref?: string | number; x?: number; y?: number }) {
       if (target.ref !== undefined) return after(await ax.hover(idOf(target.ref)));
       const x = toPage(target.x ?? 0), y = toPage(target.y ?? 0);
-      return around(`hover at ${target.x},${target.y}`, async () => { await run(pointInPage, { x, y }, 3_000).catch(() => {}); await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); });
+      return around(`hover at ${target.x},${target.y}`, async () => { await move(x, y); await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); });
     },
     /** Drag from one element or point to another (sliders, reordering lists, drag-and-drop uploads). */
     async drag(from: { ref?: string | number; x?: number; y?: number }, to: { ref?: string | number; x?: number; y?: number }) {
       if (!(await visible())) return { line: '[failed] The tab is not on screen, so a drag cannot reach it: ask the user to bring the tab to the front.' };
-      const at = async (t: { ref?: string | number; x?: number; y?: number }) => (t.ref !== undefined ? ax.pointOf(idOf(t.ref)) : { x: toPage(t.x ?? 0), y: toPage(t.y ?? 0) });
-      const a = await at(from), b = await at(to);
+      const where = async (t: { ref?: string | number; x?: number; y?: number }) => (t.ref !== undefined ? ax.pointOf(idOf(t.ref)) : { x: toPage(t.x ?? 0), y: toPage(t.y ?? 0) });
+      const a = await where(from), b = await where(to);
       return around('drag', async () => {
-        await run(pointInPage, a, 3_000).catch(() => {});
+        await move(a.x, a.y);
         await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: a.x, y: a.y });
         await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: a.x, y: a.y, button: 'left', clickCount: 1 });
         for (let i = 1; i <= 10; i++) await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: a.x + ((b.x - a.x) * i) / 10, y: a.y + ((b.y - a.y) * i) / 10, button: 'left', buttons: 1 });
-        await run(pointInPage, b, 3_000).catch(() => {});
+        void run(pointInPage, { ...b, instant: true }, 1_000).catch(() => {});
+        at = b;
         await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: b.x, y: b.y, button: 'left', clickCount: 1 });
       });
     },
@@ -173,7 +209,6 @@ function page(io: AgentIo) {
       if (!(await visible())) return { line: '[failed] The tab is not on screen, so a click at a point cannot reach it: ask the user to bring the tab to the front.' };
       const x = toPage(px), y = toPage(py);
       return around(`click at ${Math.round(px)},${Math.round(py)}`, async () => {
-        await run(pointInPage, { x, y }, 3_000).catch(() => {});
         await ax.mouse(x, y, m);
       });
     },
@@ -184,7 +219,7 @@ function page(io: AgentIo) {
         for (const part of text.split(/(\t|\n)/)) {
           if (part === '\t') await key('Tab');
           else if (part === '\n') await key('Enter');
-          else if (part) await cdp('Input.insertText', { text: part });
+          else if (part) await ax.typeText(part);
         }
       });
     },
@@ -212,6 +247,23 @@ function page(io: AgentIo) {
       ax.acted();
       const settled = await ax.settle(800, 80, Date.now());
       return after(`[ok] open ${full}${link ? ' (clicked the link to it on the page)' : ''} -> ${ax.change(before, settled.probe)}`);
+    },
+    /** The tabs of the DeskAuto group: list, open a page in a new one, use one, close one the agent opened. */
+    async tabs(action: 'list' | 'open' | 'use' | 'close', o: { url?: string; tab?: number }) {
+      if (!io.tabs) return { line: '[failed] Tabs are not available here.' };
+      const listing = async () => (await io.tabs!.list()).map((t) => `${t.inUse ? '* ' : '  '}[tab ${t.id}] ${t.title || '(untitled)'} | ${t.url}${t.shared ? ' (the tab the user shared)' : ''}`).join('\n');
+      if (action === 'list') return { line: `[ok] tabs in the DeskAuto group (* = in use):\n${await listing()}` };
+      if (action === 'open') {
+        if (!o.url) return { line: '[failed] Say which page to open (url).' };
+        const t = await io.tabs.open(/^[a-z]+:/i.test(o.url) ? o.url : `https://${o.url}`);
+        at = null; ax.acted();
+        return after(`[ok] opened [tab ${t.id}] in the DeskAuto group, now in use`);
+      }
+      if (o.tab === undefined) return { line: `[failed] Say which tab (its number from list):\n${await listing()}` };
+      if (action === 'use') { const t = await io.tabs.use(o.tab); at = null; ax.acted(); return after(`[ok] now using [tab ${t.id}] ${t.title}`); }
+      await io.tabs.close(o.tab);
+      at = null;
+      return after(`[ok] closed [tab ${o.tab}]; now using the tab marked * below\n${await listing()}`);
     },
     /** A close-up of part of the latest screenshot (its pixels): small text, dense tables. */
     async zoom(r: { x: number; y: number; width: number; height: number }) {
@@ -248,8 +300,8 @@ const MOUSE = {
 };
 const AT = { type: 'object', additionalProperties: false, description: 'An element by id, or a point of the latest screenshot', properties: { ref: ID, x: { type: 'number', minimum: 0 }, y: { type: 'number', minimum: 0 } } };
 
-function browserTools(io: AgentIo, attached: { name: string; type: string; data: string }[] = []): ToolSet {
-  const p = page(io);
+function browserTools(io: AgentIo, attached: { name: string; type: string; data: string }[] = [], human = false): ToolSet {
+  const p = page(io, human);
   return inOrder({
     browser_read: tool({
       description: 'Look at the page: one line per control, `[id] role "name" = value states`, `## headings` and the text shown, in page order (`*` marks ids new since your last look). Every action already returns this, so read only when you need a fresh look.',
@@ -308,6 +360,12 @@ function browserTools(io: AgentIo, attached: { name: string; type: string; data:
       description: 'Scroll the page up or down by about one screen, or bring an element into view (to: its id). Answers with the page now.',
       inputSchema: schema<{ direction?: 'up' | 'down'; to?: string | number }>({ direction: { type: 'string', enum: ['up', 'down'] }, to: ID }),
       execute: ({ direction, to }: { direction?: 'up' | 'down'; to?: string | number }) => (to !== undefined ? p.scrollTo(to) : p.scroll(direction !== 'up')),
+      toModelOutput: forModel,
+    }),
+    browser_tabs: tool({
+      description: 'The tabs of the DeskAuto group (the orange group in the user\'s tab strip): "list" them, "open" a page in a new tab there (it becomes the tab in use: compare several pages without losing your place), "use" one by its number, or "close" one you opened. You can never close the tab the user shared. Every other tool acts on the tab in use.',
+      inputSchema: schema<{ action: 'list' | 'open' | 'use' | 'close'; url?: string; tab?: number }>({ action: { type: 'string', enum: ['list', 'open', 'use', 'close'] }, url: { type: 'string' }, tab: { type: 'integer' } }, ['action']),
+      execute: ({ action, url, tab }: { action: 'list' | 'open' | 'use' | 'close'; url?: string; tab?: number }) => p.tabs(action, { url, tab }),
       toModelOutput: forModel,
     }),
     browser_hover: tool({
@@ -424,7 +482,7 @@ export function createAgentRunner(io: AgentIo) {
         model: proxy(runId) as never,
         system: String(m.instructions ?? ''),
         messages: [...((m.history as ModelMessage[]) ?? []), { role: 'user', content: String(m.text ?? '') }],
-        tools: Object.fromEntries(Object.entries({ ...browserTools(io, await io.files?.().catch(() => []) ?? []), ...serverTools(runId, (m.tools ?? {}) as never) }).filter(([name]) => !off.has(name))),
+        tools: Object.fromEntries(Object.entries({ ...browserTools(io, await io.files?.().catch(() => []) ?? [], await io.human?.().catch(() => true) ?? false), ...serverTools(runId, (m.tools ?? {}) as never) }).filter(([name]) => !off.has(name))),
         stopWhen: stepCountIs(Number(m.maxSteps) || 200),
         maxRetries: 1,
         abortSignal: ac.signal,
