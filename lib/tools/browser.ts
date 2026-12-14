@@ -9,7 +9,8 @@ import type { DockerDesktopSandbox } from '../sandbox/docker';
 
 export type Element = { ref: string; role: string; name: string; value?: string };
 /** cdp: the session's browser (desktopCdp for a desktop, CloudBrowser.get for a browser-only session). */
-type Owner = { id: string; cdp: () => Promise<Browser>; onSensitive?: (value: string) => Promise<void>; viewport?: Viewport };
+/** yours: a tab shared from the person's own Chrome: never pulled to the front, they may be using another tab. */
+type Owner = { id: string; cdp: () => Promise<Browser>; onSensitive?: (value: string) => Promise<void>; viewport?: Viewport; yours?: boolean };
 export type Viewport = { width: number; height: number };
 type Conn = { browser: Browser; active?: Page };
 
@@ -133,7 +134,7 @@ function inOrder<T extends Record<string, { execute?: (...a: never[]) => unknown
 export function fillSecret(o: Owner, value: string, ref?: string): Promise<void> {
   return serial(o.id, async () => {
     const page = await activePage(await conn(o), o.viewport);
-    if (ref) { await byRef(page, ref).fill(value, { timeout: 10_000 }); return; }
+    if (ref) { await fillRef(page, ref, value); return; }
     const focused = page.locator('*:focus');
     if (await focused.count()) await focused.fill(value, { timeout: 10_000 });
     else await page.keyboard.insertText(value);
@@ -150,6 +151,60 @@ export async function closeBrowser(sessionId: string): Promise<void> {
 const byRef = (page: Page, ref: string) => page.locator(`[data-cua-ref="${ref.replace(/[^\w-]/g, '')}"]`);
 const settle = (page: Page) => page.waitForLoadState('domcontentloaded', { timeout: 10_000 }).catch(() => {});
 
+/**
+ * Chrome does not draw a tab the person is not looking at (another tab in front, a minimized or covered window), and
+ * real mouse and keyboard input waits for a drawn frame, so it would wait forever. Reading still works there.
+ */
+const tabHidden = (page: Page) => page.evaluate(() => document.visibilityState !== 'visible').catch(() => false);
+
+/** Click by ref: a real click when the tab is visible, else from inside the page (the element's own click). */
+export async function clickRef(page: Page, ref: string): Promise<{ inPage: boolean }> {
+  const el = byRef(page, ref);
+  if (!(await tabHidden(page))) { await el.click({ timeout: 10_000 }); return { inPage: false }; }
+  await el.evaluate((node) => {
+    const e = node as HTMLElement;
+    e.scrollIntoView({ block: 'center' });
+    e.focus?.();
+    // pointer and mouse events first: many sites (React and others) listen for those, not only for click
+    for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
+      e.dispatchEvent(new (t.startsWith('pointer') ? PointerEvent : MouseEvent)(t, { bubbles: true, cancelable: true, view: window }));
+    }
+    e.click();
+  }, undefined, { timeout: 10_000 });
+  return { inPage: true };
+}
+
+/** Type into a field by ref, replacing its value: real typing when the tab is visible, else set from inside the page. */
+export async function fillRef(page: Page, ref: string, text: string, o: { submit?: boolean } = {}): Promise<{ inPage: boolean }> {
+  const el = byRef(page, ref);
+  if (!(await tabHidden(page))) {
+    await el.fill(text, { timeout: 10_000 });
+    if (o.submit) await el.press('Enter');
+    return { inPage: false };
+  }
+  await el.evaluate((node, a) => {
+    const e = node as HTMLInputElement | HTMLTextAreaElement | HTMLElement;
+    e.focus();
+    if (e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement) {
+      // the prototype's setter, so frameworks that track the value (React) see the change
+      const proto = e instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(e, a.text);
+    } else if (e.isContentEditable) {
+      e.textContent = a.text;
+    }
+    e.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: a.text }));
+    e.dispatchEvent(new Event('change', { bubbles: true }));
+    if (a.submit) {
+      const enter = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true };
+      const go = e.dispatchEvent(new KeyboardEvent('keydown', enter));
+      e.dispatchEvent(new KeyboardEvent('keyup', enter));
+      const form = (e as HTMLInputElement).form;
+      if (go && form) form.requestSubmit();
+    }
+  }, { text, submit: !!o.submit }, { timeout: 10_000 });
+  return { inPage: true };
+}
+
 export function browserTools(o: Owner) {
   return inOrder(o, {
     browser_open: createTool({
@@ -162,7 +217,7 @@ export function browserTools(o: Owner) {
         c.active = page;
         if (o.viewport && !sized.has(page)) { await page.setViewportSize(o.viewport).catch(() => {}); sized.add(page); }
         await page.goto(/^[a-z]+:/i.test(url) ? url : `https://${url}`, { waitUntil: 'domcontentloaded', timeout: 30_000 });
-        await page.bringToFront();
+        if (!o.yours) await page.bringToFront();
         return { title: await page.title(), url: page.url() };
       },
     }),
@@ -182,9 +237,10 @@ export function browserTools(o: Owner) {
       inputSchema: z.object({ ref: z.string() }),
       execute: async ({ ref }) => {
         const page = await activePage(await conn(o), o.viewport);
-        await byRef(page, ref).click({ timeout: 10_000 });
+        const { inPage } = await clickRef(page, ref);
         await settle(page);
-        return { ok: true, url: page.url() };
+        // inPage: the tab is not on screen, so the click came from inside the page; a few sites ignore that kind
+        return { ok: true, url: page.url(), ...(inPage ? { note: 'Clicked from inside the page (the tab is not on screen). Read the page to check it worked; if nothing changed, ask the user to bring the tab to the front.' } : {}) };
       },
     }),
     browser_fill: createTool({
@@ -199,9 +255,9 @@ export function browserTools(o: Owner) {
           await o.onSensitive?.(text);
           return { ok: false, error: `This is a password field. Never type passwords yourself. If the password is stored, use type_secret with its name and ref "${ref}"; if not, ask the user with ask_user and secretName, then use type_secret.` };
         }
-        await el.fill(text, { timeout: 10_000 });
-        if (submit) { await el.press('Enter'); await settle(page); }
-        return { ok: true, url: page.url() };
+        const { inPage } = await fillRef(page, ref, text, { submit });
+        if (submit) await settle(page);
+        return { ok: true, url: page.url(), ...(inPage ? { note: 'Typed from inside the page (the tab is not on screen). Read the page to check it took.' } : {}) };
       },
     }),
     browser_tabs: createTool({

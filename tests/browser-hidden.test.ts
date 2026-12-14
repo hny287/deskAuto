@@ -1,0 +1,56 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { existsSync, readdirSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { chromium, type Browser, type Page } from 'playwright-core';
+import { clickRef, fillRef } from '@/lib/tools/browser';
+
+// A tab the person is not looking at is not drawn, so real mouse and keyboard input never arrives. Then the agent
+// clicks and types from inside the page. Here the page is made to report "hidden".
+function findChrome(): string | undefined {
+  const root = join(homedir(), '.cache/ms-playwright');
+  if (!existsSync(root)) return undefined;
+  for (const d of readdirSync(root).filter((n) => n.startsWith('chromium_headless_shell-')).sort().reverse()) {
+    const p = join(root, d, 'chrome-headless-shell-linux64/chrome-headless-shell');
+    if (existsSync(p)) return p;
+  }
+}
+const chromePath = findChrome();
+
+describe.skipIf(!chromePath)('clicking and typing in a tab that is not visible', () => {
+  let browser: Browser;
+  let page: Page;
+  beforeAll(async () => {
+    browser = await chromium.launch({ executablePath: chromePath });
+    page = await browser.newPage();
+  });
+  afterAll(async () => { await browser?.close(); });
+
+  const load = async (hidden: boolean) => {
+    await page.setContent(`
+      <button data-cua-ref="e1" onclick="document.title='clicked:' + event.isTrusted">Easy Apply</button>
+      <input data-cua-ref="e2" oninput="window.typed = this.value">
+      <form onsubmit="event.preventDefault(); document.title='submitted'"><input data-cua-ref="e3" name="q"></form>`);
+    if (hidden) await page.evaluate(() => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }));
+  };
+
+  it('a visible tab gets a real click', async () => {
+    await load(false);
+    expect(await clickRef(page, 'e1')).toEqual({ inPage: false });
+    expect(await page.title()).toBe('clicked:true');
+  });
+
+  it('a hidden tab is clicked from inside the page', async () => {
+    await load(true);
+    expect(await clickRef(page, 'e1')).toEqual({ inPage: true });
+    expect(await page.title()).toBe('clicked:false');
+  });
+
+  it('a hidden tab is typed into from inside the page, in a way the page notices, and can submit', async () => {
+    await load(true);
+    await fillRef(page, 'e2', 'Forward Deployed Engineer');
+    expect(await page.evaluate(() => (window as unknown as { typed: string }).typed)).toBe('Forward Deployed Engineer');
+    await fillRef(page, 'e3', 'FDE', { submit: true });
+    expect(await page.title()).toBe('submitted');
+  });
+});

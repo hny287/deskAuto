@@ -95,7 +95,7 @@ export async function buildAgent(session: Session, preset?: Preset): Promise<Age
   const overrides = preset?.toolOverrides ?? {};
   // Preset tool rules: turn tools off, or make them ask first. Mastra's own desktop/shell tools can only be turned off.
   type AnyTool = Parameters<typeof gate>[0];
-  const page = { id: session.id, cdp: cdpFor(session), onSensitive: (v: string) => markSensitive(session, v), viewport: session.viewport };
+  const page = { id: session.id, cdp: cdpFor(session), onSensitive: (v: string) => markSensitive(session, v), viewport: session.viewport, yours: session.browserId?.startsWith('ext:') };
   const own: Record<string, AnyTool> = {
     ...integrations, ...notebookTools(session), ...(hasBrowser(session) ? browserTools(page) : {}), ...(session.cloud ? pageTools(page) : {}), ...(session.cloud?.provider === 'browseruse-local' ? { browser_use: browserUseTool(session, { provider: config.provider, model: config.model, ...creds }) } : {}), ask_user: askUser(session), present: present(), type_secret: typeSecret(session, page, session.userId ? await listSecrets(session.userId).catch(() => []) : []),
   } as Record<string, AnyTool>;
