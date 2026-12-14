@@ -58,18 +58,19 @@ DeskAuto is a self-hosted web app that gives each task its own computer, runs th
 - **Integrations**: MCP servers, web search (DuckDuckGo, Tavily, Brave, Serper, Exa) and HTTP APIs; each tool set to Auto, Ask or Off.
 - **Teams**: owner, admins and members, invited by link; models and integrations are shared, sessions, memory and the Vault are private.
 - **An MCP server**: other platforms (Claude, Cursor, your own agent) can start and drive tasks with an API key.
+- **Your own Chrome**: the [DeskAuto extension](extension/README.md) lets a task work in a tab you share, with your logins. Start, follow and answer tasks from its side panel or the dashboard; take the tab back at any time.
 - **Survives restarts**: runs in progress resume with the same notebook and memory.
 - **Any model that sees images**: Anthropic, OpenAI, Azure OpenAI, Google Gemini, Amazon Bedrock, Ollama Cloud, or any OpenAI-compatible server.
 
 ## Where tasks run
 
-| | Desktop: this server (Docker) | Desktop: E2B | Browser only |
-|---|---|---|---|
-| What it is | Ubuntu 24.04 GNOME, 1920×1080 | E2B's Ubuntu 22.04 XFCE, 1280×720 | Cloud: Cloudflare, Browserbase, Browser Use. Local: Playwright, Browser Use |
-| Agent tools | screen, shell, browser | screen, shell | browser + page screenshots, keys, scroll (local Browser Use: + `browser_use`) |
-| Watching | live desktop, take over | live desktop, take over | live view (Browserbase, Browser Use) or the page, refreshed |
-| When the task ends | stays open for follow-ups | stays open for follow-ups | the browser closes |
-| Needs | Docker + the desktop image | an E2B API key | the provider's key (local ones: nothing) |
+| | Desktop: this server (Docker) | Desktop: E2B | Browser only | Your Chrome |
+|---|---|---|---|---|
+| What it is | Ubuntu 24.04 GNOME, 1920×1080 | E2B's Ubuntu 22.04 XFCE, 1280×720 | Cloud: Cloudflare, Browserbase, Browser Use. Local: Playwright, Browser Use | one tab you share, in your own Chrome |
+| Agent tools | screen, shell, browser | screen, shell | browser + page screenshots, keys, scroll (local Browser Use: + `browser_use`) | the same browser tools, in that tab only |
+| Watching | live desktop, take over | live desktop, take over | live view (Browserbase, Browser Use) or the page, refreshed | your own tab; you can always use it too |
+| When the task ends | stays open for follow-ups | stays open for follow-ups | the browser closes | the tab stays, the agent lets go |
+| Needs | Docker + the desktop image | an E2B API key | the provider's key (local ones: nothing) | the [extension](extension/README.md) (Account → Chrome extension), Chrome 125+ |
 
 ## Quick start
 

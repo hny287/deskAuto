@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>DeskAuto</title>
+  <style>
+    :root { color-scheme: light dark; --accent: #ff8a4c; --muted: #8a8a8a; --line: #8a8a8a40; --bad: #e5484d; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 16px; font: 14px/1.45 system-ui, sans-serif; display: grid; gap: 14px; }
+    h1 { margin: 0; font-size: 18px; } h1 b { color: var(--accent); }
+    section { display: grid; gap: 8px; border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+    section[hidden] { display: none; }
+    h2 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+    input, textarea, button { font: inherit; border-radius: 8px; border: 1px solid var(--line); padding: 8px 10px; background: transparent; color: inherit; }
+    textarea { min-height: 72px; resize: vertical; }
+    button { cursor: pointer; font-weight: 600; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #111; }
+    button:disabled { opacity: .5; cursor: default; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .muted { color: var(--muted); font-size: 12px; }
+    .error { color: var(--bad); font-size: 13px; }
+    .working { color: var(--accent); font-weight: 600; }
+    ol { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; }
+    a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <h1>Desk<b>Auto</b></h1>
+  <p id="error" class="error" role="alert" hidden></p>
+
+  <section id="signin">
+    <h2>Connect</h2>
+    <label for="address">Your DeskAuto address</label>
+    <input id="address" type="url" placeholder="https://desk.example.com" autocomplete="url">
+    <button id="connect" class="primary">Connect</button>
+    <p class="muted">Your DeskAuto must be reachable from this browser.</p>
+  </section>
+
+  <section id="request" hidden>
+    <h2>Request</h2>
+    <p id="request-text"></p>
+    <div class="row"><button id="allow" class="primary">Allow</button><button id="deny">Deny</button></div>
+  </section>
+
+  <section id="tab" hidden>
+    <h2>This tab</h2>
+    <p id="server" class="muted"></p>
+    <p id="sharing" hidden></p>
+    <p id="working" class="working" hidden>DeskAuto is working in this tab</p>
+    <div class="row">
+      <button id="share" class="primary">Let DeskAuto use this tab</button>
+      <button id="stop" hidden>Stop</button>
+    </div>
+    <p id="why" class="muted" hidden></p>
+  </section>
+
+  <section id="run" hidden>
+    <h2>New task</h2>
+    <textarea id="goal" placeholder="What should DeskAuto do in this tab?"></textarea>
+    <button id="go" class="primary">Run</button>
+  </section>
+
+  <section id="task" hidden>
+    <h2>Task</h2>
+    <p id="task-status"></p>
+    <div id="ask" hidden>
+      <p id="question"></p>
+      <div id="choices" class="row"></div>
+      <div id="free" class="row"><input id="reply" placeholder="Your answer"><button id="send">Send</button></div>
+    </div>
+    <ol id="steps"></ol>
+    <div class="row"><a id="open" target="_blank" rel="noreferrer">Open in DeskAuto</a><button id="task-stop">Stop task</button></div>
+  </section>
+
+  <p class="row"><button id="disconnect" hidden>Disconnect</button></p>
+  <script type="module" src="panel.js"></script>
+</body>
+</html>

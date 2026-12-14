@@ -1,0 +1,264 @@
+/**
+ * DeskAuto for Chrome: the background worker.
+ *
+ * - Signs in to the person's own DeskAuto (launchWebAuthFlow → /extension/connect → an API key).
+ * - Keeps one WebSocket to <address>/ext/connect while signed in (pings every 20 s, reconnects with backoff).
+ * - Shares one tab at a time. Only while a task is connected (server says attach/detach) is chrome.debugger attached,
+ *   and CDP is relayed through router.js, which shows Playwright that tab as the whole browser.
+ * - "Use my Chrome" requests from the dashboard become a notification with Allow / Deny: only the person shares.
+ * The side panel (panel.js) reads state from here and calls DeskAuto's MCP tools itself.
+ */
+import { createRouter } from './router.js';
+
+const PING_MS = 20_000;
+const REQUEST_MS = 60_000;
+const NOT_SHAREABLE = /^(chrome|chrome-extension|chrome-untrusted|devtools|edge|view-source|about):|^https:\/\/(chromewebstore\.google\.com|chrome\.google\.com\/webstore)/;
+
+const st = {
+  address: '', key: '',
+  status: 'signed-out', // signed-out | connecting | connected | reconnecting
+  error: '',
+  share: null, // { tabId, title, url, shareId? }
+  working: false, // a task is attached to the shared tab
+  request: null, // { requestId, tabId, title }
+};
+let ws = null;
+let pinger = null;
+let backoff = 1000;
+let retry = null;
+let router = null;
+let queue = [];
+let detaching = false;
+let shareWaiters = [];
+
+const view = () => ({ address: st.address, status: st.status, error: st.error, share: st.share, working: st.working, request: st.request && { requestId: st.request.requestId, title: st.request.title } });
+const publish = () => chrome.runtime.sendMessage({ type: 'state', state: view() }).catch(() => {}); // no panel open is fine
+const send = (m) => { if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); };
+export const shareable = (url) => !!url && !NOT_SHAREABLE.test(url);
+
+// ---- the socket ----
+
+function connect() {
+  clearTimeout(retry);
+  if (!st.key || ws) return;
+  st.status = st.status === 'connected' ? 'reconnecting' : st.status === 'signed-out' ? 'connecting' : st.status;
+  publish();
+  const sock = new WebSocket(`${st.address.replace(/^http/, 'ws')}/ext/connect`);
+  ws = sock;
+  sock.onopen = () => {
+    sock.send(JSON.stringify({ type: 'hello', key: st.key, version: chrome.runtime.getManifest().version }));
+    pinger = setInterval(() => send({ type: 'ping' }), PING_MS);
+  };
+  sock.onmessage = (e) => { try { void onServer(JSON.parse(e.data)); } catch { /* not JSON */ } };
+  sock.onclose = (e) => {
+    if (ws !== sock) return;
+    ws = null;
+    clearInterval(pinger);
+    void dropDebugger();
+    if (e.code === 4401) { // the key is gone (revoked, or the person disabled): sign in again
+      st.status = 'signed-out'; st.error = 'Signed out: connect again.'; st.key = ''; st.share = null;
+      void chrome.storage.local.remove('key');
+      void chrome.storage.session.remove('share');
+      return publish();
+    }
+    if (!st.key) return publish();
+    st.status = 'reconnecting';
+    st.error = `Could not reach ${st.address}.${/\/\/(localhost|127\.0\.0\.1)/.test(st.address) ? ' Is DeskAuto running on this computer?' : ''}`;
+    publish();
+    retry = setTimeout(connect, backoff);
+    backoff = Math.min(backoff * 2, 30_000);
+  };
+}
+
+async function onServer(m) {
+  switch (m.type) {
+    case 'ready':
+      if (m.shareId) {
+        if (st.share) st.share.shareId = m.shareId;
+        for (const w of shareWaiters.splice(0)) w(m.shareId);
+      } else {
+        st.status = 'connected'; st.error = ''; backoff = 1000;
+        if (st.share) send({ type: 'share', tabId: st.share.tabId, title: st.share.title, url: st.share.url }); // after a reconnect
+      }
+      return publish();
+    case 'error': st.error = m.message; return publish();
+    case 'pong': return;
+    case 'attach': return attach();
+    case 'detach': return dropDebugger();
+    case 'cdp': if (router) void router.handle(m.data); else queue.push(m.data); return;
+    case 'request-share': return askToShare(m.requestId);
+  }
+}
+
+// ---- sharing ----
+
+/** Share a tab (from the panel, or after Allow). Resolves with its shareId once the server has it. */
+async function share(tabId, requestId) {
+  const tab = await chrome.tabs.get(tabId);
+  if (!shareable(tab.url)) throw new Error('Chrome does not let extensions control this page.');
+  if (st.status !== 'connected') throw new Error('Not connected to DeskAuto.');
+  if (st.share?.tabId === tabId && st.share.shareId && !requestId) return st.share.shareId;
+  if (st.share) await dropDebugger();
+  st.share = { tabId, title: tab.title ?? '', url: tab.url ?? '' };
+  await chrome.storage.session.set({ share: { tabId } });
+  const got = new Promise((res) => shareWaiters.push(res));
+  send({ type: 'share', tabId, title: st.share.title, url: st.share.url, ...(requestId ? { requestId } : {}) });
+  publish();
+  return got;
+}
+
+/** The person takes the tab back (Stop, the banner's ×, closing the tab). */
+async function unshare() {
+  if (!st.share) return;
+  await dropDebugger();
+  send({ type: 'unshare', reason: 'taken-back' });
+  st.share = null;
+  await chrome.storage.session.remove('share');
+  publish();
+}
+
+// ---- the debugger, only while a task is connected ----
+
+async function attach() {
+  const s = st.share;
+  if (!s) return send({ type: 'detached', reason: 'not shared' });
+  try {
+    const target = (await chrome.debugger.getTargets()).find((t) => t.tabId === s.tabId);
+    if (!target) throw new Error('The tab is gone.');
+    await chrome.debugger.attach({ tabId: s.tabId }, '1.3');
+    const product = /Chrome\/[\d.]+/.exec(navigator.userAgent)?.[0] ?? 'Chrome';
+    router = createRouter({
+      targetId: target.id, title: s.title, url: s.url, product, // the real target id: Playwright uses it as the main frame's
+      emit: (data) => send({ type: 'cdp', data }),
+      sendToTab: (method, params, sessionId) => chrome.debugger.sendCommand(sessionId ? { tabId: s.tabId, sessionId } : { tabId: s.tabId }, method, params),
+    });
+    for (const q of queue.splice(0)) void router.handle(q);
+    st.working = true;
+    publish();
+  } catch (e) {
+    queue = [];
+    send({ type: 'detached', reason: e instanceof Error ? e.message : String(e) });
+  }
+}
+
+async function dropDebugger() {
+  queue = [];
+  if (!router || !st.share) { router = null; st.working = false; return; }
+  router = null;
+  st.working = false;
+  detaching = true;
+  await chrome.debugger.detach({ tabId: st.share.tabId }).catch(() => {});
+  detaching = false;
+  publish();
+}
+
+chrome.debugger.onEvent.addListener((source, method, params) => {
+  if (router && source.tabId === st.share?.tabId) router.onTabEvent(method, params, source.sessionId);
+});
+chrome.debugger.onDetach.addListener((source, reason) => {
+  if (detaching || source.tabId !== st.share?.tabId) return;
+  router = null; st.working = false; queue = [];
+  if (reason === 'canceled_by_user') void unshare(); // the × on Chrome's "is debugging" banner
+  else { send({ type: 'detached', reason }); publish(); } // e.g. the tab went to a chrome:// page
+});
+chrome.tabs.onRemoved.addListener((tabId) => { if (tabId === st.share?.tabId) { router = null; st.working = false; void unshare(); } });
+chrome.tabs.onUpdated.addListener((tabId, change) => {
+  if (tabId !== st.share?.tabId || (change.title === undefined && change.url === undefined)) return;
+  if (change.title !== undefined) st.share.title = change.title;
+  if (change.url !== undefined) st.share.url = change.url;
+  router?.update(change);
+  send({ type: 'tab', title: st.share.title, url: st.share.url });
+  publish();
+});
+
+// ---- "Use my Chrome" from the dashboard: only Allow here shares ----
+
+async function askToShare(requestId) {
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (!tab?.id || !shareable(tab.url) || st.request) return send({ type: 'share-answer', requestId, allowed: false });
+  st.request = { requestId, tabId: tab.id, title: tab.title || tab.url, timer: setTimeout(() => void answerRequest(false), REQUEST_MS) };
+  chrome.notifications.create(requestId, {
+    type: 'basic', iconUrl: 'icon.png', title: 'DeskAuto', requireInteraction: true,
+    message: `DeskAuto wants to use this tab: ${st.request.title}.`, buttons: [{ title: 'Allow' }, { title: 'Deny' }],
+  });
+  publish();
+}
+
+async function answerRequest(allow) {
+  const r = st.request;
+  if (!r) return;
+  st.request = null;
+  clearTimeout(r.timer);
+  chrome.notifications.clear(r.requestId);
+  send({ type: 'share-answer', requestId: r.requestId, allowed: allow });
+  if (allow) await share(r.tabId, r.requestId).catch((e) => { st.error = e.message; });
+  publish();
+}
+
+chrome.notifications.onButtonClicked.addListener((id, i) => { if (id === st.request?.requestId) void answerRequest(i === 0); });
+chrome.notifications.onClosed.addListener((id, byUser) => { if (byUser && id === st.request?.requestId) void answerRequest(false); });
+
+// ---- signing in ----
+
+async function signIn(address) {
+  const state = crypto.getRandomValues(new Uint8Array(24)).reduce((s, b) => s + 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_'[b % 64], '');
+  const redirect = chrome.identity.getRedirectURL(); // https://<extension id>.chromiumapp.org/
+  const back = await chrome.identity.launchWebAuthFlow({ url: `${address}/extension/connect?redirect=${encodeURIComponent(redirect)}&state=${state}`, interactive: true })
+    .catch(() => { throw new Error(`Could not open ${address}. Check the address, and that DeskAuto is reachable from this browser.`); });
+  const frag = new URLSearchParams(new URL(back).hash.slice(1));
+  if (frag.get('error')) throw new Error('Cancelled.');
+  if (frag.get('state') !== state || !frag.get('key')) throw new Error('DeskAuto did not send a key back.');
+  Object.assign(st, { address, key: frag.get('key'), error: '' });
+  await chrome.storage.local.set({ address, key: st.key });
+  connect();
+}
+
+async function signOut() {
+  await unshare();
+  st.key = ''; st.status = 'signed-out'; st.error = '';
+  await chrome.storage.local.remove('key');
+  const sock = ws; ws = null; sock?.close(); clearInterval(pinger); clearTimeout(retry);
+  publish();
+}
+
+// ---- messages from the side panel ----
+
+chrome.runtime.onMessage.addListener((m, _sender, reply) => {
+  const run = async () => {
+    switch (m.type) {
+      case 'state': return view();
+      case 'connect': await signIn(m.address); return view();
+      case 'disconnect': await signOut(); return view();
+      case 'share': return { shareId: await share(m.tabId) };
+      case 'stop': await unshare(); return view();
+      case 'answer-request': await answerRequest(!!m.allow); return view();
+    }
+  };
+  run().then((r) => reply({ ok: true, ...r }), (e) => reply({ ok: false, error: e instanceof Error ? e.message : String(e) }));
+  return true; // replies asynchronously
+});
+
+chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+
+// A key saved by sign-in (or by hand in DevTools) takes effect at once.
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local' || !changes.key?.newValue || changes.key.newValue === st.key) return;
+  st.key = changes.key.newValue;
+  if (changes.address?.newValue) st.address = changes.address.newValue;
+  connect();
+});
+
+// For DevTools on this worker (and the end-to-end check): the same actions the panel sends. Not reachable from pages.
+globalThis.deskauto = { state: view, share, stop: unshare, answerRequest };
+
+// On start (and after Chrome stops an idle worker): reconnect, and re-share the tab that was shared.
+void (async () => {
+  const { address = '', key = '' } = await chrome.storage.local.get(['address', 'key']);
+  const { share: saved } = await chrome.storage.session.get('share');
+  Object.assign(st, { address, key });
+  if (saved?.tabId) {
+    const tab = await chrome.tabs.get(saved.tabId).catch(() => null);
+    if (tab && shareable(tab.url)) st.share = { tabId: tab.id, title: tab.title ?? '', url: tab.url ?? '' };
+  }
+  connect();
+})();

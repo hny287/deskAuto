@@ -7,8 +7,8 @@
  */
 
 export const TAB_SESSION = 'deskauto-tab';
-/** The agent may not close the browser or a tab, nor open tabs the person did not share. */
-export const REFUSED = ['Browser.close', 'Target.closeTarget', 'Target.createTarget'];
+/** The agent may not close the browser or a tab, nor open tabs or browser contexts the person did not share. */
+export const REFUSED = ['Browser.close', 'Target.closeTarget', 'Target.createTarget', 'Target.createBrowserContext'];
 const NOT_ALLOWED = 'Not allowed in your Chrome';
 
 /**
