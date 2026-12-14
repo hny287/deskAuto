@@ -10,6 +10,7 @@ export const TAB_SESSION = 'deskauto-tab';
 /** The agent may not close the browser or a tab, nor open tabs or browser contexts the person did not share. */
 export const REFUSED = ['Browser.close', 'Target.closeTarget', 'Target.createTarget', 'Target.createBrowserContext', 'Page.close'];
 const NOT_ALLOWED = 'Not allowed in your Chrome';
+const ANSWER_MS = 10_000; // a command the tab never answers fails instead of hanging the task
 
 /**
  * @param {{ targetId: string, title: string, url: string, product?: string,
@@ -40,11 +41,15 @@ export function createRouter(o) {
       if (REFUSED.includes(method)) return reply({ error: { code: -32000, message: NOT_ALLOWED } });
       // ponytail: other browser-level calls (Playwright's setup) are acknowledged, not forwarded: the tab has no browser target
       if (!sessionId) return reply({ result: local[method]?.() ?? {} });
+      // frames inside the tab: attached, but never paused waiting for us; workers: left alone (the agent never needs them)
+      const p = method === 'Target.setAutoAttach' ? { ...params, waitForDebuggerOnStart: false, filter: [{ type: 'iframe', exclude: false }] } : params;
+      let timer;
+      const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error(`Your Chrome tab did not answer ${method} within 10 s.`)), ANSWER_MS); });
       try {
-        reply({ result: await o.sendToTab(method, params, sessionId === TAB_SESSION ? undefined : sessionId) });
+        reply({ result: await Promise.race([o.sendToTab(method, p, sessionId === TAB_SESSION ? undefined : sessionId), late]) });
       } catch (e) {
         reply({ error: { code: -32000, message: e instanceof Error ? e.message : String(e) } });
-      }
+      } finally { clearTimeout(timer); }
     },
     /** An event from the tab (childSessionId: an iframe or worker session). */
     onTabEvent(method, params, childSessionId) {

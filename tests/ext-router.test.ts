@@ -87,3 +87,21 @@ describe('the shared tab shown as a one-page browser', () => {
     expect((out[0].result as { targetInfo: Msg }).targetInfo).toMatchObject({ title: 'Sent', url: 'https://mail.example/sent' });
   });
 });
+
+describe('nothing inside the tab can hang a task', () => {
+  it('auto-attach inside the tab never pauses frames and leaves workers alone', async () => {
+    await r.handle({ id: 5, sessionId: TAB_SESSION, method: 'Target.setAutoAttach', params: { autoAttach: true, flatten: true, waitForDebuggerOnStart: true } });
+    expect(sendToTab).toHaveBeenCalledWith('Target.setAutoAttach', { autoAttach: true, flatten: true, waitForDebuggerOnStart: false, filter: [{ type: 'iframe', exclude: false }] }, undefined);
+  });
+
+  it('a command the tab never answers gets an error after 10 seconds', async () => {
+    vi.useFakeTimers();
+    try {
+      sendToTab.mockImplementation(() => new Promise(() => {}));
+      const done = r.handle({ id: 6, sessionId: TAB_SESSION, method: 'Runtime.evaluate', params: {} });
+      await vi.advanceTimersByTimeAsync(10_000);
+      await done;
+      expect(out).toEqual([{ id: 6, sessionId: TAB_SESSION, error: { code: -32000, message: expect.stringContaining('did not answer Runtime.evaluate') } }]);
+    } finally { vi.useRealTimers(); }
+  });
+});
