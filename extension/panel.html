@@ -6,38 +6,33 @@
   <style>
     :root { color-scheme: light dark; --accent: #ff8a4c; --muted: #8a8a8a; --line: #8a8a8a40; --bad: #e5484d; }
     * { box-sizing: border-box; }
-    body { margin: 0; padding: 16px; font: 14px/1.45 system-ui, sans-serif; display: grid; gap: 14px; }
-    h1 { margin: 0; font-size: 18px; } h1 b { color: var(--accent); }
-    section { display: grid; gap: 8px; border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
-    section[hidden] { display: none; }
-    h2 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-    input, textarea, button { font: inherit; border-radius: 8px; border: 1px solid var(--line); padding: 8px 10px; background: transparent; color: inherit; }
-    textarea { min-height: 72px; resize: vertical; }
+    html, body { height: 100%; margin: 0; }
+    body { display: flex; flex-direction: column; font: 13px/1.45 system-ui, sans-serif; }
+    header, footer, section { padding: 10px 12px; }
+    header { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); }
+    header b { color: var(--accent); }
+    h1 { margin: 0; font-size: 15px; }
+    section { display: grid; gap: 8px; border-bottom: 1px solid var(--line); }
+    [hidden] { display: none !important; }
+    input, button { font: inherit; border-radius: 8px; border: 1px solid var(--line); padding: 7px 10px; background: transparent; color: inherit; }
     button { cursor: pointer; font-weight: 600; }
     button.primary { background: var(--accent); border-color: var(--accent); color: #111; }
     button:disabled { opacity: .5; cursor: default; }
     .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-    .muted { color: var(--muted); font-size: 12px; }
-    .error { color: var(--bad); font-size: 13px; }
-    .working { color: var(--accent); font-weight: 600; }
-    ol { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; }
-    a { color: var(--accent); }
-    #skill-suggest { display: grid; gap: 2px; border: 1px solid var(--line); border-radius: 8px; padding: 4px; max-height: 220px; overflow-y: auto; }
-    #skill-suggest[hidden], #skill-pick[hidden] { display: none; }
-    #skill-buttons button { font: 12px ui-monospace, monospace; padding: 4px 8px; border-radius: 999px; }
-    #skill-buttons button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #111; }
-    #skill-suggest button { text-align: left; font-weight: 400; border: 0; display: grid; gap: 2px; }
-    #skill-suggest button:hover { background: var(--line); }
-    #skill-suggest b { font-family: ui-monospace, monospace; }
-    #skill-suggest small { color: var(--muted); font-size: 11px; }
+    .muted { color: var(--muted); font-size: 12px; margin: 0; }
+    .error { color: var(--bad); margin: 0; padding: 8px 12px; }
+    .working { color: var(--accent); font-weight: 600; margin: 0; }
+    #chat { flex: 1; min-height: 0; border: 0; width: 100%; }
+    #empty { flex: 1; display: grid; place-items: center; padding: 24px; text-align: center; color: var(--muted); }
+    footer { display: flex; gap: 8px; align-items: center; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
+    footer button { font-size: 11px; padding: 3px 8px; margin-left: auto; }
   </style>
 </head>
 <body>
-  <h1>Desk<b>Auto</b></h1>
+  <header><h1>Desk<b>Auto</b></h1><span id="server" class="muted"></span></header>
   <p id="error" class="error" role="alert" hidden></p>
 
   <section id="signin">
-    <h2>Connect</h2>
     <label for="address">Your DeskAuto address</label>
     <input id="address" type="url" placeholder="https://desk.example.com" autocomplete="url">
     <button id="connect" class="primary">Connect</button>
@@ -45,49 +40,24 @@
   </section>
 
   <section id="request" hidden>
-    <h2>Request</h2>
     <p id="request-text"></p>
     <div class="row"><button id="allow" class="primary">Allow</button><button id="deny">Deny</button></div>
   </section>
 
   <section id="tab" hidden>
-    <h2>This tab</h2>
-    <p id="server" class="muted"></p>
-    <p id="sharing" hidden></p>
+    <p id="sharing" class="muted" hidden></p>
     <p id="working" class="working" hidden>DeskAuto is working in this tab</p>
     <div class="row">
       <button id="share" class="primary">Let DeskAuto use this tab</button>
-      <button id="stop" hidden>Stop</button>
+      <button id="stop" hidden>Stop sharing</button>
     </div>
     <p id="why" class="muted" hidden></p>
   </section>
 
-  <section id="run" hidden>
-    <h2>New task</h2>
-    <textarea id="goal" placeholder="What should DeskAuto do in this tab? (/ for skills)"></textarea>
-    <div id="skill-suggest" role="listbox" aria-label="Skills" hidden></div>
-    <div id="skill-pick" hidden>
-      <p class="muted">Skills to follow (it also finds fitting ones itself):</p>
-      <div id="skill-buttons" class="row"></div>
-    </div>
-    <button id="go" class="primary">Run</button>
-  </section>
+  <iframe id="chat" title="DeskAuto chat" hidden></iframe>
+  <div id="empty" hidden></div>
 
-  <section id="task" hidden>
-    <h2>Task</h2>
-    <p id="task-status"></p>
-    <p id="task-skills" class="muted" hidden></p>
-    <div id="ask" hidden>
-      <p id="question"></p>
-      <div id="choices" class="row"></div>
-      <div id="free" class="row"><input id="reply" placeholder="Your answer"><button id="send">Send</button></div>
-    </div>
-    <ol id="steps"></ol>
-    <div class="row"><a id="open" target="_blank" rel="noreferrer">Open in DeskAuto</a><button id="task-stop">Stop task</button></div>
-  </section>
-
-  <p class="row"><button id="disconnect" hidden>Disconnect</button></p>
-  <p id="version" class="muted"></p>
+  <footer><span id="version"></span><button id="disconnect" hidden>Disconnect</button></footer>
   <script type="module" src="panel.js"></script>
 </body>
 </html>

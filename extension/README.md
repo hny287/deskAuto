@@ -21,9 +21,11 @@ Chrome 125 or later.
 
 ## Use
 
-- **From the browser:** on a tab, type a goal in the side panel and **Run**. The panel shares the tab, shows the
-  agent's steps and its questions (quick replies, approvals). Password requests open DeskAuto, where they go
-  straight to your Vault.
+- **From the browser:** share a tab, then chat in the side panel: your messages, the agent's replies, each step it
+  takes, its thinking, questions with quick replies and approvals, and `/` for skills. Follow-ups continue the same
+  task. Password requests open DeskAuto, where they go straight to your Vault. The chat is a page served by your
+  DeskAuto (`/ext/panel`), so it updates when DeskAuto does; the extension signs it in with a 12-hour token that only
+  works for this chat (revoking the extension's key ends it at once).
 - **From the dashboard:** New task → Browser only → pick **Your Chrome: ‹tab›** (after sharing it with **Let
   DeskAuto use this tab**), or click **Use my Chrome**: Chrome shows a notification, and only **Allow** shares the
   current tab. Deny, or 60 s without an answer, refuses.
