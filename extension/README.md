@@ -21,19 +21,26 @@ Chrome 125 or later.
 
 ## Use
 
-- **From the browser:** share a tab, then chat in the side panel: your messages, the agent's replies, each step it
-  takes, its thinking, questions with quick replies and approvals, and `/` for skills. Follow-ups continue the same
-  task. Password requests open DeskAuto, where they go straight to your Vault. The chat is a page served by your
-  DeskAuto (`/ext/panel`), so it updates when DeskAuto does; the extension signs it in with a 12-hour token that only
-  works for this chat (revoking the extension's key ends it at once).
-- **From the dashboard:** New task → Browser only → pick **Your Chrome: ‹tab›** (after sharing it with **Let
-  DeskAuto use this tab**), or click **Use my Chrome**: Chrome shows a notification, and only **Allow** shares the
-  current tab. Deny, or 60 s without an answer, refuses.
-- **Taking it back:** **Stop** in the panel, the × on Chrome's "DeskAuto started debugging this browser" banner, or
-  closing the tab. The task stops with "You took your Chrome tab back."
+- **Share a tab** with *Let DeskAuto use this tab*, then chat in the side panel: your messages, the agent's replies,
+  its steps folded into one line you can open, questions with quick replies, approvals, and `/` for skills.
+  Follow-ups continue the same task; **+** starts a new chat.
+- **On the page while it works:** an orange halo, a *DeskAuto is working here · Stop* pill, the agent's cursor gliding
+  to each click, and the tab in an orange *DeskAuto* tab group. You can use other tabs meanwhile.
+- **From the dashboard:** New task → Browser only → *Your Chrome: ‹tab›*, or **Use my Chrome** (Chrome asks you to
+  Allow).
+- **Take it back** with Stop (panel or pill), the × on Chrome's debugging bar, or by closing the tab.
 
-The banner shows only while a task is actually working in the tab. The agent cannot open or close tabs, close your
-browser, or reach any tab you did not share.
+## Update
+
+Download again from your DeskAuto (Account → Chrome extension), unzip over the same folder, and click **Reload** on
+DeskAuto in `chrome://extensions`. On a Mac, unzipping next to the old folder makes `deskauto 2`: remove the
+extension, delete the old folder, load the new one and Connect again. The version is on the card and in the panel's
+menu.
+
+## Building
+
+The side panel is React, bundled from the dashboard's components: `pnpm build` (or `pnpm build:extension`) writes
+`extension/panel/`. Load the folder unpacked only after building.
 
 ## How it works
 

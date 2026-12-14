@@ -171,6 +171,7 @@ export default function Home() {
           ['Profiles keep logins', 'A desktop profile keeps its browser logins and files between tasks, so the agent signs in once.', <RotateCcw key="i" />],
           ['Integrations', 'MCP servers, web search, HTTP APIs, five browser providers, your own Chrome and E2B desktops. Each tool: Auto, Ask or Off.', <Plug key="i" />],
           ['Prompting space', 'Presets with instructions, a model per role and budgets; task templates with blanks.', <Wand2 key="i" />],
+          ['Skills', 'Know-how the agent loads when it needs it: built in for desktops, browsers and your Chrome, plus your team’s own. Attach one with /name.', <Sparkles key="i" />],
           ['Teams', 'Owner, admins and members, invited by link. Sessions, memory and the Vault are private to each person.', <Users key="i" />],
           ['Survives restarts', 'A run in progress resumes after a restart, with the same notebook and memory.', <LifeBuoy key="i" />],
         ]} />

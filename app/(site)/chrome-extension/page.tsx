@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { Bell, Ban, Download, Eye, Hand, KeyRound, MousePointerClick, PanelRight, Plug, ShieldCheck, SquareStack, X } from 'lucide-react';
+import { Bell, Ban, Download, Eye, Hand, KeyRound, Layers, MousePointer2, MousePointerClick, PanelRight, Plug, Radar, RotateCcw, ShieldCheck, Sparkles, SquareStack, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PageHead, Section, Tiles } from '@/components/site/shell';
 
@@ -41,6 +41,25 @@ export default function ChromeExtension() {
         </div>
         <p className="mt-4 text-sm">Chrome 125 or later. Works with any self-hosted DeskAuto you can reach from your browser.</p>
       </PageHead>
+
+      <section className="mx-auto max-w-7xl px-6 pt-12">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={`${process.env.NEXT_PUBLIC_BASE_PATH}/site/chrome-extension.png`} width={1440} height={820}
+          alt="A job site in Chrome with an orange glow around the page, a 'DeskAuto is working here · Stop' pill at the top and DeskAuto's cursor on the Easy apply button; beside it, the DeskAuto side panel with the conversation and its steps folded into one line"
+          className="w-full rounded-2xl border shadow-2xl" />
+        <p className="mt-3 text-center text-sm text-muted-foreground">The halo, the “working here” pill and the agent’s cursor on the page; the chat in Chrome’s side panel. Example data.</p>
+      </section>
+
+      <Section eyebrow="Watch it work" title="You always see what it is doing.">
+        <Tiles items={[
+          ['A cursor you can follow', 'An orange pointer glides to each button and field just before the agent clicks or types, with a ripple on each click.', <MousePointer2 key="i" />],
+          ['A halo and a Stop button', 'While it works, the page glows orange and a “DeskAuto is working here · Stop” pill sits at the top. Stop gives the tab back at once.', <Sparkles key="i" />],
+          ['Its own tab group', 'The shared tab moves into an orange “DeskAuto” group, and back out when you stop sharing.', <Layers key="i" />],
+          ['Works while you use other tabs', 'Like Claude in Chrome, it keeps the shared tab drawn in the background, so it can click and type while you do something else.', <Eye key="i" />],
+          ['Knows what each click did', 'After every click it waits for the page to settle and notes what changed: a dialog, a new page, a longer list, or nothing. No blind clicking.', <Radar key="i" />],
+          ['One chat per tab', 'Follow-ups continue the same task with its memory. New chat starts fresh.', <RotateCcw key="i" />],
+        ]} />
+      </Section>
 
       <Section eyebrow="Install" title="Four steps, about a minute." id="install">
         <ol className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
@@ -92,8 +111,8 @@ export default function ChromeExtension() {
       <Section eyebrow="How it works" title="A tab, a socket, the same tools.">
         <Tiles items={[
           ['Signs in with a key', 'Connect opens your DeskAuto’s approval page and returns an API key named “Chrome extension”. Revoke it under Account to disconnect at once.', <Plug key="i" />],
-          ['Relays DevTools, only while needed', 'While a task runs, the extension attaches to the shared tab and relays the Chrome DevTools Protocol over its own connection to your server.', <MousePointerClick key="i" />],
-          ['Side panel on MCP', 'The side panel starts, follows, answers and stops tasks through DeskAuto’s MCP tools, with the same key.', <PanelRight key="i" />],
+          ['A bridge to your own server', 'The extension keeps one WebSocket to your DeskAuto. While a task runs it attaches Chrome’s debugger to the shared tab and relays the DevTools Protocol, so the agent’s usual browser tools work in your tab.', <MousePointerClick key="i" />],
+          ['A native side panel', 'The chat is built into the extension: your messages, the agent’s replies, its steps folded into one line you can open, questions and approvals. It talks to your DeskAuto with a 12-hour token that only works for this chat.', <PanelRight key="i" />],
           ['Nothing leaves your servers', 'The extension talks only to the DeskAuto address you gave it. No accounts, no third parties, no telemetry.', <ShieldCheck key="i" />],
           ['If the tab goes, the task stops', 'Closed tab, sleeping laptop, lost network: the task stops with a clear reason instead of hanging. Nothing replaces your browser.', <X key="i" />],
         ]} />
