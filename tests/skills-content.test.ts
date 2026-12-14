@@ -21,6 +21,7 @@ describe('base prompts keep the ground rules; the how-to is in skills', () => {
 
   it('the skills carry the how-to', () => {
     for (const t of ['browser_read', 'browser_click', 'browser_fill', 'browser_screenshot']) expect(body('browser-use')).toContain(t);
+    expect(body('browser-use')).toMatch(/never try a neighbouring ref/);
     for (const t of ['screenshot', 'run_command', 'LibreOffice', 'browser_']) expect(body('computer-use')).toContain(t);
     expect(body('computer-use-e2b')).toContain('no browser_* tools');
     expect(body('chrome-use')).toContain('browser_read on the current tab');

@@ -3,7 +3,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright-core';
-import { clickRef, fillRef } from '@/lib/tools/browser';
+import { clickRef, fillRef, readPage } from '@/lib/tools/browser';
 
 // A tab the person is not looking at is not drawn, so real mouse and keyboard input never arrives. Then the agent
 // clicks and types from inside the page. Here the page is made to report "hidden".
@@ -67,5 +67,26 @@ describe.skipIf(!chromePath)('clicking and typing in a tab that is not visible',
     expect(Math.abs(cursor!.x - cursor!.cx)).toBeLessThan(2);
     expect(Math.abs(cursor!.y - cursor!.cy)).toBeLessThan(2);
     expect(cursor!.events).toBe('none'); // it never takes a click itself
+  });
+
+  it('finds an element again when the site redrew it after the read (busy sites like Instagram)', async () => {
+    await page.goto('about:blank');
+    await page.setContent('<div id="list"><a href="#" onclick="document.title=\'opened Ravi\'; return false">Ravi Teja</a><a href="#">Someone else</a></div>');
+    const snap = await readPage(page, 2000);
+    const ravi = snap.elements.find((e) => e.name === 'Ravi Teja')!.ref;
+    // the site replaces the list: same links, new elements, no labels
+    await page.evaluate(() => { const l = document.getElementById('list')!; l.innerHTML = l.innerHTML.replace(/ data-cua-ref="[^"]*"/g, ''); });
+    await clickRef(page, ravi);
+    expect(await page.title()).toBe('opened Ravi');
+  });
+
+  it('an element that is really gone fails at once, not after 10 seconds', async () => {
+    await page.goto('about:blank');
+    await page.setContent('<button>Old</button>');
+    const snap = await readPage(page, 2000);
+    await page.setContent('<p>nothing to click</p>');
+    const t0 = Date.now();
+    await expect(clickRef(page, snap.elements[0].ref)).rejects.toThrow(/read the page again/);
+    expect(Date.now() - t0).toBeLessThan(3000);
   });
 });

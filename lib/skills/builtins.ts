@@ -64,7 +64,7 @@ How to drive web pages with the browser tools.
 - **browser_screenshot** when the layout, images or charts matter, or when browser_read does not show what you need.
 
 ## Rhythm
-- Read before you act, and act by ref, never by guessing.
+- Read before you act, and act by ref, never by guessing. If a click says the element is gone or a ref fails, read the page again and pick the element by its name: never try a neighbouring ref (e21 failing does not make e22 the same thing).
 - After every action, read again (or take a screenshot) to check that it worked before moving on. Refs change when the page changes.
 - When a task covers many pages, work through them one by one, keeping track in the notebook.
 - If a page is slow, blocked by a cookie banner or a pop-up, deal with that first (accept or close it), then read again.` },

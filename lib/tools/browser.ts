@@ -29,13 +29,11 @@ export function formatElements(els: Element[]): string {
 function snapshotInPage(maxChars: number) {
   const sel = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=option],[contenteditable=true]';
   document.querySelectorAll('[data-cua-ref]').forEach((e) => e.removeAttribute('data-cua-ref'));
-  const visible = [...document.querySelectorAll<HTMLElement>(sel)].filter((e) => {
+  const shown = (e: HTMLElement) => {
     const r = e.getBoundingClientRect(); const st = getComputedStyle(e);
     return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none';
-  }).slice(0, 300);
-  const elements = visible.map((e, i) => {
-    const ref = `e${i + 1}`;
-    e.setAttribute('data-cua-ref', ref);
+  };
+  const describe = (e: HTMLElement) => {
     const tag = e.tagName.toLowerCase();
     const type = (e.getAttribute('type') ?? '').toLowerCase();
     const role = e.getAttribute('role')
@@ -46,8 +44,19 @@ function snapshotInPage(maxChars: number) {
     const name = (e.getAttribute('aria-label') ?? input.labels?.[0]?.innerText ?? e.innerText?.trim() ?? '')
       || e.getAttribute('placeholder') || e.getAttribute('title') || e.getAttribute('name') || '';
     const value = ['input', 'textarea', 'select'].includes(tag) && type !== 'password' && input.value ? input.value : undefined;
-    return { ref, role, name: name.replace(/\s+/g, ' ').trim(), value };
+    return { role, name: name.replace(/\s+/g, ' ').trim(), value };
+  };
+  const visible = [...document.querySelectorAll<HTMLElement>(sel)].filter(shown).slice(0, 300);
+  const elements = visible.map((e, i) => {
+    const ref = `e${i + 1}`;
+    e.setAttribute('data-cua-ref', ref);
+    return { ref, ...describe(e) };
   });
+  // Kept in the page so a click can find an element again after the site redraws it (lib/tools/browser.ts resolveRef).
+  const w = window as unknown as { __cuaFind?: unknown; __cuaRefs?: Record<string, { role: string; name: string }> };
+  w.__cuaRefs = Object.fromEntries(elements.map((e) => [e.ref, { role: e.role, name: e.name }]));
+  w.__cuaFind = (want: { role: string; name: string }) =>
+    [...document.querySelectorAll<HTMLElement>(sel)].filter(shown).find((e) => { const d = describe(e); return d.role === want.role && d.name === want.name; });
   return { text: (document.body?.innerText ?? '').slice(0, maxChars), elements };
 }
 
@@ -187,8 +196,30 @@ async function pointAt(page: Page, ref: string): Promise<void> {
   }, undefined, { timeout: 3_000 }).catch(() => {});
 }
 
+/** Read the page: its text and interactive elements, each tagged with a ref. */
+export const readPage = (page: Page, maxChars: number) => page.evaluate(snapshotInPage, maxChars);
+
+/**
+ * Busy sites (Instagram, LinkedIn, Gmail) redraw their lists all the time, and a redrawn element has lost its ref.
+ * Find it again by what it was (role and name, kept by browser_read) and tag it again; if it is really gone, say so
+ * at once instead of waiting.
+ */
+async function resolveRef(page: Page, ref: string): Promise<void> {
+  const found = await page.evaluate((r) => {
+    if (document.querySelector(`[data-cua-ref="${r}"]`)) return true;
+    const w = window as unknown as { __cuaFind?: (want: { role: string; name: string }) => HTMLElement | undefined; __cuaRefs?: Record<string, { role: string; name: string }> };
+    const want = w.__cuaRefs?.[r];
+    const e = want && w.__cuaFind?.(want);
+    if (!e) return false;
+    e.setAttribute('data-cua-ref', r);
+    return true;
+  }, ref.replace(/[^\w-]/g, '')).catch(() => true); // the page cannot answer: let the click itself report
+  if (!found) throw new Error(`Element ${ref} is no longer on the page: read the page again.`);
+}
+
 /** Click by ref: a real click when the tab is visible, else from inside the page (the element's own click). */
 export async function clickRef(page: Page, ref: string): Promise<{ inPage: boolean }> {
+  await resolveRef(page, ref);
   const el = byRef(page, ref);
   if (!(await tabHidden(page))) { await pointAt(page, ref); await el.click({ timeout: 10_000 }); return { inPage: false }; }
   await el.evaluate((node) => {
@@ -206,6 +237,7 @@ export async function clickRef(page: Page, ref: string): Promise<{ inPage: boole
 
 /** Type into a field by ref, replacing its value: real typing when the tab is visible, else set from inside the page. */
 export async function fillRef(page: Page, ref: string, text: string, o: { submit?: boolean } = {}): Promise<{ inPage: boolean }> {
+  await resolveRef(page, ref);
   const el = byRef(page, ref);
   if (!(await tabHidden(page))) {
     await pointAt(page, ref);
@@ -258,7 +290,7 @@ export function browserTools(o: Owner) {
       inputSchema: z.object({ maxChars: z.number().int().min(500).max(50_000).optional() }),
       execute: async ({ maxChars }) => {
         const page = await activePage(await conn(o), o.viewport);
-        const snap = await page.evaluate(snapshotInPage, maxChars ?? 8000);
+        const snap = await readPage(page, maxChars ?? 8000);
         return { url: page.url(), title: await page.title(), text: snap.text, elements: formatElements(snap.elements) };
       },
     }),
