@@ -58,10 +58,10 @@ Your Chrome                               DeskAuto server (server.mjs, same port
 2. **`server/ext-relay.mjs`**: mounted in `server.mjs`'s upgrade handler under `/ext/`.
    - `/ext/connect`: the extension's socket. First message must be `{type:'hello', key}`; the key is checked with
      `userForKey` (`lib/api-keys.ts`). Keeps a registry on `globalThis` (like `globalThis.__cua`) of
-     user → shared tab (`tabId`, `title`, `url`, socket).
+     share (random `shareId`, never `tabId`: tab ids collide across browsers) → user, `tabId`, `title`, `url`, socket.
    - `/ext/cdp/<secret>`: the local CDP endpoint Playwright connects to. One-time secret per session, accepted only
      from loopback. Messages are relayed to and from the extension socket.
-3. **Provider `extension`** in `lib/sandbox/cloud-browser.ts`: `BrowserSpec` gains `{ provider: 'extension'; userId: string; tabId: number }`.
+3. **Provider `extension`** in `lib/sandbox/cloud-browser.ts`: `BrowserSpec` gains `{ provider: 'extension'; userId: string; shareId: string }`.
    `acquire()` asks the relay for a secret endpoint (checking the share belongs to `userId`) and connects with
    `connectOverCDP`. `release()` tells the relay to detach. `get()` never replaces a lost browser for this provider;
    `destroy()` never sends `Browser.close`. `PROVIDER_NAME.extension = 'Your Chrome'`.
