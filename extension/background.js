@@ -43,9 +43,21 @@ const send = (m) => { if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.string
 // The agent loop for a task in the shared tab (src/agent.ts): it acts on the tab directly through chrome.debugger.
 const agent = createAgentRunner({
   send,
-  cdp: (method, params) => {
-    if (!st.share) return Promise.reject(new Error('The tab is no longer shared.'));
-    return chrome.debugger.sendCommand({ tabId: st.share.tabId }, method, params);
+  cdp: async (method, params) => {
+    if (!st.share) throw new Error('The tab is no longer shared.');
+    try {
+      return await chrome.debugger.sendCommand({ tabId: st.share.tabId }, method, params);
+    } catch (e) {
+      // Chrome let go of the tab mid-task (some navigations do): attach again and go on, instead of failing every step after.
+      if (!/not attached|Detached while handling/i.test(String(e?.message)) || !st.share) throw e;
+      router = null; // whatever Chrome reported or not, it is not attached: attach for real
+      if (!(await attach())) {
+        throw new Error(`Chrome let go of the tab and will not let DeskAuto back in (${st.error || 'no reason given'}): it may be on a page extensions cannot control, like a PDF or a chrome:// page. Ask the user to go back to a normal page.`);
+      }
+      // input that was cut off most likely went through (the page then changed): never send it twice
+      if (method.startsWith('Input.')) return {};
+      return chrome.debugger.sendCommand({ tabId: st.share.tabId }, method, params);
+    }
   },
   attach: async () => { if (!(await attach())) throw new Error(st.error || 'DeskAuto could not attach to your tab.'); },
   detach: () => dropDebugger(),
