@@ -306,7 +306,12 @@ async function signIn(address) {
   const state = crypto.getRandomValues(new Uint8Array(24)).reduce((s, b) => s + 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_'[b % 64], '');
   const redirect = chrome.identity.getRedirectURL(); // https://<extension id>.chromiumapp.org/
   const back = await chrome.identity.launchWebAuthFlow({ url: `${address}/extension/connect?redirect=${encodeURIComponent(redirect)}&state=${state}`, interactive: true })
-    .catch(() => { throw new Error(`Could not open ${address}. Check the address, and that DeskAuto is reachable from this browser.`); });
+    .catch((e) => {
+      // Chrome's own reason, e.g. "The user did not approve access." (the window was closed) or "Authorization page could not be loaded."
+      const why = String(e?.message ?? e);
+      if (/did not approve|closed/i.test(why)) throw new Error('The sign-in window was closed before you approved. Click Connect again, sign in, then click Approve.');
+      throw new Error(`Could not open ${address} (Chrome said: ${why}). Check the address, and that DeskAuto is reachable from this browser.`);
+    });
   const frag = new URLSearchParams(new URL(back).hash.slice(1));
   if (frag.get('error')) throw new Error('Cancelled.');
   if (frag.get('state') !== state || !frag.get('key')) throw new Error('DeskAuto did not send a key back.');
