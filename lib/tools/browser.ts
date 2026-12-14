@@ -157,10 +157,40 @@ const settle = (page: Page) => page.waitForLoadState('domcontentloaded', { timeo
  */
 const tabHidden = (page: Page) => page.evaluate(() => document.visibilityState !== 'visible').catch(() => false);
 
+/**
+ * Show the agent's cursor gliding to the element before it acts, so a person watching the tab sees where it clicks
+ * or types (a small ripple marks the click). Drawn in a shadow root that takes no clicks and holds no text, so
+ * browser_read never sees it. Best effort: a page that refuses it changes nothing.
+ */
+async function pointAt(page: Page, ref: string): Promise<void> {
+  await byRef(page, ref).evaluate(async (node) => {
+    const e = node as HTMLElement;
+    e.scrollIntoView({ block: 'center', inline: 'center' });
+    const r = e.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    let host = document.querySelector('deskauto-cursor') as HTMLElement | null;
+    if (!host) {
+      host = document.createElement('deskauto-cursor');
+      host.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;left:50vw;top:50vh;transition:left .35s ease,top .35s ease;width:0;height:0';
+      host.attachShadow({ mode: 'open' }).innerHTML = `<style>
+        svg{position:absolute;left:-3px;top:-2px;width:22px;height:22px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}
+        i{position:absolute;left:-14px;top:-14px;width:28px;height:28px;border-radius:50%;border:2px solid #ff8a4c;opacity:0}
+        i.go{animation:r .45s ease-out}@keyframes r{from{transform:scale(.3);opacity:1}to{transform:scale(1.4);opacity:0}}</style>
+        <svg viewBox="0 0 24 24"><path d="M3 2l7 19 2.6-7.6L20 11z" fill="#ff8a4c" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg><i></i>`;
+      document.documentElement.appendChild(host);
+    }
+    host.style.left = `${x}px`;
+    host.style.top = `${y}px`;
+    await new Promise((ok) => setTimeout(ok, 380)); // let the glide land before the click
+    const ring = host.shadowRoot?.querySelector('i');
+    ring?.classList.remove('go'); void ring?.getBoundingClientRect(); ring?.classList.add('go');
+  }, undefined, { timeout: 3_000 }).catch(() => {});
+}
+
 /** Click by ref: a real click when the tab is visible, else from inside the page (the element's own click). */
 export async function clickRef(page: Page, ref: string): Promise<{ inPage: boolean }> {
   const el = byRef(page, ref);
-  if (!(await tabHidden(page))) { await el.click({ timeout: 10_000 }); return { inPage: false }; }
+  if (!(await tabHidden(page))) { await pointAt(page, ref); await el.click({ timeout: 10_000 }); return { inPage: false }; }
   await el.evaluate((node) => {
     const e = node as HTMLElement;
     e.scrollIntoView({ block: 'center' });
@@ -178,6 +208,7 @@ export async function clickRef(page: Page, ref: string): Promise<{ inPage: boole
 export async function fillRef(page: Page, ref: string, text: string, o: { submit?: boolean } = {}): Promise<{ inPage: boolean }> {
   const el = byRef(page, ref);
   if (!(await tabHidden(page))) {
+    await pointAt(page, ref);
     await el.fill(text, { timeout: 10_000 });
     if (o.submit) await el.press('Enter');
     return { inPage: false };

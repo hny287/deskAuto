@@ -10,6 +10,7 @@
  */
 import { createRouter } from './router.js';
 import { pickRequestTab, shareable } from './tabs.js';
+import { BEAT, OVERLAY, OVERLAY_OFF } from './overlay.js';
 
 const PING_MS = 20_000;
 const REQUEST_MS = 60_000;
@@ -30,7 +31,9 @@ let router = null;
 let queue = [];
 let detaching = false;
 let shareWaiters = [];
-let inbox = Promise.resolve(); // server messages run one at a time: a detach must never overtake the attach before it
+let inbox = Promise.resolve();
+let overlay = null; // { scriptId, beat } while the halo is shown
+let groupId = null; // the DeskAuto tab group we made for the shared tab // server messages run one at a time: a detach must never overtake the attach before it
 
 const view = () => ({ address: st.address, status: st.status, error: st.error, share: st.share, working: st.working, request: st.request && { requestId: st.request.requestId, title: st.request.title } });
 const publish = () => chrome.runtime.sendMessage({ type: 'state', state: view() }).catch(() => {}); // no panel open is fine
@@ -103,7 +106,9 @@ async function share(tabId, requestId) {
   if (st.status !== 'connected') throw new Error('Not connected to DeskAuto.');
   if (st.share?.tabId === tabId && st.share.shareId && !requestId) return st.share.shareId;
   if (st.share) await dropDebugger();
+  if (st.share && st.share.tabId !== tabId) await ungroupTab(st.share.tabId);
   st.share = { tabId, title: tab.title ?? '', url: tab.url ?? '' };
+  void groupTab(tabId);
   await chrome.storage.session.set({ share: { tabId } });
   const got = new Promise((res) => shareWaiters.push(res));
   send({ type: 'share', tabId, title: st.share.title, url: st.share.url, ...(requestId ? { requestId } : {}) });
@@ -116,6 +121,7 @@ async function unshare() {
   if (!st.share) return;
   await dropDebugger();
   send({ type: 'unshare', reason: 'taken-back' });
+  await ungroupTab(st.share.tabId);
   st.share = null;
   await chrome.storage.session.remove('share');
   publish();
@@ -139,10 +145,50 @@ async function attach() {
     for (const q of queue.splice(0)) void router.handle(q);
     st.working = true;
     publish();
+    void showOverlay(s.tabId);
+    chrome.tabs.update(s.tabId, { active: true }).catch(() => {}); // like Claude in Chrome: the tab it works in comes forward
   } catch (e) {
     queue = [];
     send({ type: 'detached', reason: e instanceof Error ? e.message : String(e) });
   }
+}
+
+// ---- the halo and pill on the shared tab, and its tab group ----
+
+const cdp = (tabId, method, params) => chrome.debugger.sendCommand({ tabId }, method, params);
+
+async function showOverlay(tabId) {
+  try {
+    await cdp(tabId, 'Runtime.addBinding', { name: '__deskautoStop' });
+    const { identifier } = await cdp(tabId, 'Page.addScriptToEvaluateOnNewDocument', { source: OVERLAY }); // again after each navigation
+    await cdp(tabId, 'Runtime.evaluate', { expression: OVERLAY });
+    const beat = setInterval(() => cdp(tabId, 'Runtime.evaluate', { expression: BEAT }).catch(() => {}), 2000);
+    overlay = { scriptId: identifier, beat };
+  } catch { /* a page that refuses it: the task goes on without the halo */ }
+}
+
+async function hideOverlay(tabId) {
+  if (!overlay) return;
+  clearInterval(overlay.beat);
+  const { scriptId } = overlay;
+  overlay = null;
+  await cdp(tabId, 'Page.removeScriptToEvaluateOnNewDocument', { identifier: scriptId }).catch(() => {});
+  await cdp(tabId, 'Runtime.evaluate', { expression: OVERLAY_OFF }).catch(() => {});
+}
+
+/** The shared tab goes into an orange "DeskAuto" group, unless it is already in one of the person's own groups. */
+async function groupTab(tabId) {
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    if (tab.groupId !== -1 && tab.groupId !== groupId) return;
+    groupId = await chrome.tabs.group({ tabIds: [tabId], ...(groupId !== null ? { groupId } : {}) });
+    await chrome.tabGroups.update(groupId, { title: 'DeskAuto', color: 'orange' });
+  } catch { groupId = null; }
+}
+async function ungroupTab(tabId) {
+  if (groupId === null) return;
+  try { const tab = await chrome.tabs.get(tabId); if (tab.groupId === groupId) await chrome.tabs.ungroup(tabId); } catch { /* closed */ }
+  groupId = null;
 }
 
 async function dropDebugger() {
@@ -151,17 +197,21 @@ async function dropDebugger() {
   router = null;
   st.working = false;
   detaching = true;
+  await hideOverlay(st.share.tabId);
   await chrome.debugger.detach({ tabId: st.share.tabId }).catch(() => {});
   detaching = false;
   publish();
 }
 
 chrome.debugger.onEvent.addListener((source, method, params) => {
-  if (router && source.tabId === st.share?.tabId) router.onTabEvent(method, params, source.sessionId);
+  if (source.tabId !== st.share?.tabId) return;
+  if (method === 'Runtime.bindingCalled' && params?.name === '__deskautoStop') { void unshare(); return; } // the pill's Stop: ours, not Playwright's
+  if (router) router.onTabEvent(method, params, source.sessionId);
 });
 chrome.debugger.onDetach.addListener((source, reason) => {
   if (detaching || source.tabId !== st.share?.tabId) return;
   router = null; st.working = false; queue = [];
+  if (overlay) { clearInterval(overlay.beat); overlay = null; } // the halo removes itself without its heartbeat
   if (reason === 'canceled_by_user') void unshare(); // the × on Chrome's "is debugging" banner
   else { send({ type: 'detached', reason }); publish(); } // e.g. the tab went to a chrome:// page
 });

@@ -27,6 +27,7 @@ describe.skipIf(!chromePath)('clicking and typing in a tab that is not visible',
   afterAll(async () => { await browser?.close(); });
 
   const load = async (hidden: boolean) => {
+    await page.goto('about:blank'); // a fresh document: an earlier test's 'hidden' must not carry over
     await page.setContent(`
       <button data-cua-ref="e1" onclick="document.title='clicked:' + event.isTrusted">Easy Apply</button>
       <input data-cua-ref="e2" oninput="window.typed = this.value">
@@ -52,5 +53,19 @@ describe.skipIf(!chromePath)('clicking and typing in a tab that is not visible',
     expect(await page.evaluate(() => (window as unknown as { typed: string }).typed)).toBe('Forward Deployed Engineer');
     await fillRef(page, 'e3', 'FDE', { submit: true });
     expect(await page.title()).toBe('submitted');
+  });
+
+  it('a visible click shows a cursor gliding to the element, outside what browser_read sees', async () => {
+    await load(false);
+    await clickRef(page, 'e1');
+    const cursor = await page.evaluate(() => {
+      const host = document.querySelector('deskauto-cursor') as HTMLElement | null;
+      const btn = document.querySelector('[data-cua-ref="e1"]')!.getBoundingClientRect();
+      return host && { x: parseFloat(host.style.left), y: parseFloat(host.style.top), cx: btn.left + btn.width / 2, cy: btn.top + btn.height / 2, events: getComputedStyle(host).pointerEvents };
+    });
+    expect(cursor).not.toBeNull();
+    expect(Math.abs(cursor!.x - cursor!.cx)).toBeLessThan(2);
+    expect(Math.abs(cursor!.y - cursor!.cy)).toBeLessThan(2);
+    expect(cursor!.events).toBe('none'); // it never takes a click itself
   });
 });
