@@ -72,3 +72,10 @@ test('the login redirect keeps the query string, so the extension approval link 
   const r = await middleware(at('http://127.0.0.1:3100/extension/connect?redirect=x&state=y', {}, false));
   expect(r.headers.get('location')).toBe('http://127.0.0.1:3100/login?next=%2Fextension%2Fconnect%3Fredirect%3Dx%26state%3Dy');
 });
+
+test('the Chrome extension page and its download are public', async () => {
+  for (const p of ['/chrome-extension', '/api/ext/download']) {
+    expect(passed(await middleware(at(`http://127.0.0.1:3100${p}`, {}, false))), p).toBe(true);
+  }
+  expect((await middleware(at('http://127.0.0.1:3100/api/ext/tabs', {}, false))).status).toBe(401); // the rest stays private
+});

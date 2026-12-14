@@ -69,6 +69,17 @@ export default function Security() {
         </div>
       </Section>
 
+      <Section eyebrow="Your own Chrome" title="The extension reaches only the tab you share.">
+        <Tiles items={[
+          ['One tab, shared by you', 'Nothing is reachable until you click “Let DeskAuto use this tab” or allow a request in Chrome. The agent cannot open, close or switch tabs, or close your browser.', <Monitor key="i" />],
+          ['Never DeskAuto itself', 'Your DeskAuto tab, Chrome pages and the Web Store cannot be shared, so the agent never drives its own dashboard.', <Ban key="i" />],
+          ['A key you can revoke', 'The extension signs in through an approval page and gets its own API key, kept in Chrome’s local storage and sent only to your server. Revoking it disconnects the extension at once.', <KeyRound key="i" />],
+          ['DevTools only while working', 'The debugger is attached only while a task runs in the tab, so Chrome’s “debugging this browser” banner shows exactly then. Its × takes the tab back.', <ShieldCheck key="i" />],
+          ['Not reachable from outside', 'The relay’s DevTools endpoint answers only this machine, with a one-time address that expires in 30 seconds, and refuses anything that came through a proxy.', <Lock key="i" />],
+          ['Your logins, your call', 'In your own Chrome the agent acts with your real sessions. Share a tab signed in to only what the task needs, and keep approvals on for sensitive work.', <AlertTriangle key="i" />],
+        ]} />
+      </Section>
+
       <Section eyebrow="Your part" title="What DeskAuto does not do for you.">
         <Tiles cols="sm:grid-cols-3" items={[
           ['HTTPS', 'Not built in. Put DeskAuto behind a TLS proxy (nginx, Caddy, a tunnel) before using it over the internet.', <Lock key="i" />],

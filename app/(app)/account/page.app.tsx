@@ -60,7 +60,7 @@ export default function AccountPage() {
         </label>
       </section>
       <McpKeys />
-      <section className="grid gap-3 rounded-2xl border bg-card p-5">
+      <section id="chrome-extension" className="grid scroll-mt-20 gap-3 rounded-2xl border bg-card p-5">
         <h2 className="text-lg font-bold">Chrome extension</h2>
         <p className="text-sm text-muted-foreground">Let tasks work in a tab you share from your own Chrome, with your logins. Start, follow and answer them from Chrome&rsquo;s side panel or here, and take the tab back at any time.</p>
         <ol className="grid list-decimal gap-1 pl-5 text-sm">

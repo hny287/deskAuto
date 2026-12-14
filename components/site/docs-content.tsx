@@ -123,6 +123,39 @@ pnpm build && pnpm start # http://127.0.0.1:3000`}</Code>
     </>,
   },
   {
+    slug: 'chrome-extension', title: 'Your own Chrome', summary: 'The DeskAuto Chrome extension: run a task in a tab you share, with your logins, from Chrome or the dashboard.',
+    body: <>
+      <P>The DeskAuto extension lets a task work in one tab of your own Chrome, signed in as you, while you watch. It needs Chrome 125 or later and a DeskAuto your browser can reach.</P>
+      <H>Install</H>
+      <L items={[
+        <>Download it: <Link href="/chrome-extension" className="text-primary underline underline-offset-4">Chrome extension</Link>, or Account → Chrome extension when signed in (<C>/api/ext/download</C>, a zip of the repo’s <C>extension/</C> folder).</>,
+        <>Unzip, open <C>chrome://extensions</C>, turn on Developer mode, Load unpacked, and pick the <C>deskauto</C> folder. (Chrome installs packaged .crx extensions only from the Web Store.)</>,
+        'Click the DeskAuto icon to open the side panel, enter the address you open DeskAuto at, and Connect. Chrome asks to let the extension reach that one address; DeskAuto asks you to sign in if needed, then to Approve.',
+        'Approve creates an API key named “Chrome extension” (Account → API keys). Revoking it disconnects the extension at once.',
+      ]} />
+      <H>Run a task</H>
+      <L items={[
+        'From Chrome: on any normal page, type a goal in the side panel and Run. It shares the tab, starts the task, and shows the latest steps, questions (quick replies) and approvals. Password requests open DeskAuto, where they go to the Vault.',
+        'From DeskAuto: share a tab first (Let DeskAuto use this tab), then New task → Browser only → Your Chrome: ‹tab›. Or click Use my Chrome: Chrome shows a notification, and only Allow there shares your current tab (Deny, or 60 s, refuses).',
+        'Either way the task is a normal session: it shows in Sessions with its steps, trace and costs, and you can switch sides halfway.',
+        'The agent uses its usual browser tools in that tab only. It cannot open, close or switch tabs, open browser contexts, or close your browser; Chrome pages, the Web Store and your DeskAuto tab cannot be shared.',
+      ]} />
+      <H>Stopping</H>
+      <L items={[
+        'Stop in the side panel, the × on Chrome’s “started debugging this browser” banner, or closing the tab: the task stops with “You took your Chrome tab back.”',
+        'A sleeping laptop, a closed browser or a lost network: the task stops with “Your Chrome went away.” after at most 60 seconds. Nothing replaces your browser.',
+        'Stopping the task in DeskAuto detaches from the tab and leaves it open.',
+      ]} />
+      <H>How it works</H>
+      <L items={[
+        <>While signed in, the extension keeps a WebSocket to <C>/ext/connect</C> on your server (its key is the first message, never in a URL), pings every 20 s and reconnects on its own.</>,
+        'Only while a task runs does it attach chrome.debugger to the shared tab and relay the Chrome DevTools Protocol. The server’s relay gives the agent’s Playwright a one-time, loopback-only address for that tab, so the agent’s browser tools work unchanged.',
+        <>The side panel calls DeskAuto’s MCP tools (<C>/api/mcp</C>: start_task, get_session, get_steps, answer, stop_session) with the same key.</>,
+        <>Behind a reverse proxy, forward WebSocket upgrades for <C>/ext/connect</C> (nginx: <C>proxy_set_header Upgrade $http_upgrade</C>). The DevTools endpoint refuses anything that came through a proxy.</>,
+      ]} />
+    </>,
+  },
+  {
     slug: 'models', title: 'Models', summary: 'Providers, roles and prices.',
     body: <>
       <P>Add configurations on the Models page: Azure OpenAI, OpenAI, Anthropic, Google Gemini, Amazon Bedrock, Ollama Cloud or any OpenAI-compatible server. Keys are sealed and every configuration has a Test button.</P>

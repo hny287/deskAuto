@@ -131,7 +131,7 @@ export default function Home() {
       </Band>
 
       <Band>
-        <Head eyebrow="Two places to work" title="A whole computer, or just a browser." intro="Pick per task. Questions, the Vault, memory, traces and costs work the same way in both." />
+        <Head eyebrow="Three places to work" title="A whole computer, a browser, or your own Chrome." intro="Pick per task. Questions, the Vault, memory, traces and costs work the same way in all three." />
         <RunsOn />
       </Band>
 
@@ -169,7 +169,7 @@ export default function Home() {
         <Tiles items={[
           ['Memory that lasts', 'Older steps become observations, the task notebook is never compacted, and long-term memory carries across sessions on a profile.', <Brain key="i" />],
           ['Profiles keep logins', 'A desktop profile keeps its browser logins and files between tasks, so the agent signs in once.', <RotateCcw key="i" />],
-          ['Integrations', 'MCP servers, web search, HTTP APIs, four browser providers and E2B desktops. Each tool: Auto, Ask or Off.', <Plug key="i" />],
+          ['Integrations', 'MCP servers, web search, HTTP APIs, five browser providers, your own Chrome and E2B desktops. Each tool: Auto, Ask or Off.', <Plug key="i" />],
           ['Prompting space', 'Presets with instructions, a model per role and budgets; task templates with blanks.', <Wand2 key="i" />],
           ['Teams', 'Owner, admins and members, invited by link. Sessions, memory and the Vault are private to each person.', <Users key="i" />],
           ['Survives restarts', 'A run in progress resumes after a restart, with the same notebook and memory.', <LifeBuoy key="i" />],
