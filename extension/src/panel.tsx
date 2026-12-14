@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Toaster } from 'sonner';
-import { ArrowUp, ExternalLink, Globe, Hand, LogOut, MoreHorizontal, Plus, Square, Unplug } from 'lucide-react';
+import { ArrowUp, ExternalLink, Globe, Hand, LogOut, MoreHorizontal, Plus, SlidersHorizontal, Square, Unplug } from 'lucide-react';
+import { Settings, SettingsSummary, sessionFields, useSettings } from './settings';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
@@ -80,7 +81,7 @@ function Mark({ className }: { className?: string }) {
   return <img src="icon.png" alt="" className={cn('size-6 rounded-md', className)} />;
 }
 
-function Header({ state, onNewChat, sessionId }: { state: State | null; onNewChat?: () => void; sessionId?: string | null }) {
+function Header({ state, onNewChat, sessionId, onSettings }: { state: State | null; onNewChat?: () => void; sessionId?: string | null; onSettings?: () => void }) {
   const [menu, setMenu] = useState(false);
   const signedIn = state && state.status !== 'signed-out';
   return (
@@ -98,6 +99,7 @@ function Header({ state, onNewChat, sessionId }: { state: State | null; onNewCha
       {menu && (
         <div className="absolute top-11 right-2 z-20 grid w-56 gap-0.5 rounded-xl border bg-popover p-1 shadow-xl" onMouseLeave={() => setMenu(false)}>
           {state?.share && <button type="button" className="flex items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-muted" onClick={() => { setMenu(false); void bg({ type: 'stop' }); }}><Unplug className="size-4" />Stop sharing this tab</button>}
+          {onSettings && <button type="button" className="flex items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-muted" onClick={() => { setMenu(false); onSettings(); }}><SlidersHorizontal className="size-4" />Settings</button>}
           <button type="button" className="flex items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-muted" onClick={() => { setMenu(false); void bg({ type: 'disconnect' }); }}><LogOut className="size-4" />Disconnect</button>
           <p className="px-3 py-1.5 text-[11px] text-muted-foreground">DeskAuto for Chrome {chrome.runtime.getManifest().version}</p>
         </div>
@@ -176,8 +178,11 @@ function ShareThisTab({ state, tab }: { state: State; tab?: Tab }) {
 
 const SUGGESTIONS = ['Summarize this page', 'What can I do here?', 'Find the most relevant results on this site'];
 
-function Chat({ state, share, onNewChat }: { state: State; share: string; onNewChat: (fn: () => void) => void }) {
-  const c = usePanelChat(share);
+function Chat({ state, share, onNewChat, onSettings }: { state: State; share: string; onNewChat: (fn: () => void) => void; onSettings: () => void }) {
+  const [settings] = useSettings();
+  const latest = useRef(settings);
+  latest.current = settings;
+  const c = usePanelChat(share, () => sessionFields(latest.current));
   useEffect(() => { onNewChat(() => void c.newChat()); }, [c, onNewChat]);
   const box = useRef<HTMLTextAreaElement>(null);
   const shared = state.share!;
@@ -188,6 +193,7 @@ function Chat({ state, share, onNewChat }: { state: State; share: string; onNewC
         <span className="min-w-0 flex-1 truncate text-muted-foreground">{c.running ? 'Working in ' : 'Sharing '}<span className="text-foreground">{shared.title || shared.url}</span></span>
         {c.running && <Button size="xs" variant="outline" onClick={() => void c.stop()}><Square className="size-3" />Stop</Button>}
       </div>
+      {!c.sessionId && <SettingsSummary settings={settings} onOpen={onSettings} />}
       {c.sessionId ? (
         <StepFeed sessionId={c.sessionId} events={c.events} running={c.live === 'running'} pendingBelow compact className="min-h-0 flex-1 px-3 pt-3" />
       ) : (
@@ -227,9 +233,10 @@ function App() {
   const signedIn = state && state.status !== 'signed-out';
   const share = state?.share?.shareId;
   const newChat = share ? () => newChatRef.current?.() : undefined;
+  const [view, setView] = useState<'chat' | 'settings'>('chat');
   return (
     <div className="flex h-dvh flex-col bg-background">
-      <Header state={state} onNewChat={newChat} sessionId={share ? sessionStorage.getItem(`deskauto-panel-${share}`) : null} />
+      <Header state={state} onNewChat={newChat} sessionId={share ? sessionStorage.getItem(`deskauto-panel-${share}`) : null} onSettings={signedIn ? () => setView('settings') : undefined} />
       {!state ? <div className="grid flex-1 place-items-center"><Spinner /></div>
         : !signedIn ? <Connect state={state} />
         : (
@@ -237,7 +244,8 @@ function App() {
             {state.status === 'reconnecting' && <p className="border-b bg-muted px-3 py-1.5 text-xs text-muted-foreground">Reconnecting to {new URL(state.address).host}…</p>}
             {(error || state.error) && <p role="alert" className="border-b px-3 py-1.5 text-xs text-destructive">{error || state.error}</p>}
             <Request state={state} />
-            {share && name !== null ? <Chat key={share} state={state} share={share} onNewChat={registerNewChat} />
+            {view === 'settings' && name !== null ? <Settings onClose={() => setView('chat')} />
+              : share && name !== null ? <Chat key={share} state={state} share={share} onNewChat={registerNewChat} onSettings={() => setView('settings')} />
               : share ? <div className="grid flex-1 place-items-center"><Spinner /></div>
               : <ShareThisTab state={state} tab={tab} />}
             {name && <p className="border-t px-3 py-1.5 text-[11px] text-muted-foreground">Signed in as {name}</p>}

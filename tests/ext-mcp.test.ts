@@ -35,5 +35,5 @@ describe('start_task in a shared Chrome tab', () => {
     const tools = deskTools(user('mcpB'), 'http://127.0.0.1:3100');
     const err = await tools.start_task.execute!({ task: 'x', runs_on: 'browser', browser_id: `ext:${shareId}` } as never, {} as never).catch((e: Error) => e.message);
     expect(String(err)).toContain('That Chrome tab is no longer shared.');
-  });
+  }, 20_000); // the first import of the MCP tools is slow when the whole suite runs
 });

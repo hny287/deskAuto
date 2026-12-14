@@ -16,6 +16,10 @@ export const PANEL_ALLOW: [method: string, path: RegExp][] = [
   ['POST', /^\/api\/approvals\/[^/]+\/?$/],
   ['GET', /^\/api\/skills\/?$/],
   ['GET', /^\/api\/ext\/tabs\/?$/],
+  // the extension's settings page: what it can pick (no secrets: credentials and integration secrets are left out)
+  ['GET', /^\/api\/configs\/?$/],
+  ['GET', /^\/api\/prompts\/?$/],
+  ['GET', /^\/api\/integrations\/?$/],
 ];
 
 export const panelAllowed = (method: string, path: string) =>

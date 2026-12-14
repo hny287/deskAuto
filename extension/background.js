@@ -49,6 +49,7 @@ const agent = createAgentRunner({
   },
   attach: async () => { if (!(await attach())) throw new Error(st.error || 'DeskAuto could not attach to your tab.'); },
   detach: () => dropDebugger(),
+  toolsOff: async () => (await chrome.storage.local.get('settings')).settings?.browserToolsOff ?? [],
 });
 
 // ---- the socket ----

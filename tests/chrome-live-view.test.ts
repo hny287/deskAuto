@@ -11,7 +11,7 @@ vi.mock('@/lib/auth', async (orig) => ({ ...(await orig<typeof import('@/lib/aut
 const { createSession } = await import('@/lib/sessions');
 const { GET } = await import('@/app/api/sessions/[id]/page/route.app');
 const { BUILTIN_SKILLS } = await import('@/lib/skills/builtins');
-(globalThis as { __ext?: unknown }).__ext = { connect: () => 'ws://x', reason: () => undefined, tabs: () => [] };
+(globalThis as { __ext?: unknown }).__ext = { connect: () => 'ws://x', reason: () => undefined, tabs: () => [{ shareId: 'share-1', title: 't', url: 'u' }] };
 
 describe('Your Chrome live view', () => {
   it('answers at once that the work is in the person’s own tab, without a screenshot', async () => {

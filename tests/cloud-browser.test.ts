@@ -123,6 +123,16 @@ describe('Your Chrome (the extension relay)', () => {
     return b;
   };
 
+  it('starting only checks the tab is shared: the agent runs in the extension, nothing connects', async () => {
+    const relay = { connect: vi.fn(), reason: vi.fn(), tabs: vi.fn(() => [{ shareId: 's1', title: 't', url: 'u' }]) };
+    g.__ext = relay as never;
+    await new CloudBrowser(spec).start();
+    expect(relay.connect).not.toHaveBeenCalled();
+    expect(connect).not.toHaveBeenCalled();
+    g.__ext = { connect: vi.fn(), reason: vi.fn(), tabs: vi.fn(() => []) } as never;
+    expect(await new CloudBrowser(spec).start().catch((e: Error) => e.message)).toBe('That Chrome tab is no longer shared.');
+  });
+
   it('connects to the relay endpoint for that user and share', async () => {
     g.__ext = { connect: vi.fn(() => 'ws://127.0.0.1:3100/ext/cdp/secret'), reason: vi.fn() };
     connect.mockResolvedValue(fakeBrowser());

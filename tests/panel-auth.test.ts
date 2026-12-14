@@ -54,11 +54,13 @@ describe('panel tokens', () => {
 
   it('only the chat’s routes are allowed', () => {
     for (const [m, p] of [['GET', '/api/sessions'], ['POST', '/api/sessions'], ['GET', '/api/sessions/abc'], ['PATCH', '/api/sessions/abc'], ['POST', '/api/sessions/abc/messages'],
-      ['GET', '/api/sessions/abc/events'], ['POST', '/api/sessions/abc/stop'], ['POST', '/api/sessions/abc/reopen'], ['DELETE', '/api/sessions/abc'], ['GET', '/api/sessions/abc/screenshots/s1'], ['POST', '/api/approvals/c1'], ['GET', '/api/skills'], ['GET', '/api/ext/tabs']]) {
+      ['GET', '/api/sessions/abc/events'], ['POST', '/api/sessions/abc/stop'], ['POST', '/api/sessions/abc/reopen'], ['DELETE', '/api/sessions/abc'], ['GET', '/api/sessions/abc/screenshots/s1'], ['POST', '/api/approvals/c1'], ['GET', '/api/skills'], ['GET', '/api/ext/tabs'],
+      ['GET', '/api/configs'], ['GET', '/api/prompts'], ['GET', '/api/integrations']]) { // the settings page reads what it can pick
       expect(panelAllowed(m, p), `${m} ${p}`).toBe(true);
     }
     for (const [m, p] of [['GET', '/api/keys'], ['POST', '/api/keys'], ['GET', '/api/secrets'], ['GET', '/api/users'], ['POST', '/api/skills'],
-      ['GET', '/api/sessions/abc/prompt'], ['POST', '/api/auth/password'], ['GET', '/api/configs']]) {
+      ['GET', '/api/sessions/abc/prompt'], ['POST', '/api/auth/password'], ['POST', '/api/configs'], ['POST', '/api/prompts'], ['POST', '/api/integrations'],
+      ['GET', '/api/integrations/i1'], ['DELETE', '/api/integrations/i1'], ['GET', '/api/configs/c1']]) {
       expect(panelAllowed(m, p), `${m} ${p}`).toBe(false);
     }
   });

@@ -34,7 +34,7 @@ const KEEP_ALIVE_MS = 600_000; // Cloudflare closes a browser after this much in
 const HEARTBEAT_MS = 60_000; // a CDP command this often keeps it alive while the agent waits on the user
 export const PROVIDER_NAME: Record<BrowserProvider, string> = { cloudflare: 'Cloudflare Browser Run', browserbase: 'Browserbase', browseruse: 'Browser Use', playwright: 'Playwright (local)', 'browseruse-local': 'Browser Use (local)', extension: 'Your Chrome' };
 /** The Chrome extension relay, published by server.mjs. */
-type ExtRelay = { connect(userId: string, shareId: string): string; reason(shareId: string): string | undefined };
+type ExtRelay = { connect(userId: string, shareId: string): string; reason(shareId: string): string | undefined; tabs(userId: string): { shareId: string }[] };
 const extRelay = () => (globalThis as { __ext?: ExtRelay }).__ext;
 const GONE = 'Your Chrome went away.';
 
@@ -216,6 +216,11 @@ export class CloudBrowser {
   }
 
   async start(): Promise<void> {
+    if (this.spec.provider === 'extension') { // the agent runs in the extension (lib/ext-agent.ts): only check the tab is still shared
+      const { userId, shareId } = this.spec;
+      if (!extRelay()?.tabs(userId).some((t) => t.shareId === shareId)) throw new Error('That Chrome tab is no longer shared.');
+      return;
+    }
     await this.get();
     if (this.spec.provider !== 'cloudflare') return; // the others have no idle timeout while connected
     this.beat = setInterval(() => {

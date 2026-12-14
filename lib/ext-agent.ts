@@ -25,7 +25,7 @@ type Relay = {
   onAgent?: (shareId: string, userId: string, m: Msg) => void;
   onEnd?: (shareId: string, reason: string) => void;
 };
-type ServerTool = { description?: string; execute?: (args: unknown, ctx: unknown) => Promise<unknown> };
+type ServerTool = { description?: string; inputSchema?: unknown; execute?: (args: unknown, ctx: unknown) => Promise<unknown> };
 /** The AI SDK language model (v4): only doStream is used. */
 type Model = { doStream: (o: Record<string, unknown>) => PromiseLike<{ stream: ReadableStream<Record<string, unknown>> }> };
 type Run = {
@@ -38,16 +38,15 @@ const runs = (g.__extRuns ??= new Map()); // on globalThis: Next may load this m
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const HISTORY_MAX = 200; // messages kept for follow-ups
 
-/** The JSON Schemas of the tools the extension's agent calls back here for (descriptions come from the tools). */
-const SCHEMAS: Record<string, object> = {
-  ask_user: { type: 'object', properties: {
-    question: { type: 'string', minLength: 1, maxLength: 2000 },
-    choices: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 120 }, maxItems: 6, description: 'Quick replies, most likely first' },
-    secretName: { type: 'string', pattern: '^[A-Za-z][\\w.-]{0,63}$', description: 'Ask for a password or token, saved in the Vault under this name' },
-  }, required: ['question'], additionalProperties: false },
-  notebook_update: { type: 'object', properties: { markdown: { type: 'string', maxLength: 50_000 } }, required: ['markdown'], additionalProperties: false },
-  notebook_read: { type: 'object', properties: {}, additionalProperties: false },
-};
+/** A Mastra tool's input as JSON Schema (Mastra keeps every tool's schema as a Standard Schema that can say so). */
+export function schemaOf(t: { inputSchema?: unknown }): object {
+  const std = (t.inputSchema as { '~standard'?: { jsonSchema?: { input?: (o: { target: string }) => Record<string, unknown> } } } | undefined)?.['~standard'];
+  try {
+    const j = std?.jsonSchema?.input?.({ target: 'draft-07' });
+    if (j) { const { $schema: _drop, ...rest } = j; void _drop; return rest; }
+  } catch { /* a schema that cannot say: any object */ }
+  return { type: 'object' };
+}
 
 /** Lean context: only the newest page reads and screenshot stay in full (a long LinkedIn session would otherwise resend every old page on every step). */
 const KEEP: Record<string, { n: number; note: string }> = {
@@ -154,7 +153,7 @@ function install(relay: Relay) {
  * Start a run in the extension that shares the session's tab. Returns the run's chunks for lib/runs.ts; it ends when
  * the extension says so, the tab stops being shared, or the run is stopped (abort).
  */
-export function chromeRun(s: Session, o: { model: Model; instructions: string; text: string; abort: AbortSignal; maxSteps?: number; providerOptions?: Record<string, unknown>; tools?: Record<string, ServerTool> }): ReadableStream<Chunk> {
+export function chromeRun(s: Session, o: { model: Model; instructions: string; text: string; abort: AbortSignal; maxSteps?: number; providerOptions?: Record<string, unknown>; tools?: Record<string, ServerTool>; disabled?: string[] }): ReadableStream<Chunk> {
   const relay = g.__ext;
   const shareId = s.browserId?.slice(4) ?? '';
   if (!relay || !s.userId) throw new HttpError(409, 'Your Chrome tab is no longer shared.');
@@ -166,8 +165,8 @@ export function chromeRun(s: Session, o: { model: Model; instructions: string; t
   const stream = new ReadableStream<Chunk>({ start(c) { out = c; } });
   runs.set(runId, { s, shareId, userId: s.userId, model: o.model, text: o.text, history, tools, providerOptions: o.providerOptions, out, calls: new Map(), ended: false });
   const sent = relay.toShare(s.userId, shareId, {
-    type: 'agent-run', runId, sessionId: s.id, instructions: o.instructions, history, text: o.text, maxSteps: o.maxSteps,
-    tools: Object.fromEntries(Object.entries(tools).map(([name, t]) => [name, { description: t.description ?? '', inputSchema: SCHEMAS[name] ?? { type: 'object' } }])),
+    type: 'agent-run', runId, sessionId: s.id, instructions: o.instructions, history, text: o.text, maxSteps: o.maxSteps, disabled: o.disabled ?? [],
+    tools: Object.fromEntries(Object.entries(tools).map(([name, t]) => [name, { description: t.description ?? '', inputSchema: schemaOf(t) }])),
   });
   if (!sent) { runs.delete(runId); throw new HttpError(409, 'Your Chrome tab is no longer shared.'); }
   o.abort.addEventListener('abort', () => { relay.toShare(s.userId!, shareId, { type: 'agent-stop', runId }); end(runId); }, { once: true });

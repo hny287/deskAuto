@@ -71,7 +71,8 @@ function Notice({ children }: { children: React.ReactNode }) {
  * The chat of one shared tab: its Your Chrome session (or the last one this panel used), live events, sending
  * (new chat, follow-up, reopen, answering), stop and new chat. Used by the extension's native panel and /ext/panel.
  */
-export function usePanelChat(share: string) {
+/** startWith: extra fields for a new chat's session (the extension's settings: model, preset, connections, skills). */
+export function usePanelChat(share: string, startWith?: () => Record<string, unknown>) {
   const browserId = `ext:${share}`;
   const memo = `deskauto-panel-${share}`; // the chat's session for this share, across panel reloads
   const [session, setSession] = useState<SessionView | null>(null);
@@ -109,8 +110,10 @@ export function usePanelChat(share: string) {
         }
         if (!id) { // a new chat
           const parsed = parseAttached(msg, (n) => allSkills.some((x) => x.name === n));
+          const extra = startWith?.() ?? {};
           const s = await api<SessionView>('/api/sessions', { method: 'POST', json: {
-            kind: 'browser', browserId, title: (parsed.text || msg).split(/\s+/).slice(0, 7).join(' '), skills: parsed.names,
+            ...extra, kind: 'browser', browserId, title: (parsed.text || msg).split(/\s+/).slice(0, 7).join(' '),
+            skills: [...new Set([...((extra.skills as string[] | undefined) ?? []), ...parsed.names])],
           } });
           id = s.id;
         }

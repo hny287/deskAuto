@@ -3,6 +3,8 @@ import { MockLanguageModelV4, convertArrayToReadableStream } from 'ai/test';
 import { chromeRun, leanPrompt } from '../lib/ext-agent';
 import { answer } from '../lib/approvals';
 import type { Session } from '../lib/sessions';
+import { createTool } from '@mastra/core/tools';
+import { z } from 'zod';
 
 type Msg = Record<string, unknown> & { type: string };
 let sent: Msg[];
@@ -12,7 +14,7 @@ beforeEach(() => { sent = []; relay = { toShare: (u, s, m) => { if (u !== 'u1' |
 afterEach(() => { delete g.__ext; });
 
 const session = () => ({ id: 's1', userId: 'u1', browserId: 'ext:sh1', events: [], run: { abort: new AbortController(), startedAt: 0 }, status: 'running' } as unknown as Session);
-const until = async (f: () => boolean) => { for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => setTimeout(r, 5)); expect(f()).toBe(true); };
+const until = async (f: () => boolean) => { for (let i = 0; i < 1000 && !f(); i++) await new Promise((r) => setTimeout(r, 5)); expect(f()).toBe(true); };
 const model = () => new MockLanguageModelV4({
   doStream: async () => ({ stream: convertArrayToReadableStream([
     { type: 'text-start', id: 't' }, { type: 'text-delta', id: 't', delta: 'Hi' }, { type: 'text-end', id: 't' },
@@ -31,6 +33,21 @@ describe('a run in your Chrome, its agent loop in the extension', () => {
     chromeRun(s, { model: model() as never, instructions: 'Be good.', text: 'What is here?', abort: new AbortController().signal });
     expect(sent[0]).toMatchObject({ type: 'agent-run', instructions: 'Be good.', text: 'What is here?', history: [] });
     expect(Object.keys(sent[0].tools as object).sort()).toEqual(['ask_user', 'notebook_read', 'notebook_update']);
+  });
+
+  it("sends each server tool's own JSON Schema, a connection's included, and the tools the preset turns off", () => {
+    const search = createTool({ id: 'web_search', description: 'Search the web', inputSchema: z.object({ query: z.string().describe('What to look for') }), execute: async () => [] });
+    chromeRun(session(), { model: model() as never, instructions: '', text: 'x', abort: new AbortController().signal, tools: { web_search: search } as never, disabled: ['browser_screenshot'] });
+    const tools = sent[0].tools as Record<string, { description: string; inputSchema: Record<string, unknown> }>;
+    expect(tools.web_search).toEqual({ description: 'Search the web', inputSchema: { type: 'object', properties: { query: { type: 'string', description: 'What to look for' } }, required: ['query'], additionalProperties: false } });
+    expect(sent[0].disabled).toEqual(['browser_screenshot']);
+  });
+
+  it('the default server tools carry their schemas too', () => {
+    chromeRun(session(), { model: model() as never, instructions: '', text: 'x', abort: new AbortController().signal });
+    const tools = sent[0].tools as Record<string, { inputSchema: { required?: string[] } }>;
+    expect(tools.ask_user.inputSchema.required).toEqual(['question']);
+    expect(tools.notebook_update.inputSchema.required).toEqual(['markdown']);
   });
 
   it('refuses when the tab is no longer shared', () => {

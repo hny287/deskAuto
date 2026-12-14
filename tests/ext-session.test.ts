@@ -10,10 +10,10 @@ const g = globalThis as { __ext?: { connect: (u: string, s: string) => string; r
 afterEach(async () => { for (const s of listSessions()) await killSession(s.id); delete g.__ext; browser.connected = true; });
 
 describe('a session in Your Chrome', () => {
-  it('browserId ext:<id> starts it with no browser integration and no viewport', async () => {
-    g.__ext = { connect: vi.fn(() => 'ws://127.0.0.1:1/ext/cdp/s'), reason: () => undefined };
+  it('browserId ext:<id> starts it with no browser integration and no viewport, and connects nothing (the agent runs in the extension)', async () => {
+    g.__ext = { connect: vi.fn(() => 'ws://127.0.0.1:1/ext/cdp/s'), reason: () => undefined, tabs: (u) => (u === 'u1' ? [{ shareId: 'share-1', title: 't', url: 'u' }] : []) };
     const s = await createSession({ userId: 'u1', kind: 'browser', browserId: 'ext:share-1', title: 't' });
-    expect(g.__ext.connect).toHaveBeenCalledWith('u1', 'share-1');
+    expect(g.__ext.connect).not.toHaveBeenCalled();
     expect(s.cloud).toBeDefined();
     expect(s.viewport).toBeUndefined(); // never resize the person's own tab
     expect(s.browserId).toBe('ext:share-1');
@@ -24,13 +24,9 @@ describe('a session in Your Chrome', () => {
     await expect(createSession({ kind: 'browser', browserId: 'ext:share-1' })).rejects.toMatchObject({ status: 400, message: 'Sign in to use your Chrome.' });
   });
 
-  it('a tab that goes away stops the task with the reason', async () => {
-    g.__ext = { connect: vi.fn(() => 'ws://x'), reason: () => 'Your Chrome went away.' };
-    const s = await createSession({ userId: 'u1', kind: 'browser', browserId: 'ext:share-1' });
-    browser.connected = false;
-    handlers.disconnected();
-    await vi.waitFor(() => expect(getSession(s.id)).toBeUndefined());
-    expect(s.events.since(0)).toContainEqual(expect.objectContaining({ type: 'error', message: 'Your Chrome went away.' }));
+  it('is refused when that tab is not shared (by this person)', async () => {
+    g.__ext = { connect: vi.fn(() => 'ws://x'), reason: () => undefined, tabs: (u) => (u === 'u2' ? [{ shareId: 'share-1', title: 't', url: 'u' }] : []) };
+    await expect(createSession({ userId: 'u1', kind: 'browser', browserId: 'ext:share-1' })).rejects.toMatchObject({ status: 502, message: expect.stringContaining('That Chrome tab is no longer shared.') });
   });
 
   it("knows the shared tab's current page, for the agent's instructions", async () => {
@@ -46,7 +42,7 @@ describe('a session in Your Chrome', () => {
   });
 
   it('stays open when its task ends, with the tab released for the next one', async () => {
-    g.__ext = { connect: vi.fn(() => 'ws://x'), reason: () => undefined, tabs: () => [] };
+    g.__ext = { connect: vi.fn(() => 'ws://x'), reason: () => undefined, tabs: () => [{ shareId: 'share-9', title: 't', url: 'u' }] };
     const { endOfTask } = await import('@/lib/runs');
     const s = await createSession({ userId: 'u1', kind: 'browser', browserId: 'ext:share-9' });
     await endOfTask(s);

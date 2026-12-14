@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { buildAgent, runInstructions } from './agent';
+import { buildAgent, notebookTools, runInstructions } from './agent';
+import { integrationTools } from './integrations';
+import { gate } from './integrations/gate';
+import { askUser } from './tools/ask-user';
 import { chromeRun } from './ext-agent';
 import { resolveModel } from './providers/configs';
 import { closeBrowser } from './tools/browser';
@@ -128,7 +131,17 @@ export async function startRun(sessionId: string, text: string, o: { goal?: stri
       s.model = `${config.provider}:${config.model}`;
       const instructions = await runInstructions(s, preset);
       if (closed()) throw new HttpError(409, 'The desktop was closed before the run started.');
-      stream = chromeRun(s, { model: model as never, instructions, text, abort: abort.signal, maxSteps: budgets.steps, providerOptions: PROVIDER_OPTIONS });
+      // The tools that run here: the session's connections (MCP, search, HTTP), ask_user and the notebook, with the
+      // preset's rules (off, or ask first) as on the dashboard; browser tools it turns off are left out in the extension.
+      const autonomy = s.autonomy ?? preset?.autonomy ?? 'blocked';
+      const overrides = preset?.toolOverrides ?? {};
+      const ids = s.integrationIds ?? (preset?.integrations?.length ? preset.integrations : undefined);
+      const own = { ...(await integrationTools(ids, s, autonomy)), ask_user: askUser(s), ...notebookTools(s) } as Record<string, Parameters<typeof gate>[0]>;
+      const tools = Object.fromEntries(Object.entries(own)
+        .filter(([name]) => overrides[name]?.enabled !== false)
+        .map(([name, t]) => [name, overrides[name]?.requireApproval ? gate(t, 'ask', s) : t]));
+      const disabled = Object.entries(overrides).filter(([, o]) => o?.enabled === false).map(([name]) => name);
+      stream = chromeRun(s, { model: model as never, instructions, text, abort: abort.signal, maxSteps: budgets.steps, providerOptions: PROVIDER_OPTIONS, tools: tools as never, disabled });
     } else {
       const agent = await buildAgent(s, preset);
       // The desktop may have been closed while the agent was being built: never bring a closed run back.

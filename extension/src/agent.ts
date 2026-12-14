@@ -19,6 +19,8 @@ export type AgentIo = {
   /** Attach the debugger (the halo and pill show), and let go when the task ends. */
   attach: () => Promise<void>;
   detach: () => Promise<void>;
+  /** Browser tools turned off in this browser's settings (src/settings.tsx). */
+  toolsOff?: () => Promise<string[]>;
 };
 
 const STEP_MS = 10_000;
@@ -228,11 +230,13 @@ export function createAgentRunner(io: AgentIo) {
     let error: string | undefined;
     try {
       await io.attach();
+      // tools the preset turns off (from the server) and those turned off in this browser's settings
+      const off = new Set([...((m.disabled as string[] | undefined) ?? []), ...(await io.toolsOff?.().catch(() => []) ?? [])]);
       const result = streamText({
         model: proxy(runId) as never,
         system: String(m.instructions ?? ''),
         messages: [...((m.history as ModelMessage[]) ?? []), { role: 'user', content: String(m.text ?? '') }],
-        tools: { ...browserTools(io), ...serverTools(runId, (m.tools ?? {}) as never) },
+        tools: Object.fromEntries(Object.entries({ ...browserTools(io), ...serverTools(runId, (m.tools ?? {}) as never) }).filter(([name]) => !off.has(name))),
         stopWhen: stepCountIs(Number(m.maxSteps) || 200),
         maxRetries: 1,
         abortSignal: ac.signal,
