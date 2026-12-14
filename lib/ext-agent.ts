@@ -89,8 +89,10 @@ function toChunk(p: Msg): Chunk | null {
       // model) becomes the step's screenshot in the chat
       let o = p.output as Record<string, unknown> | undefined;
       let timing: unknown;
+      let pointer: unknown;
       if (o && typeof o === 'object' && '__timing' in o) { const { __timing, ...rest } = o; timing = __timing; o = rest; }
-      const extra = timing && typeof timing === 'object' ? { timing } : {};
+      if (o && typeof o === 'object' && '__pointer' in o) { const { __pointer, ...rest } = o; pointer = __pointer; o = rest; }
+      const extra = { ...(timing && typeof timing === 'object' ? { timing } : {}), ...(pointer && typeof pointer === 'object' ? { pointer } : {}) };
       if (o && typeof o === 'object' && typeof o.__view === 'string') {
         const { __view: data, ...rest } = o;
         return { type: 'tool-result', payload: { toolCallId: p.toolCallId, result: { __workspaceMedia: true, text: JSON.stringify(rest), mediaType: 'image/jpeg', data }, ...extra } };

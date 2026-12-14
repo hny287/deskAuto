@@ -373,9 +373,11 @@ export function createAx(cdp: Cdp, o: { point?: (x: number, y: number) => Promis
   }
 
   let haloHidden = false;
+  let pointer: { x: number; y: number } | null = null; // where this step's mouse went (for the replay)
   /** button and clicks: a right-click, or a double or triple click (selecting a word or a whole line or cell). */
   async function mouse(x: number, y: number, m: Mouse = {}) {
     const button = m.button ?? 'left', clicks = m.clicks ?? 1;
+    pointer = { x, y };
     try {
       await (o.move ?? o.point)?.(x, y).catch(() => {});
       await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
@@ -481,6 +483,8 @@ export function createAx(cdp: Cdp, o: { point?: (x: number, y: number) => Promis
 
   return {
     state, settle, describe,
+    /** Where this step's mouse went (CSS pixels), for the replay; reset at the start of each step. */
+    pointer: { get: () => pointer, set: (p: { x: number; y: number } | null) => { pointer = p; } },
     /** This step's time per phase so far; reset at the start of each step. */
     timing: { get: () => ({ ...timing }), reset: () => { for (const k of Object.keys(timing)) delete timing[k]; }, lap },
     click: (id: number, m: Mouse = {}) => act(MOUSE_WORDS(m), id, async (id) => {
@@ -496,6 +500,7 @@ export function createAx(cdp: Cdp, o: { point?: (x: number, y: number) => Promis
     /** Move the pointer over an element (menus and tooltips that open on hover). */
     hover: (id: number) => act('hover', id, async (id) => {
       const p = await point(id);
+      pointer = { x: p.x, y: p.y };
       await o.point?.(p.x, p.y).catch(() => {});
       await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y });
       return '';

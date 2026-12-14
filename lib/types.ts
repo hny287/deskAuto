@@ -50,7 +50,7 @@ export type SessionEvent = { seq: number; at: string } & (
   | { type: 'thinking'; delta: string }
   | { type: 'tool'; callId: string; name: string; args: unknown }
   | { type: 'clipboard'; columns: string[]; rows: string[][]; text: string }
-  | { type: 'tool_result'; callId: string; ok: boolean; summary: string; screenshotId?: string; /** Your Chrome: where the step's time went, in ms (act, settle, look, picture, total) */ timing?: Record<string, number> }
+  | { type: 'tool_result'; callId: string; ok: boolean; summary: string; screenshotId?: string; /** Your Chrome: where the step's time went, in ms (act, settle, look, picture, total) */ timing?: Record<string, number>; /** where it clicked, with the page's size (for the replay) */ pointer?: { x: number; y: number; vw: number; vh: number } }
   | { type: 'approval'; callId: string; name: string; args: unknown }
   | { type: 'ask_user'; callId: string; question: string; choices?: string[]; secretName?: string }
   | { type: 'usage'; inputTokens: number; outputTokens: number; step: number; cachedTokens?: number; cacheWriteTokens?: number; reasoningTokens?: number; model?: string; ms?: number }

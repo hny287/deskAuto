@@ -55,6 +55,7 @@ export interface DB {
   skills: { id: string; name: string; description: string; body: string; files: Json0<Record<string, string>>; sites: Json0<string[]>; created_by: NullStr; created_at: Created; updated_at: Stamp };
   notebooks: { session_id: string; markdown: string; updated_at: Stamp };
   events: { session_id: string; seq: number; data: Json<SessionEvent> };
+  frames: { id: string; session_id: string; user_id: NullStr; created_at: Created; data: Buffer };
 }
 
 export const dbUrl = () => {
@@ -158,6 +159,15 @@ async function migrate(db: Kysely<DB>, schema: string) {
     .addColumn('markdown', 'text', (c) => c.notNull())
     .addColumn('updated_at', 'timestamptz', (c) => c.notNull())
     .execute();
+  // Step pictures, kept for a session's replay after it ends (lib/frames).
+  await s.createTable('frames').ifNotExists()
+    .addColumn('id', 'text', (c) => c.primaryKey())
+    .addColumn('session_id', 'text', (c) => c.notNull())
+    .addColumn('user_id', 'text')
+    .addColumn('created_at', 'timestamptz', (c) => c.notNull().defaultTo(now))
+    .addColumn('data', 'bytea', (c) => c.notNull())
+    .execute();
+  await sql.raw(`CREATE INDEX IF NOT EXISTS frames_session ON "${schema}".frames (session_id, created_at)`).execute(db);
   await s.createTable('events').ifNotExists()
     .addColumn('session_id', 'text', (c) => c.notNull())
     .addColumn('seq', 'integer', (c) => c.notNull())

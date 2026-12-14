@@ -115,9 +115,11 @@ function page(io: AgentIo, human = false, server?: ServerCall) {
     await cdp('Input.dispatchKeyEvent', { ...base, type: 'keyUp' });
   }
   /** A small picture of the tab after a step, for the person's chat only (never sent to the model). Skipped when off screen. */
+  let viewport = { w: 0, h: 0 };
   async function view(): Promise<{ __view?: string }> {
     try {
       const i = await run(pageInfo, undefined, 2_000);
+      viewport = { w: i.w, h: i.h };
       if (!(await visible())) return {};
       const r = await timed(io.cdp('Page.captureScreenshot', { format: 'jpeg', quality: 50, optimizeForSpeed: true, clip: { x: 0, y: 0, width: i.w, height: i.h, scale: 0.5 } }), 3_000, 'the picture');
       return { __view: String(r.data) };
@@ -157,6 +159,8 @@ function page(io: AgentIo, human = false, server?: ServerCall) {
 
   return {
     timing: ax.timing,
+    /** Where this step's mouse went, with the page's size, for the replay. */
+    pointer: { get: () => { const p = ax.pointer.get(); return p && viewport.w ? { x: Math.round(p.x), y: Math.round(p.y), vw: viewport.w, vh: viewport.h } : null; }, reset: () => ax.pointer.set(null) },
     read: async (max?: number) => {
       let t = Date.now();
       const state = await ax.state(max);
@@ -178,7 +182,7 @@ function page(io: AgentIo, human = false, server?: ServerCall) {
     async hover(target: { ref?: string | number; x?: number; y?: number }) {
       if (target.ref !== undefined) return after(await ax.hover(idOf(target.ref)));
       const x = toPage(target.x ?? 0), y = toPage(target.y ?? 0);
-      return around(`hover at ${target.x},${target.y}`, async () => { await move(x, y); await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); });
+      return around(`hover at ${target.x},${target.y}`, async () => { await move(x, y); ax.pointer.set({ x, y }); await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); });
     },
     /** Drag from one element or point to another (sliders, reordering lists, drag-and-drop uploads). */
     async drag(from: { ref?: string | number; x?: number; y?: number }, to: { ref?: string | number; x?: number; y?: number }) {
@@ -192,6 +196,7 @@ function page(io: AgentIo, human = false, server?: ServerCall) {
         for (let i = 1; i <= 10; i++) await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: a.x + ((b.x - a.x) * i) / 10, y: a.y + ((b.y - a.y) * i) / 10, button: 'left', buttons: 1 });
         void run(pointInPage, { ...b, instant: true }, 1_000).catch(() => {});
         at = b;
+        ax.pointer.set(b);
         await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: b.x, y: b.y, button: 'left', clickCount: 1 });
       });
     },
@@ -331,16 +336,16 @@ function page(io: AgentIo, human = false, server?: ServerCall) {
 
 /** What the model gets from a step: the action's line and the page state as plain text; never the chat's picture. */
 const forModel = ({ output }: { output: unknown }) => {
-  const { __view: _v, __timing: _t, line, state, ...rest } = (output ?? {}) as Record<string, unknown>;
-  void _v; void _t;
+  const { __view: _v, __timing: _t, __pointer: _p, line, state, ...rest } = (output ?? {}) as Record<string, unknown>;
+  void _v; void _t; void _p;
   const extra = Object.keys(rest).length ? JSON.stringify(rest) : '';
   return { type: 'text' as const, value: [line, extra, state].filter(Boolean).join('\n') };
 };
 
 /** A step's JSON for the model, without the trace's own fields. */
 const plainJson = ({ output }: { output: unknown }) => {
-  const { __timing: _t, ...rest } = (output ?? {}) as Record<string, unknown>;
-  void _t;
+  const { __timing: _t, __pointer: _p, ...rest } = (output ?? {}) as Record<string, unknown>;
+  void _t; void _p;
   return { type: 'json' as const, value: rest as never };
 };
 
@@ -354,7 +359,7 @@ const AT = { type: 'object', additionalProperties: false, description: 'An eleme
 
 function browserTools(io: AgentIo, attached: { name: string; type: string; data: string }[] = [], human = false, server?: ServerCall): ToolSet {
   const p = page(io, human, server);
-  return inOrder(withTiming(p.timing, {
+  return inOrder(withTiming(p.timing, p.pointer, {
     browser_read: tool({
       description: 'Look at the page: one line per control, `[id] role "name" = value states`, `## headings` and the text shown, in page order (`*` marks ids new since your last look). Every action already returns this, so read only when you need a fresh look.',
       inputSchema: schema<{ max?: number }>({ max: { type: 'integer', minimum: 1000, maximum: 60_000, description: 'Characters (default 6000); a long page keeps its top and its last fifth.' } }),
@@ -476,12 +481,17 @@ function browserTools(io: AgentIo, attached: { name: string; type: string; data:
 }
 
 /** Step timing forensics: each step's result carries where its time went (act, settle, look, picture, total), for the trace only. */
-function withTiming(timing: { get: () => Record<string, number>; reset: () => void }, tools: ToolSet): ToolSet {
+function withTiming(timing: { get: () => Record<string, number>; reset: () => void }, pointer: { get: () => object | null; reset: () => void }, tools: ToolSet): ToolSet {
   return Object.fromEntries(Object.entries(tools).map(([name, t]) => [name, { ...t, execute: async (...a: unknown[]) => {
     timing.reset();
+    pointer.reset();
     const t0 = Date.now();
     const out = await (t.execute as (...x: unknown[]) => unknown)(...a);
-    if (out && typeof out === 'object' && !('__workspaceMedia' in out)) (out as Record<string, unknown>).__timing = { ...timing.get(), total: Date.now() - t0 };
+    if (out && typeof out === 'object' && !('__workspaceMedia' in out)) {
+      (out as Record<string, unknown>).__timing = { ...timing.get(), total: Date.now() - t0 };
+      const at = pointer.get();
+      if (at) (out as Record<string, unknown>).__pointer = at; // where it clicked, for the replay
+    }
     return out;
   } }])) as ToolSet;
 }

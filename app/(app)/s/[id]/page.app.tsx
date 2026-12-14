@@ -18,6 +18,7 @@ import { SessionMetrics } from '@/components/desk/turns';
 import { Markdown } from '@/components/desk/markdown';
 import { StatusBadge } from '@/components/desk/status';
 import { StepFeed } from '@/components/desk/steps';
+import { ReplayButton } from '@/components/desk/replay';
 import { useNewTask } from '@/components/desk/top-bar';
 import { useEvents } from '@/components/desk/use-events';
 import { ago, api, type PastSession, type SessionView } from '@/lib/client';
@@ -112,6 +113,7 @@ function OpenSession({ s }: { s: SessionView }) {
             {sum.steps} steps{s.runStartedAt ? ` · ${ago(s.runStartedAt)}` : ''} · {(sum.tokens / 1000).toFixed(1)}k tokens · {s.profile ?? 'throwaway'}
           </span>
           <span className="ml-auto flex flex-wrap items-center gap-2">
+            <ReplayButton sessionId={s.id} events={events} />
             <Select defaultValue={s.autonomy ?? 'blocked'} onValueChange={(v) => api(`/api/sessions/${s.id}`, { method: 'PATCH', json: { autonomy: v } }).then(() => toast.success('Applies from the next task'), (e) => toast.error(e.message))}>
               <SelectTrigger className="h-9 w-56" aria-label="When to involve you"><SelectValue /></SelectTrigger>
               <SelectContent>{AUTONOMY.map((a) => <SelectItem key={a.value} value={a.value}>{a.label}</SelectItem>)}</SelectContent>
@@ -185,6 +187,7 @@ function ClosedSession({ r, reload }: { r: PastSession; reload: () => void }) {
           <p className="text-xs text-muted-foreground">Profile: <span className="font-mono text-foreground">{r.profile ?? 'throwaway'}</span></p>
           <SessionMetrics sessionId={r.sessionId} title={r.title} refresh={events.length} />
           <div className="flex flex-wrap gap-2">
+            <ReplayButton sessionId={r.sessionId} events={events} className="h-10 px-4" />
             <Button size="lg" disabled={busy} onClick={async () => {
               setBusy(true);
               try { await api(`/api/sessions/${r.sessionId}/reopen`, { method: 'POST' }); reload(); }

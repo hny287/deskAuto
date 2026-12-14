@@ -12,6 +12,7 @@ import { redact } from './secrets';
 import { touchProfile } from './profiles';
 import { closeBrowser, desktopCdp } from './tools/browser';
 import { WITHHELD } from './context';
+import { startPruning } from './frames';
 import { summarize } from './steps';
 import type { Autonomy } from './autonomy';
 import type { SessionEvent, SessionKind, SessionStatus } from './types';
@@ -73,6 +74,7 @@ const sessions = state.sessions;
 function ensureReaper() {
   state.reaper ??= setInterval(() => reapIdle(Date.now()), 60_000);
   state.reaper.unref?.();
+  startPruning(); // replay pictures older than 30 days
 }
 
 /** How many may be open at once, per kind: desktops (MAX_SESSIONS; Docker and E2B) and browser-only sessions (MAX_BROWSER_SESSIONS). */

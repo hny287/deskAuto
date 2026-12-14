@@ -1,8 +1,9 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { apiToken, apiUrl, authHeaders } from '@/lib/client';
-import { AlertTriangle, Brain, Camera, Check, ChevronRight, Eye, Film, Globe, Hand, Keyboard, MousePointerClick, SquareTerminal, Upload, Wrench } from 'lucide-react';
+import { AlertTriangle, Brain, Camera, Check, ChevronRight, Clapperboard, Eye, Film, Globe, Hand, Keyboard, MousePointerClick, SquareTerminal, Upload, Wrench } from 'lucide-react';
 import { encodeGif } from '@/lib/gif';
+import { Replay, replayFrames } from './replay';
 import { Bubble, BubbleContent } from '@/components/ui/bubble';
 import { Marker, MarkerContent } from '@/components/ui/marker';
 import {
@@ -32,7 +33,7 @@ function clock(at: string, withDate = false) {
   return withDate || d.toDateString() !== new Date().toDateString() ? `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${time}` : time;
 }
 
-export type Tool = { kind: 'tool'; key: string; n: number; at: string; name: string; args: unknown; result?: { ok: boolean; summary: string; screenshotId?: string; timing?: Record<string, number> } };
+export type Tool = { kind: 'tool'; key: string; n: number; at: string; name: string; args: unknown; result?: { ok: boolean; summary: string; screenshotId?: string; timing?: Record<string, number>; pointer?: { x: number; y: number; vw: number; vh: number }; at?: string } };
 export type Row =
   | { kind: 'user'; key: string; text: string }
   | { kind: 'agent'; key: string; text: string }
@@ -262,6 +263,7 @@ function Shot({ src, wide, thumb, current }: { src: string; wide?: boolean; thum
  */
 function Run({ work, sessionId, live }: { work: Work; sessionId: string; live: boolean }) {
   const [open, setOpen] = useState(false);
+  const [replay, setReplay] = useState(false);
   const latest = work.items.at(-1)!;
   const steps = work.items.filter((i): i is Tool => i.kind === 'tool');
   const failed = !live && !!steps.at(-1)?.result && !steps.at(-1)!.result!.ok; // ended on a failure (one it got past is in the timeline)
@@ -284,7 +286,13 @@ function Run({ work, sessionId, live }: { work: Work; sessionId: string; live: b
           <div className="grid grid-cols-3 gap-1.5" aria-label="Pictures of the tab during these steps">
             {pics.map((t, i) => <Shot key={t.result!.screenshotId} thumb current={i === pics.length - 1} src={apiUrl(`/api/sessions/${sessionId}/screenshots/${t.result!.screenshotId}`)} />)}
           </div>
-          {!live && steps.filter((t) => t.result?.screenshotId).length > 1 && <GifButton sessionId={sessionId} ids={steps.filter((t) => t.result?.screenshotId).map((t) => t.result!.screenshotId!)} />}
+          {!live && steps.filter((t) => t.result?.screenshotId).length > 1 && (
+            <div className="flex items-center gap-3">
+              <button type="button" onClick={() => setReplay(true)} className="flex w-fit items-center gap-1 text-xs text-muted-foreground hover:text-foreground"><Clapperboard className="size-3" />Replay</button>
+              <GifButton sessionId={sessionId} ids={steps.filter((t) => t.result?.screenshotId).map((t) => t.result!.screenshotId!)} />
+            </div>
+          )}
+          {replay && <Replay frames={replayFrames(sessionId, steps)} onClose={() => setReplay(false)} title="Replay of this run" />}
         </div>
       )}
       {open && (

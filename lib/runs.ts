@@ -4,6 +4,7 @@ import { integrationTools } from './integrations';
 import { gate } from './integrations/gate';
 import { askUser } from './tools/ask-user';
 import { chromeRun } from './ext-agent';
+import { saveFrame } from './frames';
 import { chatHistory, longTerm, saveExchange, updateLongTerm } from './chrome-memory';
 import { clipboardTools, clipSummary } from './clipboard';
 import { createTool } from '@mastra/core/tools';
@@ -45,7 +46,10 @@ export function mapChunk(chunk: Chunk, ctx: Ctx): NewEvent | null {
       return { type: 'tool', callId: String(p.toolCallId), name: String(p.toolName), args: p.args ?? {} };
     case 'tool-result': {
       const r = p.result;
-      const timing = p.timing && typeof p.timing === 'object' ? { timing: p.timing as Record<string, number> } : {}; // Your Chrome's step timing
+      const timing = { // Your Chrome: the step's timing, and where it clicked (for the replay)
+        ...(p.timing && typeof p.timing === 'object' ? { timing: p.timing as Record<string, number> } : {}),
+        ...(p.pointer && typeof p.pointer === 'object' ? { pointer: p.pointer as { x: number; y: number; vw: number; vh: number } } : {}),
+      };
       if (isMedia(r)) {
         const screenshotId = ctx.saveImage(Buffer.from(r.data, 'base64'));
         return { type: 'tool_result', callId: String(p.toolCallId), ok: true, summary: short(r.text), screenshotId, ...timing };
@@ -88,6 +92,7 @@ function saver(s: Session) {
   return (png: Buffer) => {
     const id = randomUUID().slice(0, 8);
     s.screenshots.set(id, png);
+    void saveFrame({ id, sessionId: s.id, userId: s.userId, data: png }).catch(() => {}); // kept for the replay
     while (s.screenshots.size > MAX_SCREENSHOTS) s.screenshots.delete(s.screenshots.keys().next().value!);
     return id;
   };
