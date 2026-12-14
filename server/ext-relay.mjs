@@ -90,7 +90,10 @@ export function createExtRelay({ userForKey, port, host = '127.0.0.1', requestMs
           return;
         case 'unshare': return endShare(ext, m.reason === 'taken-back' ? TAKEN : GONE);
         case 'detached': if (ext.share) closeCdp(ext.share, GONE); return;
-        case 'cdp': if (ext.share?.cdp?.readyState === 1) ext.share.cdp.send(JSON.stringify(m.data)); return;
+        case 'cdp':
+          if (typeof m.data?.id === 'number') ext.share?.pending?.delete(m.data.id);
+          if (ext.share?.cdp?.readyState === 1) ext.share.cdp.send(JSON.stringify(m.data));
+          return;
         case 'share-answer': {
           const r = requests.get(m.requestId);
           if (!r || r.userId !== ext.userId || m.allowed) return; // an Allow is settled by the share that follows it
@@ -110,11 +113,13 @@ export function createExtRelay({ userForKey, port, host = '127.0.0.1', requestMs
 
   function onCdp(ws, s, ext) {
     s.cdp = ws;
+    s.pending = new Map(); // id → { method, at, told }: commands sent into the tab, not yet answered
     reasons.delete(s.shareId);
     send(ext.ws, { type: 'attach' });
     ws.on('message', (raw) => {
       let data;
       try { data = JSON.parse(String(raw)); } catch { return; }
+      if (typeof data.id === 'number') s.pending.set(data.id, { method: String(data.method), at: Date.now(), told: false });
       send(ext.ws, { type: 'cdp', data });
     });
     ws.on('close', () => {
@@ -188,8 +193,21 @@ export function createExtRelay({ userForKey, port, host = '127.0.0.1', requestMs
       });
     },
 
+    /** Commands into a tab that have had no answer for 8 s or more (logged by the sweep, once each). */
+    stalled(now = Date.now()) {
+      const out = [];
+      for (const e of exts) for (const p of e.share?.pending?.values() ?? []) {
+        if (now - p.at >= 8_000) out.push({ shareId: e.share.shareId, method: p.method, seconds: Math.round((now - p.at) / 1000) });
+      }
+      return out;
+    },
+
     /** Drop sockets that never said hello, or went silent (also run every 5 s). */
     sweep(now) {
+      // a command the tab never answers is the usual reason a task "hangs": say which one
+      for (const e of exts) for (const p of e.share?.pending?.values() ?? []) {
+        if (!p.told && now - p.at >= 8_000) { p.told = true; console.warn(`[ext-relay] the shared tab has not answered ${p.method} for ${Math.round((now - p.at) / 1000)} s (share ${e.share.shareId.slice(0, 8)})`); }
+      }
       for (const [k, v] of secrets) if (v.until <= now) secrets.delete(k);
       for (const e of exts) {
         if (!e.userId && now - e.opened > HELLO_MS) e.ws.close(4400, 'Say hello first.');

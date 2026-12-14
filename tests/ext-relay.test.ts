@@ -206,6 +206,21 @@ describe('the extension socket', () => {
   });
 });
 
+describe('commands the tab never answers', () => {
+  it('are reported with their method after 8 seconds', async () => {
+    const e = fakeExtension('dka_good'); // answers nothing
+    await e.ready();
+    const id = await e.share();
+    const ws = new WebSocket(relay.connect('u1', id));
+    await new Promise((r) => { ws.onopen = r; });
+    ws.send(JSON.stringify({ id: 7, method: 'Runtime.evaluate', sessionId: 'deskauto-tab', params: {} }));
+    await until(() => e.seen.some((m) => m.type === 'cdp'));
+    expect(relay.stalled(Date.now() + 9_000)).toEqual([{ shareId: id, method: 'Runtime.evaluate', seconds: 9 }]);
+    expect(relay.stalled(Date.now() + 1_000)).toEqual([]);
+    ws.close();
+  });
+});
+
 describe('share requests from the dashboard', () => {
   it('resolves with the share the browser allowed', async () => {
     const e = fakeExtension('dka_good', { answer: 'allow' });
