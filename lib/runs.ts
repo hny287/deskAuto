@@ -4,6 +4,10 @@ import { integrationTools } from './integrations';
 import { gate } from './integrations/gate';
 import { askUser } from './tools/ask-user';
 import { chromeRun } from './ext-agent';
+import { chatHistory, longTerm, saveExchange, updateLongTerm } from './chrome-memory';
+import { clipboardTools, clipSummary } from './clipboard';
+import { createTool } from '@mastra/core/tools';
+import { z } from 'zod';
 import { resolveModel } from './providers/configs';
 import { closeBrowser } from './tools/browser';
 import { HttpError } from './http';
@@ -130,19 +134,35 @@ export async function startRun(sessionId: string, text: string, o: { goal?: stri
       // Your Chrome: the agent loop runs in the extension, next to the tab (lib/ext-agent.ts); the model stays here.
       const { config, model } = await resolveModel('agent', { configId: s.modelConfigId, preset });
       s.model = `${config.provider}:${config.model}`;
-      const instructions = await runInstructions(s, preset);
+      // DeskAuto's memory: the person's long-term memory (shared with every task), and this chat's history after a restart
+      const memory = await longTerm(s).catch(() => '');
+      if (!s.chromeMessages) s.chromeMessages = await chatHistory(s).catch(() => []);
+      const instructions = `${await runInstructions(s, preset)}${memory.trim() ? `\n\n## Long-term memory about the user (shared with all of DeskAuto; keep it current with memory_update)\n${memory}` : ''}${s.clipboard && (s.clipboard.rows.length || s.clipboard.text) ? `\n\n## Your clipboard\n${clipSummary(s.clipboard)}: read it with clipboard_read.` : ''}`;
       if (closed()) throw new HttpError(409, 'The desktop was closed before the run started.');
       // The tools that run here: the session's connections (MCP, search, HTTP), ask_user and the notebook, with the
       // preset's rules (off, or ask first) as on the dashboard; browser tools it turns off are left out in the extension.
       const autonomy = s.autonomy ?? preset?.autonomy ?? 'blocked';
       const overrides = preset?.toolOverrides ?? {};
       const ids = s.integrationIds ?? (preset?.integrations?.length ? preset.integrations : undefined);
-      const own = { ...(await integrationTools(ids, s, autonomy)), ask_user: askUser(s), ...notebookTools(s) } as Record<string, Parameters<typeof gate>[0]>;
+      const memoryUpdate = createTool({
+        id: 'memory_update',
+        description: 'Replace your long-term memory about the user (the whole Markdown text, keeping its sections): durable facts worth knowing in every future task, like their name, their company and product, their preferences, the sites they use. Never secrets or passwords. It is shared with all of DeskAuto and the user can edit it on the Memory page.',
+        inputSchema: z.object({ markdown: z.string().max(20_000) }),
+        execute: async ({ markdown }) => { await updateLongTerm(s, markdown); return { ok: true }; },
+      });
+      const own = { ...(await integrationTools(ids, s, autonomy)), ask_user: askUser(s), ...notebookTools(s), memory_update: memoryUpdate, ...clipboardTools(s) } as Record<string, Parameters<typeof gate>[0]>;
       const tools = Object.fromEntries(Object.entries(own)
         .filter(([name]) => overrides[name]?.enabled !== false)
         .map(([name, t]) => [name, overrides[name]?.requireApproval ? gate(t, 'ask', s) : t]));
       const disabled = Object.entries(overrides).filter(([, o]) => o?.enabled === false).map(([name]) => name);
-      stream = chromeRun(s, { model: model as never, instructions, text, abort: abort.signal, maxSteps: budgets.steps, providerOptions: PROVIDER_OPTIONS, tools: tools as never, disabled });
+      const asked = text;
+      const onEnd = (messages: unknown[]) => { // this exchange, saved to the chat's thread in DeskAuto's memory
+        const answer = (messages as { role?: string; content?: unknown }[]).filter((x) => x.role === 'assistant')
+          .flatMap((x) => (typeof x.content === 'string' ? [x.content] : Array.isArray(x.content) ? x.content.filter((p: { type?: string }) => p.type === 'text').map((p: { text?: string }) => p.text ?? '') : []))
+          .join('\n').trim();
+        void saveExchange(s, asked, answer).catch((e) => console.error('[memory] could not save the Chrome chat:', (e as Error).message));
+      };
+      stream = chromeRun(s, { model: model as never, instructions, text, abort: abort.signal, maxSteps: budgets.steps, providerOptions: PROVIDER_OPTIONS, tools: tools as never, disabled, onEnd });
     } else {
       const agent = await buildAgent(s, preset);
       // The desktop may have been closed while the agent was being built: never bring a closed run back.

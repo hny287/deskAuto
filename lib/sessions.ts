@@ -43,6 +43,8 @@ export type Session = {
   run?: { abort: AbortController; startedAt: number };
   /** Your Chrome: the conversation so far (AI SDK messages), for the agent loop that runs in the extension (lib/ext-agent.ts). */
   chromeMessages?: unknown[];
+  /** The agent's clipboard (lib/clipboard): what it collected in this chat, to paste. */
+  clipboard?: import('./clipboard').Clip;
   /** extra instructions for this session, editable between runs */
   instructions?: string;
   /** when the agent involves the user */
@@ -118,6 +120,9 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
       : { sandbox: remote ? new E2BDesktopSandbox({ sessionId: id, apiKey: remote.apiKey }) : new DockerDesktopSandbox({ sessionId: id, profile: i.profile }) }),
     events: new EventBuffer(restore?.history), screenshots: new Map(), lastActiveAt: Date.now(),
   };
+  // The agent's clipboard comes back with the session (its last clipboard event).
+  const clip = [...(restore?.history ?? [])].reverse().find((e) => e.type === 'clipboard');
+  if (clip?.type === 'clipboard') s.clipboard = { columns: clip.columns, rows: clip.rows, text: clip.text };
   // Screenshots withheld after type_secret stay withheld after a restart.
   for (const e of restore?.history ?? []) if (e.type === 'tool_result' && e.summary === WITHHELD) (s.withheld ??= new Set()).add(e.callId);
   sessions.set(id, s); // reserve the slot before the slow container start

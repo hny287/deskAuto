@@ -292,3 +292,16 @@ export function articleTextInPage(max: number): { title: string; url: string; te
   const text = (pick() as HTMLElement).innerText.replace(/\n{3,}/g, '\n\n').trim();
   return { title: document.title, url: location.href, text: text.slice(0, max), cut: text.length > max };
 }
+
+// Runs in the page: a paste into what has focus, from inside it (a tab not on screen cannot take a real paste).
+export function pasteInPage(a: { html: string; text: string }): void {
+  const dt = new DataTransfer();
+  dt.setData('text/plain', a.text);
+  if (a.html) dt.setData('text/html', a.html);
+  const t = (document.activeElement ?? document.body) as HTMLElement;
+  const ev = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true });
+  if (t.dispatchEvent(ev) && (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement)) { // no one handled it: insert the text
+    t.setRangeText(a.text, t.selectionStart ?? t.value.length, t.selectionEnd ?? t.value.length, 'end');
+    t.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste', data: a.text }));
+  }
+}

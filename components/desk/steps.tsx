@@ -146,6 +146,11 @@ export function stepPhrase(name: string, args: unknown): string {
   switch (name) {
     case 'browser_read': return 'Reading the page';
     case 'browser_find': return `Finding ${quote(a.query)}`;
+    case 'browser_paste': return 'Pasting the clipboard';
+    case 'clipboard_add': return Array.isArray(a.rows) ? `Saving ${a.rows.length} ${a.rows.length === 1 ? 'row' : 'rows'} to the clipboard` : 'Saving to the clipboard';
+    case 'clipboard_read': return 'Reading the clipboard';
+    case 'clipboard_clear': return 'Clearing the clipboard';
+    case 'memory_update': return 'Updating long-term memory';
     case 'browser_click': return 'Clicking';
     case 'browser_fill': return `Typing ${quote(a.text)}`;
     case 'browser_open': return `Opening ${host(a.url)}`;

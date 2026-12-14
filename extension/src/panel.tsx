@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Toaster, toast } from 'sonner';
-import { ArrowUp, Circle, ExternalLink, FileText, Paperclip, X, Globe, Hand, LogOut, Minus, MoreHorizontal, Plus, SlidersHorizontal, Square, Unplug } from 'lucide-react';
+import { ArrowUp, Circle, ClipboardList, ExternalLink, FileText, Paperclip, X, Globe, Hand, LogOut, Minus, MoreHorizontal, Plus, SlidersHorizontal, Square, Unplug } from 'lucide-react';
 import { Settings, SettingsSummary, sessionFields, useSettings } from './settings';
 import { DraftView, RecordingView, useRecipeRecorder, type Recording } from './recipe';
 import { Button } from '@/components/ui/button';
@@ -222,6 +222,8 @@ function Chat({ state, share, onNewChat, onSettings }: { state: State; share: st
   latest.current = settings;
   const c = usePanelChat(share, () => sessionFields(latest.current));
   const rec = useRecipeRecorder(bg);
+  // the agent's clipboard: its latest state in this chat's events
+  const clip = (() => { const e = [...c.events].reverse().find((x) => x.type === 'clipboard'); return e?.type === 'clipboard' && (e.rows.length || e.text) ? e : null; })();
   const picker = useRef<HTMLInputElement>(null);
   /** Files for the agent to upload into a site (browser_upload): read here, kept by the extension in this browser. */
   async function attach(list: FileList | null) {
@@ -263,6 +265,7 @@ function Chat({ state, share, onNewChat, onSettings }: { state: State; share: st
       )}
       <div className="relative grid gap-2 p-3 pt-2">
         {c.waiting && <PendingCard item={c.waiting} title="Needs you" compact />}
+        {clip && <ClipboardChip clip={clip} />}
         {!!state.files?.length && (
           <div className="flex flex-wrap gap-1.5">
             {state.files.map((f) => (
@@ -291,6 +294,35 @@ function Chat({ state, share, onNewChat, onSettings }: { state: State; share: st
       </div>
       </>}
     </>
+  );
+}
+
+/** The agent's clipboard in this chat: what it collected, to look at or copy yourself. */
+function ClipboardChip({ clip }: { clip: { columns: string[]; rows: string[][]; text: string } }) {
+  const [open, setOpen] = useState(false);
+  const tsv = clip.rows.length || clip.columns.length
+    ? [clip.columns, ...clip.rows].filter((r) => r.length).map((r) => r.map((v) => (/[\t\n"]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)).join('\t')).join('\n')
+    : clip.text;
+  const label = clip.rows.length ? `${clip.rows.length} ${clip.rows.length === 1 ? 'row' : 'rows'}` : `${clip.text.length} characters`;
+  return (
+    <div className="grid gap-1.5">
+      <div className="flex items-center gap-2 text-xs">
+        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 hover:bg-muted">
+          <ClipboardList className="size-3.5 text-primary" />Clipboard · {label}
+        </button>
+        {open && <button type="button" className="text-muted-foreground hover:text-foreground" onClick={() => void navigator.clipboard.writeText(tsv).then(() => toast.success('Copied: paste it into a sheet or a message.'), () => toast.error('Chrome did not allow copying.'))}>Copy</button>}
+      </div>
+      {open && (
+        <div className="max-h-48 overflow-auto rounded-lg border text-xs">
+          {clip.rows.length || clip.columns.length ? (
+            <table className="w-full border-collapse">
+              {!!clip.columns.length && <thead className="sticky top-0 bg-card"><tr>{clip.columns.map((h, i) => <th key={i} className="border-b px-2 py-1 text-left font-medium whitespace-nowrap">{h}</th>)}</tr></thead>}
+              <tbody>{clip.rows.map((r, i) => <tr key={i} className="odd:bg-muted/40">{r.map((v, j) => <td key={j} className="max-w-48 truncate px-2 py-1" title={v}>{v}</td>)}</tr>)}</tbody>
+            </table>
+          ) : <p className="p-2 whitespace-pre-wrap">{clip.text}</p>}
+        </div>
+      )}
+    </div>
   );
 }
 

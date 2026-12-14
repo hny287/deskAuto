@@ -108,9 +108,20 @@ const groupTabs = {
   },
 };
 
+/** Put the agent's clipboard on the system clipboard (a hidden offscreen page does the copy), for a real paste. */
+async function copyToClipboard(html, text) {
+  if (!(await chrome.offscreen.hasDocument?.())) {
+    await chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['CLIPBOARD'], justification: 'Paste what the DeskAuto agent collected' }).catch((e) => { if (!/single offscreen|already/i.test(String(e?.message))) throw e; });
+  }
+  const r = await chrome.runtime.sendMessage({ type: 'offscreen-copy', html, text });
+  if (!r?.ok) throw new Error('Chrome did not let DeskAuto use the clipboard.');
+}
+
 // The agent loop for a task in the shared tab (src/agent.ts): it acts on the tab directly through chrome.debugger.
 const agent = createAgentRunner({
   send,
+  copy: copyToClipboard,
+  mac: async () => (await chrome.runtime.getPlatformInfo()).os === 'mac',
   tabs: groupTabs,
   human: async () => (await chrome.storage.local.get('settings')).settings?.human !== false,
   cdp: async (method, params) => {

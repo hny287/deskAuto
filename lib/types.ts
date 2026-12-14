@@ -49,6 +49,7 @@ export type SessionEvent = { seq: number; at: string } & (
   /** the model's (summarised) reasoning before it acts */
   | { type: 'thinking'; delta: string }
   | { type: 'tool'; callId: string; name: string; args: unknown }
+  | { type: 'clipboard'; columns: string[]; rows: string[][]; text: string }
   | { type: 'tool_result'; callId: string; ok: boolean; summary: string; screenshotId?: string; /** Your Chrome: where the step's time went, in ms (act, settle, look, picture, total) */ timing?: Record<string, number> }
   | { type: 'approval'; callId: string; name: string; args: unknown }
   | { type: 'ask_user'; callId: string; question: string; choices?: string[]; secretName?: string }

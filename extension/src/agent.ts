@@ -6,7 +6,7 @@
  * Its progress goes back as AI SDK stream parts (lib/ext-agent.ts turns them into the session's steps).
  */
 import { jsonSchema, stepCountIs, streamText, tool, type ModelMessage, type ToolSet } from 'ai';
-import { articleTextInPage, clickInPage, keyInPage, linkInPage, pageInfo, pointInPage, scrollInPage, targetInPage } from '@/lib/tools/in-page';
+import { articleTextInPage, pasteInPage, clickInPage, keyInPage, linkInPage, pageInfo, pointInPage, scrollInPage, targetInPage } from '@/lib/tools/in-page';
 import { createAx, type Mouse } from './ax';
 
 type Msg = Record<string, unknown> & { type: string };
@@ -21,6 +21,9 @@ export type AgentIo = {
   toolsOff?: () => Promise<string[]>;
   /** Files the person attached in the side panel, for browser_upload (they stay in the browser). */
   files?: () => Promise<{ name: string; type: string; data: string }[]>;
+  /** Put text and a rich (HTML) version on the system clipboard, for a real paste. */
+  copy?: (html: string, text: string) => Promise<void>;
+  mac?: () => Promise<boolean>;
   /** Move the mouse and type like a person (this browser's settings; on unless turned off). */
   human?: () => Promise<boolean>;
   /** The tabs of the DeskAuto group: the shared tab and the ones the agent opened. cdp goes to the one in use. */
@@ -54,7 +57,9 @@ const MODS: Record<string, number> = { Alt: 1, Control: 2, Ctrl: 2, Meta: 4, Cmd
  * browser-use); every action answers with what happened (navigated / page changed / no change) and the page as it is
  * now, so the agent does not spend a model call on a separate look.
  */
-function page(io: AgentIo, human = false) {
+type ServerCall = (name: string, args: unknown) => Promise<unknown>;
+
+function page(io: AgentIo, human = false, server?: ServerCall) {
   const cdp = (method: string, params?: object) => timed(io.cdp(method, params), STEP_MS, method);
   async function run<A, R>(fn: (a: A) => R, arg?: A, ms = STEP_MS): Promise<Awaited<R>> {
     const expression = `(${fn.toString()})(${arg === undefined ? '' : JSON.stringify(arg)})`;
@@ -286,6 +291,25 @@ function page(io: AgentIo, human = false) {
       at = null;
       return after(`[ok] closed [tab ${o.tab}]; now using the tab marked * below\n${await listing()}`);
     },
+    /**
+     * Paste the clipboard (what the agent collected, kept on the server) where the cursor is, with a real paste: a
+     * table arrives as cells (Google Sheets splits it itself), a cell's own line breaks stay in it. Nothing retyped.
+     */
+    async paste() {
+      if (!server) return { line: '[failed] The clipboard is not available here.' };
+      const c = await server('clipboard_read', {}) as { summary: string; tsv: string; html: string };
+      if (!c?.tsv) return { line: '[failed] Your clipboard is empty: collect into it with clipboard_add first.' };
+      if (!(await visible())) {
+        return around(`paste ${c.summary} (from inside the page)`, () => run(pasteInPage, { html: c.html, text: c.tsv }).then(() => {}));
+      }
+      if (!io.copy) return { line: '[failed] The clipboard is not available here.' };
+      await io.copy(c.html, c.tsv);
+      const mod = (await io.mac?.().catch(() => false)) ? 4 : 2; // ⌘ on a Mac, Ctrl elsewhere
+      return around(`paste ${c.summary}`, async () => {
+        await cdp('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86, modifiers: mod, commands: ['paste'] });
+        await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86, modifiers: mod });
+      });
+    },
     /** A close-up of part of the latest screenshot (its pixels): small text, dense tables. */
     async zoom(r: { x: number; y: number; width: number; height: number }) {
       const i = await run(pageInfo);
@@ -328,8 +352,8 @@ const MOUSE = {
 };
 const AT = { type: 'object', additionalProperties: false, description: 'An element by id, or a point of the latest screenshot', properties: { ref: ID, x: { type: 'number', minimum: 0 }, y: { type: 'number', minimum: 0 } } };
 
-function browserTools(io: AgentIo, attached: { name: string; type: string; data: string }[] = [], human = false): ToolSet {
-  const p = page(io, human);
+function browserTools(io: AgentIo, attached: { name: string; type: string; data: string }[] = [], human = false, server?: ServerCall): ToolSet {
+  const p = page(io, human, server);
   return inOrder(withTiming(p.timing, {
     browser_read: tool({
       description: 'Look at the page: one line per control, `[id] role "name" = value states`, `## headings` and the text shown, in page order (`*` marks ids new since your last look). Every action already returns this, so read only when you need a fresh look.',
@@ -395,6 +419,12 @@ function browserTools(io: AgentIo, attached: { name: string; type: string; data:
       description: 'The tabs of the DeskAuto group (the orange group in the user\'s tab strip): "list" them, "open" a page in a new tab there (it becomes the tab in use: compare several pages without losing your place), "use" one by its number, or "close" one you opened. You can never close the tab the user shared. Every other tool acts on the tab in use.',
       inputSchema: schema<{ action: 'list' | 'open' | 'use' | 'close'; url?: string; tab?: number }>({ action: { type: 'string', enum: ['list', 'open', 'use', 'close'] }, url: { type: 'string' }, tab: { type: 'integer' } }, ['action']),
       execute: ({ action, url, tab }: { action: 'list' | 'open' | 'use' | 'close'; url?: string; tab?: number }) => p.tabs(action, { url, tab }),
+      toModelOutput: forModel,
+    }),
+    browser_paste: tool({
+      description: 'Paste your clipboard (what you collected with clipboard_add) where the cursor is, with a real paste: a table arrives as cells, so in Google Sheets select the first cell (Name box "A1") and paste the whole table at once; a cell\'s line breaks stay in it. Never retype what is in your clipboard. It uses the user\'s system clipboard.',
+      inputSchema: schema<Record<string, never>>({}),
+      execute: () => p.paste(),
       toModelOutput: forModel,
     }),
     browser_hover: tool({
@@ -497,6 +527,13 @@ export function createAgentRunner(io: AgentIo) {
     },
   });
 
+  /** A server tool called by the page tools themselves (browser_paste reads the clipboard): never through the model. */
+  const callServer = (runId: string, name: string, args: unknown) => new Promise<unknown>((ok, no) => {
+    const callId = `x-${crypto.randomUUID()}`;
+    tools.set(callId, { ok, no });
+    io.send({ type: 'agent-tool', runId, callId, name, args });
+  });
+
   function serverTools(runId: string, specs: Record<string, { description: string; inputSchema: object }>): ToolSet {
     return Object.fromEntries(Object.entries(specs).map(([name, spec]) => [name, tool({
       description: spec.description,
@@ -523,7 +560,7 @@ export function createAgentRunner(io: AgentIo) {
         model: proxy(runId) as never,
         system: String(m.instructions ?? ''),
         messages: [...((m.history as ModelMessage[]) ?? []), { role: 'user', content: String(m.text ?? '') }],
-        tools: Object.fromEntries(Object.entries({ ...browserTools(io, await io.files?.().catch(() => []) ?? [], await io.human?.().catch(() => true) ?? false), ...serverTools(runId, (m.tools ?? {}) as never) }).filter(([name]) => !off.has(name))),
+        tools: Object.fromEntries(Object.entries({ ...browserTools(io, await io.files?.().catch(() => []) ?? [], await io.human?.().catch(() => true) ?? false, (name, args) => callServer(runId, name, args)), ...serverTools(runId, (m.tools ?? {}) as never) }).filter(([name]) => !off.has(name))),
         stopWhen: stepCountIs(Number(m.maxSteps) || 200),
         maxRetries: 1,
         abortSignal: ac.signal,

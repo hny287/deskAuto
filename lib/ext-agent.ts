@@ -29,6 +29,7 @@ type ServerTool = { description?: string; inputSchema?: unknown; execute?: (args
 /** The AI SDK language model (v4): only doStream is used. */
 type Model = { doStream: (o: Record<string, unknown>) => PromiseLike<{ stream: ReadableStream<Record<string, unknown>> }> };
 type Run = {
+  onEnd?: (messages: unknown[]) => void;
   s: Session; shareId: string; userId: string; model: Model; text: string; history: unknown[]; tools: Record<string, ServerTool>;
   providerOptions?: Record<string, unknown>; out: ReadableStreamDefaultController<Chunk>; calls: Map<string, AbortController>; ended: boolean;
 };
@@ -181,6 +182,7 @@ function onAgent(shareId: string, userId: string, m: Msg) {
     }
     case 'agent-end':
       r.s.chromeMessages = [...r.history, { role: 'user', content: r.text }, ...((m.messages as unknown[]) ?? [])].slice(-HISTORY_MAX);
+      try { r.onEnd?.((m.messages as unknown[]) ?? []); } catch { /* memory is best effort: the chat goes on */ }
       end(runId, typeof m.error === 'string' ? m.error : undefined);
       return;
   }
@@ -196,7 +198,7 @@ function install(relay: Relay) {
  * Start a run in the extension that shares the session's tab. Returns the run's chunks for lib/runs.ts; it ends when
  * the extension says so, the tab stops being shared, or the run is stopped (abort).
  */
-export function chromeRun(s: Session, o: { model: Model; instructions: string; text: string; abort: AbortSignal; maxSteps?: number; providerOptions?: Record<string, unknown>; tools?: Record<string, ServerTool>; disabled?: string[] }): ReadableStream<Chunk> {
+export function chromeRun(s: Session, o: { model: Model; instructions: string; text: string; abort: AbortSignal; maxSteps?: number; providerOptions?: Record<string, unknown>; tools?: Record<string, ServerTool>; disabled?: string[]; onEnd?: (messages: unknown[]) => void }): ReadableStream<Chunk> {
   const relay = g.__ext;
   const shareId = s.browserId?.slice(4) ?? '';
   if (!relay || !s.userId) throw new HttpError(409, 'Your Chrome tab is no longer shared.');
@@ -206,7 +208,7 @@ export function chromeRun(s: Session, o: { model: Model; instructions: string; t
   const history = s.chromeMessages ?? [];
   let out!: ReadableStreamDefaultController<Chunk>;
   const stream = new ReadableStream<Chunk>({ start(c) { out = c; } });
-  runs.set(runId, { s, shareId, userId: s.userId, model: o.model, text: o.text, history, tools, providerOptions: o.providerOptions, out, calls: new Map(), ended: false });
+  runs.set(runId, { onEnd: o.onEnd, s, shareId, userId: s.userId, model: o.model, text: o.text, history, tools, providerOptions: o.providerOptions, out, calls: new Map(), ended: false });
   const sent = relay.toShare(s.userId, shareId, {
     type: 'agent-run', runId, sessionId: s.id, instructions: o.instructions, history, text: o.text, maxSteps: o.maxSteps, disabled: o.disabled ?? [],
     tools: Object.fromEntries(Object.entries(tools).map(([name, t]) => [name, { description: t.description ?? '', inputSchema: schemaOf(t) }])),
