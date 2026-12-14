@@ -39,6 +39,9 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
   // Where it runs: a full desktop, or only a Cloudflare headless browser (when CF_* is set up on the server).
   const [kind, setKind] = useState<'desktop' | 'browser'>('desktop');
   const [browserId, setBrowserId] = useState('');
+  // Tabs shared from your own Chrome (the DeskAuto extension): browserId ext:<shareId>.
+  const [tabs, setTabs] = useState<{ id: string; title: string; url: string }[]>([]);
+  const [asking, setAsking] = useState(false);
   const [desktopId, setDesktopId] = useState(HERE); // this server's Docker, or an E2B desktop integration
   // A template's {{blanks}}: one field each; the task is only sent once all are filled in.
   const [vars, setVars] = useState<Record<string, string>>({});
@@ -54,14 +57,28 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
       api<{ presets: Lists['presets']; templates: Lists['templates'] }>('/api/prompts').catch(() => ({ presets: [], templates: [] })),
       api<Lists['models']>('/api/configs').catch(() => []),
       api<Lists['integrations']>('/api/integrations').catch(() => []),
-    ]).then(([profiles, prompts, models, ints]) => {
+      api<typeof tabs>('/api/ext/tabs').catch(() => []),
+    ]).then(([profiles, prompts, models, ints, shared]) => {
+      setTabs(shared);
       setLists({ profiles, presets: prompts.presets, templates: prompts.templates, models, integrations: ints });
       setPreset(prompts.presets.find((p) => p.isDefault)?.id ?? AUTO);
       setIntegrations(ints.filter((i) => i.enabled && i.kind !== 'browser').map((i) => i.id));
-      setBrowserId(ints.find((i) => i.enabled && i.kind === 'browser')?.id ?? '');
+      setBrowserId(ints.find((i) => i.enabled && i.kind === 'browser')?.id ?? shared[0]?.id ?? '');
       setDesktopId(HERE);
     });
   }, [open, defaults?.task, defaults?.profile]);
+
+  /** "Use my Chrome": your browser asks you to allow its current tab (up to 60 s); then it is picked here. */
+  async function askChrome() {
+    setAsking(true);
+    try {
+      const { id } = await api<{ id: string }>('/api/ext/request-share', { method: 'POST' });
+      setTabs(await api<typeof tabs>('/api/ext/tabs').catch(() => []));
+      setBrowserId(id);
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally { setAsking(false); }
+  }
 
   async function start() {
     if (!task.trim() || missing.length) return;
@@ -89,7 +106,8 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
 
   // Cloudflare browsers are integrations too; they are where a browser-only task runs, not tools to pick below.
   const browsers = (lists?.integrations ?? []).filter((i) => i.enabled && i.kind === 'browser');
-  const browserReady = browsers.length > 0;
+  const browserReady = browsers.length > 0 || tabs.length > 0;
+  const inChrome = browserId.startsWith('ext:');
   const desktops = (lists?.integrations ?? []).filter((i) => i.enabled && i.kind === 'desktop');
   const onE2B = kind === 'desktop' && desktopId !== HERE;
   const tools = (lists?.integrations ?? []).filter((i) => i.enabled && i.kind !== 'browser' && i.kind !== 'desktop');
@@ -138,8 +156,8 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
                 <span className="grid gap-0.5"><span className="font-semibold">Desktop</span><span className="text-xs font-normal text-muted-foreground">Full Ubuntu desktop: apps, files, shell and Chrome. Stays open for follow-ups.</span></span>
               </FieldLabel>
               <FieldLabel htmlFor="kind-browser" className={cn('rounded-xl border bg-card p-3', !browserReady && 'opacity-60')}>
-                <RadioGroupItem id="kind-browser" value="browser" disabled={!browserReady} />
-                <span className="grid gap-0.5"><span className="font-semibold">Browser only</span><span className="text-xs font-normal text-muted-foreground">{browserReady ? 'A browser for web tasks (Cloudflare, Browserbase, Browser Use or self-hosted Playwright). Closes when the task is done.' : 'Not set up: add a browser on the Integrations page.'}</span></span>
+                <RadioGroupItem id="kind-browser" value="browser" />
+                <span className="grid gap-0.5"><span className="font-semibold">Browser only</span><span className="text-xs font-normal text-muted-foreground">{browserReady ? 'A browser for web tasks: your own Chrome tab, or Cloudflare, Browserbase, Browser Use or self-hosted Playwright. Closes when the task is done.' : 'Your own Chrome with the DeskAuto extension, or add a browser on the Integrations page.'}</span></span>
               </FieldLabel>
             </RadioGroup>
           </Field>
@@ -156,14 +174,22 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
               <FieldDescription>{onE2B ? 'Runs on E2B: screen and shell, no browser tools and no profiles.' : 'A full desktop container on this server.'}</FieldDescription>
             </Field>
           )}
-          {kind === 'browser' && browsers.length > 1 && (
+          {kind === 'browser' && (
             <Field>
               <FieldLabel>Browser</FieldLabel>
-              <Select value={browserId} onValueChange={setBrowserId}>
-                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-                <SelectContent>{browsers.map((b) => <SelectItem key={b.id} value={b.id}>{b.name}{b.config?.provider ? ` · ${PROVIDER_LABEL[b.config.provider] ?? b.config.provider}` : ''}</SelectItem>)}</SelectContent>
-              </Select>
-              <FieldDescription>Which provider and account this task runs on.</FieldDescription>
+              <div className="flex gap-2">
+                <Select value={browserId} onValueChange={setBrowserId}>
+                  <SelectTrigger className="w-full"><SelectValue placeholder="Pick a browser" /></SelectTrigger>
+                  <SelectContent>
+                    {browsers.map((b) => <SelectItem key={b.id} value={b.id}>{b.name}{b.config?.provider ? ` · ${PROVIDER_LABEL[b.config.provider] ?? b.config.provider}` : ''}</SelectItem>)}
+                    {tabs.map((t) => <SelectItem key={t.id} value={t.id}>Your Chrome: {t.title || t.url}</SelectItem>)}
+                    {!tabs.length && <SelectItem value="ext:none" disabled>Your Chrome</SelectItem>}
+                  </SelectContent>
+                </Select>
+                <Button type="button" variant="outline" onClick={askChrome} disabled={asking}>{asking && <Spinner />}{asking ? 'Waiting for Chrome…' : 'Use my Chrome'}</Button>
+              </div>
+              <FieldDescription>{inChrome ? 'Runs in your own Chrome tab, with your logins. You can stop it from the extension at any time.'
+                : !tabs.length ? 'Click the DeskAuto extension icon on a tab to share it' : 'Which provider and account this task runs on.'}</FieldDescription>
             </Field>
           )}
           <div className="grid gap-4 sm:grid-cols-2">
@@ -221,7 +247,7 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
         </form>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>Cancel</Button>
-          <Button type="submit" form="new-task" size="lg" disabled={busy || !task.trim() || missing.length > 0}>
+          <Button type="submit" form="new-task" size="lg" disabled={busy || !task.trim() || missing.length > 0 || (kind === 'browser' && !browserId)}>
             {busy && <Spinner />}{busy ? 'Starting the desktop…' : 'Start on a new desktop'}
           </Button>
         </DialogFooter>
