@@ -278,3 +278,13 @@ export function linkInPage(url: string): string | null {
   a.setAttribute('data-cua-ref', 'link');
   return 'link';
 }
+
+// Runs in the page: the main text of an article or post (its <article>, or the page's main region), without menus.
+export function articleTextInPage(max: number): { title: string; url: string; text: string; cut: boolean } {
+  const pick = () => {
+    const arts = [...document.querySelectorAll('article')].sort((a, b) => b.innerText.length - a.innerText.length);
+    return arts[0] ?? document.querySelector('main, [role=main]') ?? document.body;
+  };
+  const text = (pick() as HTMLElement).innerText.replace(/\n{3,}/g, '\n\n').trim();
+  return { title: document.title, url: location.href, text: text.slice(0, max), cut: text.length > max };
+}

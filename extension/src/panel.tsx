@@ -2,8 +2,8 @@
 // extension/panel/). It talks to the person's DeskAuto with a scoped 12-hour panel token minted from the extension's key.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Toaster } from 'sonner';
-import { ArrowUp, Circle, ExternalLink, Globe, Hand, LogOut, Minus, MoreHorizontal, Plus, SlidersHorizontal, Square, Unplug } from 'lucide-react';
+import { Toaster, toast } from 'sonner';
+import { ArrowUp, Circle, ExternalLink, FileText, Paperclip, X, Globe, Hand, LogOut, Minus, MoreHorizontal, Plus, SlidersHorizontal, Square, Unplug } from 'lucide-react';
 import { Settings, SettingsSummary, sessionFields, useSettings } from './settings';
 import { DraftView, RecordingView, useRecipeRecorder, type Recording } from './recipe';
 import { Button } from '@/components/ui/button';
@@ -20,7 +20,7 @@ import { shareable } from '../tabs.js';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 declare const chrome: any;
 type State = { address: string; status: 'signed-out' | 'connecting' | 'connected' | 'reconnecting'; error: string;
-  share: { tabId: number; title: string; url: string; shareId?: string } | null; working: boolean; request: { requestId: string; title: string } | null; recording: Recording | null };
+  share: { tabId: number; title: string; url: string; shareId?: string } | null; working: boolean; request: { requestId: string; title: string } | null; recording: Recording | null; files?: { name: string; size: number }[] };
 type Tab = { id: number; url?: string; title?: string; favIconUrl?: string };
 
 const bg = async (m: object) => {
@@ -222,6 +222,19 @@ function Chat({ state, share, onNewChat, onSettings }: { state: State; share: st
   latest.current = settings;
   const c = usePanelChat(share, () => sessionFields(latest.current));
   const rec = useRecipeRecorder(bg);
+  const picker = useRef<HTMLInputElement>(null);
+  /** Files for the agent to upload into a site (browser_upload): read here, kept by the extension in this browser. */
+  async function attach(list: FileList | null) {
+    if (!list?.length) return;
+    const read = (f: File) => new Promise<{ name: string; type: string; data: string }>((ok, no) => {
+      const r = new FileReader();
+      r.onload = () => ok({ name: f.name, type: f.type, data: String(r.result).split(',')[1] ?? '' });
+      r.onerror = () => no(r.error);
+      r.readAsDataURL(f);
+    });
+    try { await bg({ type: 'attach-files', files: await Promise.all([...list].map(read)) }); } catch (e) { toast.error((e as Error).message); }
+    if (picker.current) picker.current.value = '';
+  }
   useEffect(() => { onNewChat(() => void c.newChat()); }, [c, onNewChat]);
   const box = useRef<HTMLTextAreaElement>(null);
   const shared = state.share!;
@@ -250,6 +263,16 @@ function Chat({ state, share, onNewChat, onSettings }: { state: State; share: st
       )}
       <div className="relative grid gap-2 p-3 pt-2">
         {c.waiting && <PendingCard item={c.waiting} title="Needs you" compact />}
+        {!!state.files?.length && (
+          <div className="flex flex-wrap gap-1.5">
+            {state.files.map((f) => (
+              <span key={f.name} className="flex max-w-full items-center gap-1 rounded-full border bg-card px-2 py-0.5 text-xs" title="DeskAuto can upload this into a site for you">
+                <FileText className="size-3 shrink-0" /><span className="truncate">{f.name}</span><span className="text-muted-foreground">{Math.max(1, Math.round(f.size / 1024))} KB</span>
+                <button type="button" aria-label={`Remove ${f.name}`} className="text-muted-foreground hover:text-foreground" onClick={() => void bg({ type: 'remove-file', name: f.name })}><X className="size-3" /></button>
+              </span>
+            ))}
+          </div>
+        )}
         {!c.answering && <SlashSuggest text={c.text} onPick={c.setText} kind="chrome" className="absolute inset-x-3 bottom-full mb-1" />}
         <form className="grid gap-1 rounded-2xl border bg-card p-2 shadow-sm focus-within:ring-3 focus-within:ring-ring/40" onSubmit={(e) => { e.preventDefault(); void c.send(); }}>
           <Textarea ref={box} rows={2} value={c.text} onChange={(e) => c.setText(e.target.value)} disabled={c.running && !c.answering}
@@ -257,6 +280,8 @@ function Chat({ state, share, onNewChat, onSettings }: { state: State; share: st
             placeholder={c.answering ? 'Type your answer…' : c.running ? 'DeskAuto is working…' : 'Reply to DeskAuto… (/ for skills)'}
             className="min-h-0 resize-none border-0 bg-transparent px-1.5 shadow-none focus-visible:ring-0 dark:bg-transparent" />
           <div className="flex items-center gap-2">
+            <input ref={picker} type="file" multiple hidden onChange={(e) => void attach(e.target.files)} />
+            <Button type="button" size="icon-sm" variant="ghost" aria-label="Attach a file" title="Attach a file DeskAuto can upload for you (your CV, a photo). It stays in this browser." onClick={() => picker.current?.click()}><Paperclip /></Button>
             {c.session && <SkillChips sessionId={c.session.id} skills={c.session.skills.filter((n) => n !== c.session!.defaultSkill)} onChange={(skills) => c.setSession({ ...c.session!, skills })} />}
             {c.running && !c.answering
               ? <Button type="button" size="icon-sm" className="ml-auto rounded-full" aria-label="Stop" onClick={() => void c.stop()}><Square className="size-3.5" /></Button>

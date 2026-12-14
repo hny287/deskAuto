@@ -6,8 +6,8 @@
  * Its progress goes back as AI SDK stream parts (lib/ext-agent.ts turns them into the session's steps).
  */
 import { jsonSchema, stepCountIs, streamText, tool, type ModelMessage, type ToolSet } from 'ai';
-import { clickInPage, keyInPage, linkInPage, pageInfo, pointInPage, scrollInPage, targetInPage } from '@/lib/tools/in-page';
-import { createAx } from './ax';
+import { articleTextInPage, clickInPage, keyInPage, linkInPage, pageInfo, pointInPage, scrollInPage, targetInPage } from '@/lib/tools/in-page';
+import { createAx, type Mouse } from './ax';
 
 type Msg = Record<string, unknown> & { type: string };
 export type AgentIo = {
@@ -19,10 +19,13 @@ export type AgentIo = {
   detach: () => Promise<void>;
   /** Browser tools turned off in this browser's settings (src/settings.tsx). */
   toolsOff?: () => Promise<string[]>;
+  /** Files the person attached in the side panel, for browser_upload (they stay in the browser). */
+  files?: () => Promise<{ name: string; type: string; data: string }[]>;
 };
 
 const STEP_MS = 10_000;
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 
 /** Never wait forever on the page: a command it does not answer fails with a clear message. */
 function timed<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
@@ -109,7 +112,45 @@ function page(io: AgentIo) {
       const hits = lines.map((l) => ({ l, score: words.filter((w) => l.toLowerCase().includes(w)).length })).filter((x) => x.score).sort((a, b) => b.score - a.score).slice(0, 20);
       return { matches: hits.length ? hits.map((x) => x.l).join('\n') : 'Nothing matches: try other words, or browser_read.' };
     },
-    click: async (ref: string) => after(await ax.click(idOf(ref))),
+    click: async (ref: string, m: Mouse = {}) => after(await ax.click(idOf(ref), m)),
+    /** Hover: over an element by id, or a point of the latest screenshot. */
+    async hover(target: { ref?: string | number; x?: number; y?: number }) {
+      if (target.ref !== undefined) return after(await ax.hover(idOf(target.ref)));
+      const x = toPage(target.x ?? 0), y = toPage(target.y ?? 0);
+      return around(`hover at ${target.x},${target.y}`, async () => { await run(pointInPage, { x, y }, 3_000).catch(() => {}); await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); });
+    },
+    /** Drag from one element or point to another (sliders, reordering lists, drag-and-drop uploads). */
+    async drag(from: { ref?: string | number; x?: number; y?: number }, to: { ref?: string | number; x?: number; y?: number }) {
+      if (!(await visible())) return { line: '[failed] The tab is not on screen, so a drag cannot reach it: ask the user to bring the tab to the front.' };
+      const at = async (t: { ref?: string | number; x?: number; y?: number }) => (t.ref !== undefined ? ax.pointOf(idOf(t.ref)) : { x: toPage(t.x ?? 0), y: toPage(t.y ?? 0) });
+      const a = await at(from), b = await at(to);
+      return around('drag', async () => {
+        await run(pointInPage, a, 3_000).catch(() => {});
+        await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: a.x, y: a.y });
+        await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: a.x, y: a.y, button: 'left', clickCount: 1 });
+        for (let i = 1; i <= 10; i++) await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: a.x + ((b.x - a.x) * i) / 10, y: a.y + ((b.y - a.y) * i) / 10, button: 'left', buttons: 1 });
+        await run(pointInPage, b, 3_000).catch(() => {});
+        await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: b.x, y: b.y, button: 'left', clickCount: 1 });
+      });
+    },
+    scrollTo: async (ref: string | number) => after(await ax.scrollTo(idOf(ref))),
+    async wait(seconds: number) {
+      await sleep(Math.min(30, Math.max(1, seconds)) * 1000);
+      ax.acted();
+      return after(`[ok] waited ${seconds} s`);
+    },
+    /** The main text of an article or post, without menus: for reading long pages. */
+    text: (max = 20_000) => run(articleTextInPage, max),
+    /** Files into a file field: attached in the side panel (by name), or on the person's computer (by full path). */
+    async upload(ref: string | number, names: string[] = [], paths: string[] = []) {
+      const id = idOf(ref);
+      if (paths.length) return after(await ax.uploadPaths(id, paths));
+      const all = (await io.files?.()) ?? [];
+      const files = names.map((n) => all.find((f) => f.name === n));
+      const missing = names.filter((_, i) => !files[i]);
+      if (!names.length || missing.length) return { line: `[failed] ${missing.length ? `No attached file named ${missing.map((m) => `"${m}"`).join(', ')}.` : 'Say which file.'} Attached: ${all.map((f) => f.name).join(', ') || 'none'}. Ask the user to attach it with the paperclip in the DeskAuto panel, or for its full path on their computer.` };
+      return after(await ax.upload(id, files as { name: string; type: string; data: string }[]));
+    },
     fill: async (ref: string, text: string, submit?: boolean) => after(await ax.type(idOf(ref), text, !!submit)),
     /** Several actions in one step, in order; stops at the first that fails or leaves the page. */
     async many(actions: Action[]) {
@@ -128,14 +169,12 @@ function page(io: AgentIo) {
       return after(lines.join('\n'));
     },
     /** Click a point of the screenshot (CSS pixels): for pages drawn on a canvas, like the cells of Google Sheets or a Docs page. */
-    async clickAt(px: number, py: number) {
+    async clickAt(px: number, py: number, m: Mouse = {}) {
       if (!(await visible())) return { line: '[failed] The tab is not on screen, so a click at a point cannot reach it: ask the user to bring the tab to the front.' };
       const x = toPage(px), y = toPage(py);
       return around(`click at ${Math.round(px)},${Math.round(py)}`, async () => {
         await run(pointInPage, { x, y }, 3_000).catch(() => {});
-        for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
-          await cdp('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1 });
-        }
+        await ax.mouse(x, y, m);
       });
     },
     /** Type where the cursor is (after a click): Tab and Enter as keys, so a spreadsheet moves to the next cell and row. */
@@ -174,6 +213,14 @@ function page(io: AgentIo) {
       const settled = await ax.settle(800, 80, Date.now());
       return after(`[ok] open ${full}${link ? ' (clicked the link to it on the page)' : ''} -> ${ax.change(before, settled.probe)}`);
     },
+    /** A close-up of part of the latest screenshot (its pixels): small text, dense tables. */
+    async zoom(r: { x: number; y: number; width: number; height: number }) {
+      const i = await run(pageInfo);
+      const clip = { x: toPage(r.x), y: toPage(r.y), width: Math.max(8, toPage(r.width)), height: Math.max(8, toPage(r.height)) };
+      const fit = Math.min(4, 1280 / clip.width, 800 / clip.height); // larger than the page shows it, up to 4x
+      const shot = await timed(io.cdp('Page.captureScreenshot', { format: 'jpeg', quality: 80, clip: { ...clip, scale: fit / i.dpr } }), STEP_MS, 'the close-up');
+      return { __workspaceMedia: true as const, text: `A close-up of ${r.x},${r.y} ${r.width}×${r.height} of the last screenshot, enlarged. Its positions are not for browser_click_at: use the full screenshot's.`, mediaType: 'image/jpeg', data: String(shot.data) };
+    },
     async screenshot() {
       const i = await run(pageInfo);
       // at most 1280×800 (a Mac's 2x screen counted as CSS pixels): browser_click_at maps the picture's positions back
@@ -195,8 +242,13 @@ const forModel = ({ output }: { output: unknown }) => {
 
 const schema = <T,>(properties: Record<string, object>, required: string[] = []) => jsonSchema<T>({ type: 'object', properties, required, additionalProperties: false } as never);
 const ID = { type: ['string', 'integer'], description: 'The id in brackets from the page state, e.g. 1400 for [1400]' };
+const MOUSE = {
+  button: { type: 'string', enum: ['left', 'right'], description: 'right opens a context menu' },
+  clicks: { type: 'integer', enum: [1, 2, 3], description: '2 double-clicks (select a word, open an item), 3 triple-clicks (select a line or cell)' },
+};
+const AT = { type: 'object', additionalProperties: false, description: 'An element by id, or a point of the latest screenshot', properties: { ref: ID, x: { type: 'number', minimum: 0 }, y: { type: 'number', minimum: 0 } } };
 
-function browserTools(io: AgentIo): ToolSet {
+function browserTools(io: AgentIo, attached: { name: string; type: string; data: string }[] = []): ToolSet {
   const p = page(io);
   return inOrder({
     browser_read: tool({
@@ -212,8 +264,8 @@ function browserTools(io: AgentIo): ToolSet {
     }),
     browser_click: tool({
       description: 'Click a control by its id from the page state. Answers what happened (navigated / page changed / no change) and the page now. If something covers it, it says what: close that first.',
-      inputSchema: schema<{ ref: string | number }>({ ref: ID }, ['ref']),
-      execute: ({ ref }: { ref: string | number }) => p.click(String(ref)),
+      inputSchema: schema<{ ref: string | number; button?: 'left' | 'right'; clicks?: 1 | 2 | 3 }>({ ref: ID, ...MOUSE }, ['ref']),
+      execute: ({ ref, button, clicks }: { ref: string | number; button?: 'left' | 'right'; clicks?: 1 | 2 | 3 }) => p.click(String(ref), { button, clicks }),
       toModelOutput: forModel,
     }),
     browser_fill: tool({
@@ -236,8 +288,8 @@ function browserTools(io: AgentIo): ToolSet {
     }),
     browser_click_at: tool({
       description: 'Click a point on the page, in pixels of the latest browser_screenshot (x from the left, y from the top). For pages drawn on a canvas with no control to click, like a cell in Google Sheets or the page of a Google Doc. Prefer browser_click with an id when there is one.',
-      inputSchema: schema<{ x: number; y: number }>({ x: { type: 'number', minimum: 0 }, y: { type: 'number', minimum: 0 } }, ['x', 'y']),
-      execute: ({ x, y }: { x: number; y: number }) => p.clickAt(x, y),
+      inputSchema: schema<{ x: number; y: number; button?: 'left' | 'right'; clicks?: 1 | 2 | 3 }>({ x: { type: 'number', minimum: 0 }, y: { type: 'number', minimum: 0 }, ...MOUSE }, ['x', 'y']),
+      execute: ({ x, y, button, clicks }: { x: number; y: number; button?: 'left' | 'right'; clicks?: 1 | 2 | 3 }) => p.clickAt(x, y, { button, clicks }),
       toModelOutput: forModel,
     }),
     browser_type: tool({
@@ -253,9 +305,38 @@ function browserTools(io: AgentIo): ToolSet {
       toModelOutput: forModel,
     }),
     browser_scroll: tool({
-      description: 'Scroll the page up or down by about one screen; answers with the page now.',
-      inputSchema: schema<{ direction: 'up' | 'down' }>({ direction: { type: 'string', enum: ['up', 'down'] } }, ['direction']),
-      execute: ({ direction }: { direction: 'up' | 'down' }) => p.scroll(direction === 'down'),
+      description: 'Scroll the page up or down by about one screen, or bring an element into view (to: its id). Answers with the page now.',
+      inputSchema: schema<{ direction?: 'up' | 'down'; to?: string | number }>({ direction: { type: 'string', enum: ['up', 'down'] }, to: ID }),
+      execute: ({ direction, to }: { direction?: 'up' | 'down'; to?: string | number }) => (to !== undefined ? p.scrollTo(to) : p.scroll(direction !== 'up')),
+      toModelOutput: forModel,
+    }),
+    browser_hover: tool({
+      description: 'Move the pointer over an element (by id) or a point of the latest screenshot: for menus and tooltips that open on hover.',
+      inputSchema: schema<{ ref?: string | number; x?: number; y?: number }>(AT.properties),
+      execute: (t: { ref?: string | number; x?: number; y?: number }) => p.hover(t),
+      toModelOutput: forModel,
+    }),
+    browser_drag: tool({
+      description: 'Drag from one element or point to another: sliders, reordering a list, dropping onto a target.',
+      inputSchema: schema<{ from: { ref?: string | number; x?: number; y?: number }; to: { ref?: string | number; x?: number; y?: number } }>({ from: AT, to: AT }, ['from', 'to']),
+      execute: ({ from, to }) => p.drag(from, to),
+      toModelOutput: forModel,
+    }),
+    browser_wait: tool({
+      description: 'Wait for the page (something loading, a process finishing), 1 to 30 seconds, then look again. Actions already wait for the page to settle: use this only when the page says to wait.',
+      inputSchema: schema<{ seconds: number }>({ seconds: { type: 'number', minimum: 1, maximum: 30 } }, ['seconds']),
+      execute: ({ seconds }: { seconds: number }) => p.wait(seconds),
+      toModelOutput: forModel,
+    }),
+    browser_text: tool({
+      description: 'The main text of an article, post or document on the page, without menus: faster than the page state for reading long pages.',
+      inputSchema: schema<{ max?: number }>({ max: { type: 'integer', minimum: 1000, maximum: 100_000 } }),
+      execute: ({ max }: { max?: number }) => p.text(max),
+    }),
+    browser_upload: tool({
+      description: `Put files into a file field (its id: a "file" line in the page state, maybe "(hidden)" behind a styled Upload button). ${attached.length ? `Files the user attached in the DeskAuto panel: ${attached.map((f) => `"${f.name}" (${Math.round((f.data.length * 3) / 4 / 1024)} KB)`).join(', ')}.` : 'The user has attached no files: ask them to attach one with the paperclip in the DeskAuto panel, or for its full path on their computer.'} Give files (attached names) or paths (full paths on the user's computer).`,
+      inputSchema: schema<{ ref: string | number; files?: string[]; paths?: string[] }>({ ref: ID, files: { type: 'array', items: { type: 'string' } }, paths: { type: 'array', items: { type: 'string' } } }, ['ref']),
+      execute: ({ ref, files, paths }: { ref: string | number; files?: string[]; paths?: string[] }) => p.upload(ref, files, paths),
       toModelOutput: forModel,
     }),
     browser_open: tool({
@@ -265,9 +346,9 @@ function browserTools(io: AgentIo): ToolSet {
       toModelOutput: forModel,
     }),
     browser_screenshot: tool({
-      description: 'See the page as an image (layout, images, charts, canvas apps, anything the page state misses).',
-      inputSchema: schema<Record<string, never>>({}),
-      execute: () => p.screenshot(),
+      description: 'See the page as an image (layout, images, charts, canvas apps, anything the page state misses). With region (pixels of the latest screenshot), a close-up of that part: small text, dense tables.',
+      inputSchema: schema<{ region?: { x: number; y: number; width: number; height: number } }>({ region: { type: 'object', additionalProperties: false, required: ['x', 'y', 'width', 'height'], properties: { x: { type: 'number', minimum: 0 }, y: { type: 'number', minimum: 0 }, width: { type: 'number', minimum: 8 }, height: { type: 'number', minimum: 8 } } } }),
+      execute: ({ region }: { region?: { x: number; y: number; width: number; height: number } }) => (region ? p.zoom(region) : p.screenshot()),
       toModelOutput: ({ output }) => {
         const o = output as { text: string; data: string; mediaType: string };
         return { type: 'content', value: [{ type: 'text', text: o.text }, { type: 'image-data', data: o.data, mediaType: o.mediaType }] };
@@ -343,7 +424,7 @@ export function createAgentRunner(io: AgentIo) {
         model: proxy(runId) as never,
         system: String(m.instructions ?? ''),
         messages: [...((m.history as ModelMessage[]) ?? []), { role: 'user', content: String(m.text ?? '') }],
-        tools: Object.fromEntries(Object.entries({ ...browserTools(io), ...serverTools(runId, (m.tools ?? {}) as never) }).filter(([name]) => !off.has(name))),
+        tools: Object.fromEntries(Object.entries({ ...browserTools(io, await io.files?.().catch(() => []) ?? []), ...serverTools(runId, (m.tools ?? {}) as never) }).filter(([name]) => !off.has(name))),
         stopWhen: stepCountIs(Number(m.maxSteps) || 200),
         maxRetries: 1,
         abortSignal: ac.signal,

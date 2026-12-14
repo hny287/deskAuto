@@ -127,6 +127,12 @@ const MOVED_JS = 'function(){const e=this.nodeType===1?this:this.parentElement;l
 const ACTIVE_VALUE_JS = `() => { let a = document.activeElement; while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
   return a ? (a.isContentEditable ? a.innerText : (a.value ?? '')) : ''; }`;
 const VALUE_JS = "function(){const e=this.nodeType===1?this:this.parentElement;return e.isContentEditable?e.innerText:(e.value??'');}";
+// DeskAuto: put files the person attached in the side panel into a file field (bytes, as base64), as a site expects.
+const SET_FILES_JS = "function(files){const e=this.nodeType===1?this:this.parentElement;"
+  + "if(!(e instanceof HTMLInputElement)||e.type!=='file')throw Error('not a file field: use the field that takes files (it may be hidden: look for [id] file in the page state)');"
+  + "const dt=new DataTransfer();for(const f of files){const b=Uint8Array.from(atob(f.data),c=>c.charCodeAt(0));dt.items.add(new File([b],f.name,{type:f.type||'application/octet-stream'}));}"
+  + "if(!e.multiple&&files.length>1)throw Error('this field takes one file');"
+  + "e.files=dt.files;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return e.files.length;}";
 // DeskAuto: for a tab that is not on screen (Chrome waits for a drawn frame before real input), act from inside the page.
 const INPAGE_CLICK_JS = "function(){const e=this.nodeType===1?this:this.parentElement;e.scrollIntoView({block:'center'});e.focus?.();"
   + "for(const t of ['pointerdown','mousedown','pointerup','mouseup'])e.dispatchEvent(new (t.startsWith('pointer')?PointerEvent:MouseEvent)(t,{bubbles:true,cancelable:true,view:window}));e.click();}";
@@ -146,6 +152,8 @@ const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export type Ax = ReturnType<typeof createAx>;
+export type Mouse = { button?: 'left' | 'right' | 'middle'; clicks?: 1 | 2 | 3 };
+const MOUSE_WORDS = (m: Mouse) => `${m.button === 'right' ? 'right-' : m.button === 'middle' ? 'middle-' : ''}${m.clicks === 2 ? 'double-' : m.clicks === 3 ? 'triple-' : ''}click`;
 
 /** cdp: a DevTools command on the shared tab, with a time limit. point: the agent's cursor glides to x, y (best effort). */
 export function createAx(cdp: Cdp, o: { point?: (x: number, y: number) => Promise<void> } = {}) {
@@ -291,6 +299,22 @@ export function createAx(cdp: Cdp, o: { point?: (x: number, y: number) => Promis
       flush();
       if (frame.url && lines.length > start) lines.splice(start, 0, `--- frame ${frame.url} ---`);
     }
+    // Styled uploaders hide their file input, which drops it from the AX tree; its id still works for uploads.
+    try {
+      const { root } = await cdp('DOM.getDocument', { depth: 0 }) as { root: { nodeId: number } };
+      const { nodeIds } = await cdp('DOM.querySelectorAll', { nodeId: root.nodeId, selector: 'input[type=file]' }) as { nodeIds: number[] };
+      const hidden: string[] = [];
+      for (const nodeId of nodeIds.slice(0, 20)) {
+        const { node } = await cdp('DOM.describeNode', { nodeId }) as { node: { backendNodeId: number; attributes?: string[] } };
+        if (last.has(node.backendNodeId)) continue;
+        const a = node.attributes ?? [];
+        const at = (k: string) => { for (let i = 0; i < a.length; i += 2) if (a[i] === k) return a[i + 1]; return undefined; };
+        const name = at('aria-label') ?? at('name') ?? at('id') ?? '';
+        last.set(node.backendNodeId, ['file', name]);
+        hidden.push(`[${node.backendNodeId}] file "${name}" (hidden)`);
+      }
+      lines.unshift(...hidden);
+    } catch { /* no DOM access: the visible file fields are listed anyway */ }
     const header = `[state] ${info.title} | ${info.url}`;
     const fit = (src: string[], budget: number) => { let size = 0; for (let i = 0; i < src.length; i++) { size += src[i].length + 1; if (size > budget) return i; } return src.length; };
     let body = lines.length ? lines : ['(nothing in the accessibility tree: the page is blank, or a popup hides it; take a screenshot to see it)'];
@@ -337,12 +361,16 @@ export function createAx(cdp: Cdp, o: { point?: (x: number, y: number) => Promis
   }
 
   let haloHidden = false;
-  async function mouse(x: number, y: number) {
+  /** button and clicks: a right-click, or a double or triple click (selecting a word or a whole line or cell). */
+  async function mouse(x: number, y: number, m: Mouse = {}) {
+    const button = m.button ?? 'left', clicks = m.clicks ?? 1;
     try {
       await o.point?.(x, y).catch(() => {});
       await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
-      await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
-      await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+      for (let n = 1; n <= clicks; n++) {
+        await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, clickCount: n });
+        await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, clickCount: n });
+      }
     } finally {
       if (haloHidden) { haloHidden = false; await evaluate(HALO('')).catch(() => {}); }
     }
@@ -372,12 +400,38 @@ export function createAx(cdp: Cdp, o: { point?: (x: number, y: number) => Promis
 
   return {
     state, settle, describe,
-    click: (id: number) => act('click', id, async () => {
-      if (!(await visible())) { await onNode(id, INPAGE_CLICK_JS); return ' (from inside the page: the tab is not on screen)'; }
+    click: (id: number, m: Mouse = {}) => act(MOUSE_WORDS(m), id, async () => {
+      if (!(await visible())) {
+        if (m.button && m.button !== 'left' || (m.clicks ?? 1) > 1) throw new Error('the tab is not on screen: only a plain click works there; ask the user to bring the tab to the front');
+        await onNode(id, INPAGE_CLICK_JS);
+        return ' (from inside the page: the tab is not on screen)';
+      }
       const p = await point(id);
-      await mouse(p.x, p.y);
+      await mouse(p.x, p.y, m);
       return '';
     }),
+    /** Move the pointer over an element (menus and tooltips that open on hover). */
+    hover: (id: number) => act('hover', id, async () => {
+      const p = await point(id);
+      await o.point?.(p.x, p.y).catch(() => {});
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y });
+      return '';
+    }),
+    /** Files the person attached in the side panel, into a file field. */
+    upload: (id: number, files: { name: string; type: string; data: string }[]) => act('upload', id, async () => {
+      await onNode<number>(id, SET_FILES_JS, files);
+      return ` ${files.map((f) => f.name).join(', ')}`;
+    }),
+    /** Files on the person's computer, by path, into a file field. */
+    uploadPaths: (id: number, paths: string[]) => act('upload', id, async () => {
+      await cdp('DOM.setFileInputFiles', { backendNodeId: id, files: paths });
+      return ` ${paths.join(', ')}`;
+    }),
+    /** Scroll an element into view (long lists, lazy-loaded pages). */
+    scrollTo: (id: number) => act('scroll to', id, async () => { await cdp('DOM.scrollIntoViewIfNeeded', { backendNodeId: id }); await onNode(id, CENTER_JS).catch(() => {}); return ''; }),
+    /** Where an element can be grabbed (its center, unobstructed): for drags. */
+    pointOf: (id: number) => point(id),
+    mouse,
     type: (id: number, text: string, enter = false) => act('type', id, async () => {
       const kind = await onNode<{ tag: string; type: string }>(id, KIND_JS);
       if (kind.tag === 'SELECT') return ` = ${quote(await onNode<string>(id, SELECT_JS, text))}`;

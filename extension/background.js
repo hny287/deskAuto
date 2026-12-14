@@ -26,6 +26,10 @@ const st = {
   request: null, // { requestId, tabId, title }
   recording: null, // { url, steps: [{ kind, ... }] } while the person records a recipe in the shared tab
 };
+// Files the person attached in the side panel, for the agent's browser_upload: kept in this browser only, never sent
+// to the server. [{ name, type, data (base64) }]
+let files = [];
+const MAX_FILES = 5, MAX_FILE_BYTES = 10 * 1024 * 1024;
 let ws = null;
 let pinger = null;
 let backoff = 1000;
@@ -38,7 +42,7 @@ let inbox = Promise.resolve();
 let overlay = null; // { scriptId, beat } while the halo is shown
 let groupId = null; // the DeskAuto tab group we made for the shared tab // server messages run one at a time: a detach must never overtake the attach before it
 
-const view = () => ({ address: st.address, status: st.status, error: st.error, share: st.share, working: st.working, request: st.request && { requestId: st.request.requestId, title: st.request.title }, recording: st.recording });
+const view = () => ({ address: st.address, status: st.status, error: st.error, share: st.share, working: st.working, request: st.request && { requestId: st.request.requestId, title: st.request.title }, recording: st.recording, files: files.map((f) => ({ name: f.name, size: Math.round((f.data.length * 3) / 4) })) });
 const publish = () => chrome.runtime.sendMessage({ type: 'state', state: view() }).catch(() => {}); // no panel open is fine
 const send = (m) => { if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); };
 
@@ -64,6 +68,7 @@ const agent = createAgentRunner({
   attach: async () => { if (!(await attach())) throw new Error(st.error || 'DeskAuto could not attach to your tab.'); },
   detach: () => dropDebugger(),
   toolsOff: async () => (await chrome.storage.local.get('settings')).settings?.browserToolsOff ?? [],
+  files: async () => files,
 });
 
 // ---- the socket ----
@@ -409,6 +414,17 @@ chrome.runtime.onMessage.addListener((m, _sender, reply) => {
       case 'share': return { shareId: await share(m.tabId) };
       case 'stop': await stopRecording(); await unshare(); return view();
       case 'record-start': await startRecording(); return view();
+      case 'attach-files': {
+        for (const f of m.files ?? []) {
+          if (typeof f?.name !== 'string' || typeof f?.data !== 'string') continue;
+          if ((f.data.length * 3) / 4 > MAX_FILE_BYTES) throw new Error(`${f.name} is over 10 MB.`);
+          files = [...files.filter((x) => x.name !== f.name), { name: f.name, type: String(f.type ?? ''), data: f.data }];
+        }
+        if (files.length > MAX_FILES) { files = files.slice(-MAX_FILES); }
+        publish();
+        return view();
+      }
+      case 'remove-file': files = files.filter((f) => f.name !== m.name); publish(); return view();
       case 'record-stop': return { recorded: await stopRecording() };
       case 'answer-request': await answerRequest(!!m.allow); return view();
     }
@@ -433,7 +449,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 // For DevTools on this worker (and the end-to-end check): the same actions the panel sends. Not reachable from pages.
-globalThis.deskauto = { state: view, share, stop: unshare, answerRequest, startRecording, stopRecording };
+globalThis.deskauto = { state: view, share, stop: unshare, answerRequest, startRecording, stopRecording, setFiles: (f) => { files = f; publish(); } };
 
 // On start (and after Chrome stops an idle worker): reconnect, and re-share the tab that was shared.
 void (async () => {
