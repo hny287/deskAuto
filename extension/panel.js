@@ -1,11 +1,11 @@
 // The side panel: connect, share this tab, and run / follow / answer / stop a task from the browser.
 // Tasks go through DeskAuto's MCP tools (mcp.js), so they show up in the dashboard too.
 import { mcpCall } from './mcp.js';
+import { shareable } from './tabs.js';
 
 const $ = (id) => document.getElementById(id);
 const POLL_MS = 2000; // ponytail: polling while a task runs; push over the extension socket if it ever feels slow
 const DONE = new Set(['idle', 'error', 'stopped']);
-const NOT_SHAREABLE = /^(chrome|chrome-extension|chrome-untrusted|devtools|edge|view-source|about):|^https:\/\/(chromewebstore\.google\.com|chrome\.google\.com\/webstore)/;
 let state = null;
 let task = null; // { id, url }
 let poll = null;
@@ -36,12 +36,12 @@ async function render() {
   show('sharing', !!s.share);
   $('sharing').textContent = s.share ? `Sharing: ${s.share.title || s.share.url}${here ? '' : ' (another tab)'}` : '';
   show('working', !!s.working && here);
-  const can = tab && !NOT_SHAREABLE.test(tab.url ?? '');
+  const can = tab && shareable(tab.url, s.address);
   $('share').disabled = !can || s.status !== 'connected' || here;
   show('share', !here);
   show('stop', !!s.share);
   show('why', !can);
-  $('why').textContent = can ? '' : 'Chrome does not let extensions control this page.';
+  $('why').textContent = can ? '' : 'This tab cannot be shared: a Chrome page, or DeskAuto itself.';
   show('run', s.status === 'connected' && !!can && !task);
   show('request', !!s.request);
   $('request-text').textContent = s.request ? `DeskAuto wants to use this tab: ${s.request.title}.` : '';

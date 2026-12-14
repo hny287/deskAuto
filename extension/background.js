@@ -9,10 +9,10 @@
  * The side panel (panel.js) reads state from here and calls DeskAuto's MCP tools itself.
  */
 import { createRouter } from './router.js';
+import { pickRequestTab, shareable } from './tabs.js';
 
 const PING_MS = 20_000;
 const REQUEST_MS = 60_000;
-const NOT_SHAREABLE = /^(chrome|chrome-extension|chrome-untrusted|devtools|edge|view-source|about):|^https:\/\/(chromewebstore\.google\.com|chrome\.google\.com\/webstore)/;
 
 const st = {
   address: '', key: '',
@@ -30,11 +30,11 @@ let router = null;
 let queue = [];
 let detaching = false;
 let shareWaiters = [];
+let inbox = Promise.resolve(); // server messages run one at a time: a detach must never overtake the attach before it
 
 const view = () => ({ address: st.address, status: st.status, error: st.error, share: st.share, working: st.working, request: st.request && { requestId: st.request.requestId, title: st.request.title } });
 const publish = () => chrome.runtime.sendMessage({ type: 'state', state: view() }).catch(() => {}); // no panel open is fine
 const send = (m) => { if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); };
-export const shareable = (url) => !!url && !NOT_SHAREABLE.test(url);
 
 // ---- the socket ----
 
@@ -49,7 +49,11 @@ function connect() {
     sock.send(JSON.stringify({ type: 'hello', key: st.key, version: chrome.runtime.getManifest().version }));
     pinger = setInterval(() => send({ type: 'ping' }), PING_MS);
   };
-  sock.onmessage = (e) => { try { void onServer(JSON.parse(e.data)); } catch { /* not JSON */ } };
+  sock.onmessage = (e) => {
+    let m;
+    try { m = JSON.parse(e.data); } catch { return; }
+    inbox = inbox.then(() => onServer(m)).catch(() => {});
+  };
   sock.onclose = (e) => {
     if (ws !== sock) return;
     ws = null;
@@ -95,7 +99,7 @@ async function onServer(m) {
 /** Share a tab (from the panel, or after Allow). Resolves with its shareId once the server has it. */
 async function share(tabId, requestId) {
   const tab = await chrome.tabs.get(tabId);
-  if (!shareable(tab.url)) throw new Error('Chrome does not let extensions control this page.');
+  if (!shareable(tab.url, st.address)) throw new Error('This tab cannot be shared (a Chrome page, or DeskAuto itself).');
   if (st.status !== 'connected') throw new Error('Not connected to DeskAuto.');
   if (st.share?.tabId === tabId && st.share.shareId && !requestId) return st.share.shareId;
   if (st.share) await dropDebugger();
@@ -174,8 +178,9 @@ chrome.tabs.onUpdated.addListener((tabId, change) => {
 // ---- "Use my Chrome" from the dashboard: only Allow here shares ----
 
 async function askToShare(requestId) {
-  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-  if (!tab?.id || !shareable(tab.url) || st.request) return send({ type: 'share-answer', requestId, allowed: false });
+  // The person clicked "Use my Chrome" in DeskAuto: offer the tab they were on before, never DeskAuto itself.
+  const tab = pickRequestTab(await chrome.tabs.query({ lastFocusedWindow: true }), st.address);
+  if (!tab || st.request) return send({ type: 'share-answer', requestId, allowed: false });
   st.request = { requestId, tabId: tab.id, title: tab.title || tab.url, timer: setTimeout(() => void answerRequest(false), REQUEST_MS) };
   chrome.notifications.create(requestId, {
     type: 'basic', iconUrl: 'icon.png', title: 'DeskAuto', requireInteraction: true,
@@ -240,6 +245,11 @@ chrome.runtime.onMessage.addListener((m, _sender, reply) => {
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 
+// Chrome stops an idle worker after about 30 s, and its timers with it: while signed in but not connected (a long
+// outage), this alarm wakes it to try again.
+chrome.alarms.create('reconnect', { periodInMinutes: 0.5 });
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'reconnect' && st.key && !ws) connect(); });
+
 // A key saved by sign-in (or by hand in DevTools) takes effect at once.
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local' || !changes.key?.newValue || changes.key.newValue === st.key) return;
@@ -258,7 +268,7 @@ void (async () => {
   Object.assign(st, { address, key });
   if (saved?.tabId) {
     const tab = await chrome.tabs.get(saved.tabId).catch(() => null);
-    if (tab && shareable(tab.url)) st.share = { tabId: tab.id, title: tab.title ?? '', url: tab.url ?? '' };
+    if (tab && shareable(tab.url, address)) st.share = { tabId: tab.id, title: tab.title ?? '', url: tab.url ?? '' };
   }
   connect();
 })();

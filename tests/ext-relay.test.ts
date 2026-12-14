@@ -33,7 +33,7 @@ beforeAll(async () => {
   server = createServer((_req, res) => res.writeHead(404).end());
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   port = (server.address() as { port: number }).port;
-  relay = createExtRelay({ userForKey: async (k: string) => users[k] ?? null, port, requestMs: 300 });
+  relay = createExtRelay({ userForKey: async (k: string) => { if (k === 'dka_boom') throw new Error('db down'); return users[k] ?? null; }, port, requestMs: 300 });
   server.on('upgrade', (req, socket, head) => { if (!relay.upgrade(req, socket, head)) socket.destroy(); });
 });
 afterEach(() => { for (const o of open.splice(0)) o.close(); });
@@ -114,7 +114,13 @@ describe('the extension socket', () => {
     await new Promise((r) => setTimeout(r, 20));
     relay.sweep(Date.now() + 11_000);
     await until(() => quiet.st.closed !== 0);
-    expect(quiet.st.closed).toBe(4401);
+    expect(quiet.st.closed).toBe(4400); // not 4401: the extension keeps its key and tries again
+  });
+
+  it('a key lookup that fails (database down, server still starting) says try again, not signed out', async () => {
+    const e = fakeExtension('dka_boom');
+    await until(() => e.st.closed !== 0);
+    expect(e.st.closed).toBe(1013);
   });
 
   it('a signed-in socket with no share stays open and lists nothing', async () => {
@@ -158,6 +164,37 @@ describe('the extension socket', () => {
     const id = await e.share();
     expect(() => relay.connect('u2', id)).toThrow(expect.objectContaining({ status: 404, message: 'That Chrome tab is no longer shared.' }));
     expect(() => relay.connect('u1', 'nope')).toThrow(expect.objectContaining({ status: 404 }));
+  });
+
+  const upgradeTo = (url: string, headers: Record<string, string> = {}) => {
+    let written = '';
+    const socket = { write: (x: string) => { written += x; }, destroy: () => {}, end: (x?: string) => { written += x ?? ''; } };
+    relay.upgrade({ url, headers, socket: { remoteAddress: '127.0.0.1', localAddress: '127.0.0.1' } } as never, socket as never, Buffer.alloc(0));
+    return written;
+  };
+
+  it('the CDP endpoint refuses anything that came through a proxy (nginx connects from 127.0.0.1 too)', async () => {
+    const e = fakeExtension('dka_good');
+    await e.ready();
+    const id = await e.share();
+    const url = new URL(relay.connect('u1', id)).pathname;
+    expect(upgradeTo(url, { 'x-forwarded-for': '203.0.113.9' })).toContain('403');
+    expect(upgradeTo(url, { 'x-real-ip': '203.0.113.9' })).toContain('403');
+  });
+
+  it('a CDP secret expires after 30 s, and when its share ends', async () => {
+    const e = fakeExtension('dka_good');
+    await e.ready();
+    const id = await e.share();
+    const old = new URL(relay.connect('u1', id)).pathname;
+    relay.sweep(Date.now() + 31_000);
+    expect(upgradeTo(old)).toContain('404');
+    const next = new URL(relay.connect('u1', id)).pathname;
+    e.send({ type: 'unshare', reason: 'taken-back' });
+    await until(() => relay.tabs('u1').length === 0);
+    const id2 = await e.share();
+    expect(id2).not.toBe(id);
+    expect(upgradeTo(next)).toContain('404');
   });
 
   it('the CDP endpoint refuses connections from other machines', () => {

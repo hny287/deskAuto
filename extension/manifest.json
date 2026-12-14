@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "description": "Let your self-hosted DeskAuto agent work in a Chrome tab you share, with your logins. You can take it back at any time.",
   "minimum_chrome_version": "125",
-  "permissions": ["debugger", "identity", "storage", "tabs", "sidePanel", "notifications"],
+  "permissions": ["debugger", "identity", "storage", "tabs", "sidePanel", "notifications", "alarms"],
   "optional_host_permissions": ["http://*/*", "https://*/*"],
   "background": { "service_worker": "background.js", "type": "module" },
   "side_panel": { "default_path": "panel.html" },

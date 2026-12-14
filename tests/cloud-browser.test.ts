@@ -137,6 +137,14 @@ describe('Your Chrome (the extension relay)', () => {
     expect(connect).not.toHaveBeenCalled();
   });
 
+  it("never repeats the relay's one-time CDP URL in an error", async () => {
+    g.__ext = { connect: vi.fn(() => 'ws://127.0.0.1:3100/ext/cdp/S3CRETs3cretS3CRETs3cret'), reason: vi.fn() };
+    connect.mockRejectedValue(new Error('WebSocket error: ws://127.0.0.1:3100/ext/cdp/S3CRETs3cretS3CRETs3cret 404 Not Found'));
+    const err = await new CloudBrowser(spec).get().catch((e: Error) => e.message);
+    expect(err).toContain('Your Chrome');
+    expect(err).not.toContain('S3CRET');
+  });
+
   it('a lost tab is not replaced, and onGone hears why, once', async () => {
     g.__ext = { connect: vi.fn(() => 'ws://x/ext/cdp/s'), reason: vi.fn(() => 'You took your Chrome tab back.') };
     const b = fakeBrowser();

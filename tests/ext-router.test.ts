@@ -40,8 +40,8 @@ describe('the shared tab shown as a one-page browser', () => {
     expect(sendToTab).not.toHaveBeenCalled();
   });
 
-  it('the refused list covers closing, new tabs and new browser contexts', () => {
-    expect(REFUSED).toEqual(expect.arrayContaining(['Browser.close', 'Target.closeTarget', 'Target.createTarget', 'Target.createBrowserContext']));
+  it('the refused list covers closing (the browser or the tab), new tabs and new browser contexts', () => {
+    expect(REFUSED).toEqual(expect.arrayContaining(['Browser.close', 'Target.closeTarget', 'Target.createTarget', 'Target.createBrowserContext', 'Page.close']));
   });
 
   it.each(REFUSED)('%s is refused, at browser or tab level', async (method) => {

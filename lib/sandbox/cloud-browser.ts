@@ -212,7 +212,7 @@ export class CloudBrowser {
     const s = this.spec as { token?: string; apiKey?: string };
     let out = msg;
     for (const secret of [s.token, s.apiKey]) if (secret) out = out.split(secret).join('[secret]');
-    return out.replace(/(apiKey|token|signingKey)=[^&\s]+/gi, '$1=[secret]');
+    return out.replace(/(apiKey|token|signingKey)=[^&\s]+/gi, '$1=[secret]').replace(/\/ext\/cdp\/[\w-]+/g, '/ext/cdp/[secret]'); // the relay's one-time URL
   }
 
   async start(): Promise<void> {

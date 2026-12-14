@@ -35,7 +35,13 @@ const proxy = createVncProxy((id) => {
 
 // The Chrome extension's sockets (server/ext-relay.mjs). API keys are checked by Next's code, which hands its
 // lookup over at startup (instrumentation-node.ts); lib/ reaches the relay as globalThis.__ext.
-const ext = createExtRelay({ userForKey: async (key) => (globalThis.__extUserForKey ? globalThis.__extUserForKey(key) : null), port, host: hostname });
+const ext = createExtRelay({
+  userForKey: async (key) => {
+    if (!globalThis.__extUserForKey) throw new Error('Not ready yet.'); // Next is still starting: the extension retries
+    return globalThis.__extUserForKey(key);
+  },
+  port, host: hostname,
+});
 globalThis.__ext = ext;
 
 // Live-view requests skip Next's middleware, so they get the same checks here, plus: only your own desktops.

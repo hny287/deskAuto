@@ -11,6 +11,7 @@ const TAKEN = 'You took your Chrome tab back.';
 const GONE = 'Your Chrome went away.';
 const SILENCE_MS = 60_000; // the extension pings every 20 s: three missed pings and it is gone
 const HELLO_MS = 10_000;
+const SECRET_MS = 30_000; // a CDP URL is for the task starting now
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const sha256 = (s) => createHash('sha256').update(s).digest('hex');
@@ -26,7 +27,7 @@ export function createExtRelay({ userForKey, port, host = '127.0.0.1', requestMs
   const exts = new Set();
   /** @typedef {{ shareId: string, tabId: number, title: string, url: string, cdp?: import('ws').WebSocket }} Share */
   const shares = new Map(); // shareId → ext
-  const secrets = new Map(); // secret → shareId
+  const secrets = new Map(); // secret → { shareId, until }
   const reasons = new Map(); // shareId → why its last task connection ended
   const requests = new Map(); // requestId → { userId, waiting: Set<ext>, resolve, reject, timer }
   const send = (ws, m) => { if (ws.readyState === 1) ws.send(JSON.stringify(m)); };
@@ -44,6 +45,7 @@ export function createExtRelay({ userForKey, port, host = '127.0.0.1', requestMs
     if (!s) return;
     ext.share = undefined;
     shares.delete(s.shareId);
+    for (const [k, v] of secrets) if (v.shareId === s.shareId) secrets.delete(k);
     closeCdp(s, reason);
   }
   function settle(id, err, shareId) {
@@ -62,8 +64,11 @@ export function createExtRelay({ userForKey, port, host = '127.0.0.1', requestMs
       let m;
       try { m = JSON.parse(String(raw)); } catch { return; }
       if (!ext.userId) {
-        if (m?.type !== 'hello' || typeof m.key !== 'string') return ws.close(4401, 'Say hello first.');
-        const user = await userForKey(m.key).catch(() => null);
+        if (m?.type !== 'hello' || typeof m.key !== 'string') return ws.close(4400, 'Say hello first.');
+        // 4401 tells the extension to forget its key: only for a key that is really unknown. A lookup that fails
+        // (database down, server still starting) is 1013 "try again later", and it reconnects with the same key.
+        let user;
+        try { user = await userForKey(m.key); } catch { return ws.close(1013, 'Try again shortly.'); }
         if (!user) { send(ws, { type: 'error', message: 'That key is not valid any more: connect again.' }); return ws.close(4401, 'Unknown key.'); }
         ext.userId = user.id;
         ext.keyHash = sha256(m.key);
@@ -135,11 +140,14 @@ export function createExtRelay({ userForKey, port, host = '127.0.0.1', requestMs
       }
       const m = /^\/ext\/cdp\/([\w-]{16,})$/.exec(path);
       if (!m) return false;
-      // Only this machine: the loopback, or this server's own address when it listens on one interface.
+      // Only this machine: the loopback, or this server's own address when it listens on one interface. A reverse
+      // proxy (nginx) connects from 127.0.0.1 too, so anything carrying proxy headers came from outside.
       const { remoteAddress, localAddress } = req.socket ?? {};
-      if (!LOOPBACK.has(remoteAddress) && remoteAddress !== localAddress) { refuse(socket, 403, 'Forbidden'); return true; }
-      const shareId = secrets.get(m[1]);
+      const proxied = req.headers?.['x-forwarded-for'] || req.headers?.['x-real-ip'] || req.headers?.forwarded;
+      if (proxied || (!LOOPBACK.has(remoteAddress) && remoteAddress !== localAddress)) { refuse(socket, 403, 'Forbidden'); return true; }
+      const secret = secrets.get(m[1]);
       secrets.delete(m[1]);
+      const shareId = secret && secret.until > Date.now() ? secret.shareId : undefined;
       const ext = shareId && shares.get(shareId);
       if (!ext?.share || ext.share.cdp) { refuse(socket, ext?.share ? 409 : 404, ext?.share ? 'Conflict' : 'Not Found'); return true; }
       const s = ext.share;
@@ -157,8 +165,7 @@ export function createExtRelay({ userForKey, port, host = '127.0.0.1', requestMs
       if (!ext?.share || ext.userId !== userId) throw fail(404, 'That Chrome tab is no longer shared.');
       if (ext.share.cdp) throw fail(409, 'That tab is already in use by another task.');
       const secret = randomBytes(24).toString('base64url');
-      secrets.set(secret, shareId);
-      // ponytail: an unused secret stays in the map until it is used or the share ends; tiny, and per task start
+      secrets.set(secret, { shareId, until: Date.now() + SECRET_MS });
       return `ws://${loop}:${port}/ext/cdp/${secret}`;
     },
 
@@ -183,8 +190,9 @@ export function createExtRelay({ userForKey, port, host = '127.0.0.1', requestMs
 
     /** Drop sockets that never said hello, or went silent (also run every 5 s). */
     sweep(now) {
+      for (const [k, v] of secrets) if (v.until <= now) secrets.delete(k);
       for (const e of exts) {
-        if (!e.userId && now - e.opened > HELLO_MS) e.ws.close(4401, 'Say hello first.');
+        if (!e.userId && now - e.opened > HELLO_MS) e.ws.close(4400, 'Say hello first.');
         else if (e.userId && now - e.seen > SILENCE_MS) { endShare(e, GONE); e.ws.terminate(); }
       }
     },
