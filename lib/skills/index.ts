@@ -117,3 +117,16 @@ export function attachedInstructions(names: string[], all: SkillRow[]): { text: 
   }
   return { text: parts.length ? `## Skills attached to this session\nFollow these from the first step.\n\n${parts.join('\n\n')}` : '', missing };
 }
+
+/** The skill kind of a session about to be created (desktop, E2B, browser, or a shared Chrome tab). */
+export const kindOfNewSession = (i: { kind?: string; browserId?: string; desktopId?: string }): SessionKindForSkills =>
+  i.kind === 'browser' ? (i.browserId?.startsWith('ext:') ? 'chrome' : 'browser') : i.desktopId ? 'e2b' : 'desktop';
+
+/** Explicit skill names (New task's picker, PATCH, MCP): each must exist and fit the session. Returns them deduplicated. */
+export async function checkSessionSkills(names: unknown, kind: SessionKindForSkills): Promise<string[]> {
+  if (names === undefined || names === null) return [];
+  if (!Array.isArray(names) || names.some((n) => typeof n !== 'string')) throw new HttpError(400, 'skills must be a list of skill names.');
+  const unique = [...new Set(names as string[])];
+  if (unique.length) checkAttach(unique, kind, await listSkills());
+  return unique;
+}

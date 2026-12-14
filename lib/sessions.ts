@@ -4,6 +4,7 @@ import { DockerDesktopSandbox, dockerClient } from './sandbox/docker';
 import { CloudBrowser } from './sandbox/cloud-browser';
 import { browserAccount, desktopAccount } from './integrations';
 import { E2BDesktopSandbox } from './sandbox/e2b';
+import { defaultSkill } from './skills';
 import { EventBuffer } from './events';
 import { HttpError } from './http';
 import { appendEvent, loadRun, saveRun, scrubEvents, updateRun } from './persist';
@@ -266,6 +267,7 @@ export async function view(s: Session) {
     presetId: s.presetId ?? null, modelConfigId: s.modelConfigId ?? null, integrationIds: s.integrationIds ?? null,
     streamUrl: await viewerUrl(s), lastActiveAt: s.lastActiveAt, instructions: s.instructions ?? '',
     autonomy: s.autonomy ?? null, runStartedAt: s.run?.startedAt ?? null, ...summarize(s.events.since(0)),
+    skills: s.skills ?? [], defaultSkill: defaultSkill(sessionKindForSkills(s)), // attached skills (lib/skills); the default is always on
   };
 }
 
