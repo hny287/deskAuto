@@ -55,6 +55,8 @@ function connect() {
   sock.onmessage = (e) => {
     let m;
     try { m = JSON.parse(e.data); } catch { return; }
+    // the agent's instructions never wait behind anything: a slow step in attach used to hold up every one of them
+    if (m.type === 'cdp') { if (router) void router.handle(m.data); else queue.push(m.data); return; }
     inbox = inbox.then(() => onServer(m)).catch(() => {});
   };
   sock.onclose = (e) => {
@@ -135,7 +137,10 @@ async function attach() {
   try {
     const target = (await chrome.debugger.getTargets()).find((t) => t.tabId === s.tabId);
     if (!target) throw new Error('The tab is gone.');
-    await chrome.debugger.attach({ tabId: s.tabId }, '1.3');
+    await Promise.race([
+      chrome.debugger.attach({ tabId: s.tabId }, '1.3'),
+      new Promise((_, no) => setTimeout(() => no(new Error('Chrome did not let DeskAuto attach to the tab within 10 s.')), 10_000)),
+    ]);
     const product = /Chrome\/[\d.]+/.exec(navigator.userAgent)?.[0] ?? 'Chrome';
     router = createRouter({
       targetId: target.id, title: s.title, url: s.url, product, // the real target id: Playwright uses it as the main frame's
@@ -145,8 +150,8 @@ async function attach() {
     for (const q of queue.splice(0)) void router.handle(q);
     st.working = true;
     publish();
-    await keepDrawn(s.tabId);
-    void showOverlay(s.tabId);
+    // extras on the side: if one of them never finishes, the task still runs
+    void keepDrawn(s.tabId).catch(() => {}).then(() => showOverlay(s.tabId));
   } catch (e) {
     queue = [];
     send({ type: 'detached', reason: e instanceof Error ? e.message : String(e) });
