@@ -16,12 +16,13 @@ import { typeSecret } from './tools/type-secret';
 import { browserUseTool } from './tools/browser-use';
 import { present } from './tools/present';
 import { markSensitive, cdpFor, hasBrowser, chromeTab, sessionKindForSkills } from './sessions';
-import { attachedInstructions, defaultSkill, skillsForRun, toMastra } from './skills';
+import { attachedInstructions, defaultSkills, skillsForRun, toMastra } from './skills';
 import { traceSecrets, tracing } from './tracing';
 import { E2BDesktopSandbox } from './sandbox/e2b';
 import { integrationTools } from './integrations';
 import type { Session } from './sessions';
 import type { Preset } from './types';
+import type { Autonomy } from './autonomy';
 
 /** Write text into the desktop through stdin (large outputs never travel as command arguments). */
 async function writeIntoDesktop(session: Session, path: string, text: string) {
@@ -71,8 +72,15 @@ function notebookTools(session: Session) {
 export async function skillsForSession(session: Session) {
   const kind = sessionKindForSkills(session);
   const all = await skillsForRun(kind);
-  const { text, missing } = attachedInstructions([defaultSkill(kind), ...(session.skills ?? [])], all);
+  const { text, missing } = attachedInstructions([...defaultSkills(kind), ...(session.skills ?? [])], all);
   return { skills: all.map(toMastra), instructions: text, missing };
+}
+
+/** The run's full instructions: the base prompt for the session type, preset, session instructions, attached skills, notebook. */
+export async function runInstructions(session: Session, preset?: Preset, autonomy?: Autonomy, runSkills?: Awaited<ReturnType<typeof skillsForSession>>): Promise<string> {
+  const skills = runSkills ?? await skillsForSession(session);
+  const base = assemblePrompt({ preset, sessionInstructions: session.instructions, autonomy: autonomy ?? session.autonomy ?? preset?.autonomy, kind: session.kind, desktop: session.sandbox instanceof E2BDesktopSandbox ? 'e2b' : undefined, chrome: chromeTab(session) });
+  return instructionsFor(session.id, base + (skills.instructions ? `\n\n${skills.instructions}` : ''));
 }
 
 /** One Mastra agent per run: the session's model, its desktop as the workspace, memory, and our tools. */
@@ -105,7 +113,7 @@ export async function buildAgent(session: Session, preset?: Preset): Promise<Age
     name: 'desk-agent',
     // Fixed for the whole run so the prompt cache holds (lib/context.ts markCache); the notebook's later
     // changes reach the model through its own notebook_update calls, and the next run starts from the new notebook.
-    instructions: await instructionsFor(session.id, assemblePrompt({ preset, sessionInstructions: session.instructions, autonomy, kind: session.kind, desktop: session.sandbox instanceof E2BDesktopSandbox ? 'e2b' : undefined, chrome: chromeTab(session) }) + (runSkills.instructions ? `\n\n${runSkills.instructions}` : '')),
+    instructions: await runInstructions(session, preset, autonomy, runSkills),
     // Skills the agent may load with the skill tool (Mastra adds skill, skill_search, skill_read and the list of skills).
     skills: runSkills.skills,
     model: model as never, // AI SDK model; Mastra bundles its own copy of the provider types

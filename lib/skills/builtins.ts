@@ -4,7 +4,8 @@
  * also has one attached from the start (`default`). Team skills are added on the Skills page (lib/skills/index.ts).
  */
 export type SessionKindForSkills = 'desktop' | 'e2b' | 'browser' | 'chrome';
-export type BuiltinSkill = { name: string; description: string; body: string; files?: Record<string, string>; kinds: SessionKindForSkills[]; default?: SessionKindForSkills };
+/** default: the session type it is attached to from the start, the first (main) one per type; also: attached there too. */
+export type BuiltinSkill = { name: string; description: string; body: string; files?: Record<string, string>; kinds: SessionKindForSkills[]; default?: SessionKindForSkills; also?: SessionKindForSkills[] };
 
 const ALL: SessionKindForSkills[] = ['desktop', 'e2b', 'browser', 'chrome'];
 
@@ -53,7 +54,7 @@ How to work on this desktop. You see the screen through screenshots and act with
 - Showing something means opening it on screen: the folder in Files, the document in LibreOffice or Text Editor, the image in Image Viewer, the page in Chrome. Printing a file's contents in a shell command is not showing it.
 - When you make a file the user will want, save it in their home folder (Documents, Downloads or Desktop) and open it on screen when you are done.
 - On a web page, click into the password field, then use type_secret; submit only after it has returned.` },
-  { name: 'browser-use', kinds: ['browser', 'chrome'], default: 'browser', description: 'How to drive a web page with the browser tools: read, click and fill by ref, verify every action, screenshots when layout matters. Loaded for every browser-only task.', body: `# Browser use
+  { name: 'browser-use', kinds: ['browser', 'chrome'], default: 'browser', also: ['chrome'], description: 'How to drive a web page with the browser tools: read, click and fill by ref, verify every action, screenshots when layout matters. Loaded for every browser-only task.', body: `# Browser use
 
 How to drive web pages with the browser tools.
 

@@ -85,12 +85,14 @@ function saver(s: Session) {
  * Attached skills deleted since are dropped with a note. Returns the text without the names, and what was newly attached.
  */
 async function attachSkills(s: Session, text: string): Promise<{ text: string; added: string[] }> {
-  const all = await listSkills().catch(() => BUILTIN_SKILLS.map(builtinRow)); // the database is down: built-ins still attach
+  let fromDb = true;
+  const all = await listSkills().catch(() => { fromDb = false; return BUILTIN_SKILLS.map(builtinRow); }); // the database is down: built-ins still attach
   const known = new Set(all.map((x) => x.name));
   const parsed = parseAttached(text, (n) => known.has(n));
   if (parsed.names.length) checkAttach(parsed.names, sessionKindForSkills(s), all);
-  for (const n of (s.skills ?? []).filter((x) => !known.has(x))) s.events.push({ type: 'error', message: `Skill "${n}" no longer exists.` });
-  const kept = (s.skills ?? []).filter((x) => known.has(x));
+  // Only a real list can say a skill is gone: with the database down, team skills stay attached.
+  if (fromDb) for (const n of (s.skills ?? []).filter((x) => !known.has(x))) s.events.push({ type: 'error', message: `Skill "${n}" no longer exists.` });
+  const kept = (s.skills ?? []).filter((x) => !fromDb || known.has(x));
   const added = parsed.names.filter((n) => !kept.includes(n));
   s.skills = [...kept, ...added];
   return { text: parsed.names.length ? parsed.text || 'Continue with the attached skills.' : text, added };

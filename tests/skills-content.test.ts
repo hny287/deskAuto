@@ -15,6 +15,10 @@ describe('base prompts keep the ground rules; the how-to is in skills', () => {
     for (const howto of ['browser_click', 'browser_fill', 'run_command', 'press_key']) expect(p).not.toContain(howto);
   });
 
+  it.each([['BROWSER_PROMPT', BROWSER_PROMPT], ['chromePrompt', chromePrompt({})], ['BASE_PROMPT', BASE_PROMPT]])('%s keeps the Vault rule: Sign in only after type_secret, in a later step', (_n, p) => {
+    expect(p).toMatch(/only after type_secret has returned, in a later step/);
+  });
+
   it('the skills carry the how-to', () => {
     for (const t of ['browser_read', 'browser_click', 'browser_fill', 'browser_screenshot']) expect(body('browser-use')).toContain(t);
     for (const t of ['screenshot', 'run_command', 'LibreOffice', 'browser_']) expect(body('computer-use')).toContain(t);

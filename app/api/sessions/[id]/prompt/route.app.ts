@@ -1,6 +1,5 @@
-import { buildAgent } from '@/lib/agent';
-import { instructionsFor } from '@/lib/notebook';
-import { assemblePrompt, defaultPreset, getPreset } from '@/lib/prompts';
+import { buildAgent, runInstructions } from '@/lib/agent';
+import { defaultPreset, getPreset } from '@/lib/prompts';
 import { HttpError, route } from '@/lib/http';
 import { requireUser } from '@/lib/auth';
 import { ownSession } from '@/lib/sessions';
@@ -13,7 +12,7 @@ export const GET = route(async (_req: Request, { params }: Ctx) => {
   const s = ownSession((await params).id, (await requireUser()).id);
   if (!s) throw new HttpError(404, 'No such session.');
   const preset = (await getPreset(s.presetId)) ?? (await defaultPreset());
-  const system = await instructionsFor(s.id, assemblePrompt({ preset, sessionInstructions: s.instructions, autonomy: s.autonomy }));
+  const system = await runInstructions(s, preset); // the same text buildAgent gives the agent
   let tools: string[] = [];
   let note: string | undefined;
   try {

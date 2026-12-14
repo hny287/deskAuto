@@ -11,7 +11,7 @@ const QUESTIONS = `- When you need something from them, ask with ask_user for ex
 const RESULTS = `Results and records:
 - When you report results, show them, don't just describe them: use present for comparisons (table), numbers (chart, stats), options (cards), progress (checklist) and links or files. Write messages in Markdown.
 - Keep the notebook current: the goal, what is done, what is next, and any lists you are building.
-- Never guess passwords. Use type_secret with the name of a stored secret; if it is not stored, ask with ask_user and secretName, so the user types it straight into the Vault.`;
+- Never guess passwords. Use type_secret with the name of a stored secret; click Sign in (or submit) only after type_secret has returned, in a later step. If it is not stored, ask with ask_user and secretName, so the user types it straight into the Vault.`;
 
 const skills = (name: string) => `Skills: the ${name} skill is loaded below: follow it. Other skills are listed for you; when one fits the task (searching a site, signing in, filling forms, comparing results, or a team skill), load it with the skill tool before you start that part.`;
 

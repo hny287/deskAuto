@@ -56,6 +56,10 @@ describe('skills on sessions', () => {
     const r = await oneSession.PATCH(req('PATCH', { skills: ['sign-in'] }), ctx(s.id));
     expect(await r.json()).toMatchObject({ skills: ['sign-in'] });
     expect((await oneSession.PATCH(req('PATCH', { skills: ['browser-use'] }), ctx(s.id))).status).toBe(400);
+    // a skill deleted meanwhile must not block removing the others: unknown names are dropped
+    const r2 = await oneSession.PATCH(req('PATCH', { skills: ['sign-in', 'deleted-meanwhile'] }), ctx(s.id));
+    expect(r2.status).toBe(200);
+    expect(await r2.json()).toMatchObject({ skills: ['sign-in'] });
   });
 });
 

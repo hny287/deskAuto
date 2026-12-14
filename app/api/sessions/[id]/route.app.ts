@@ -30,7 +30,7 @@ export const PATCH = route(async (req: Request, { params }: Ctx) => {
   const s = ownSession((await params).id, (await requireUser()).id);
   const body = (await req.json().catch(() => null)) as { instructions?: unknown; autonomy?: unknown; skills?: unknown } | null;
   if (body?.skills !== undefined) {
-    s.skills = await checkSessionSkills(body.skills, sessionKindForSkills(s));
+    s.skills = await checkSessionSkills(body.skills, sessionKindForSkills(s), { dropUnknown: true });
     await updateRun(s.id, { skills: s.skills });
   }
   if (body?.autonomy !== undefined) {

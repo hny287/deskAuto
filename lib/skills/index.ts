@@ -95,8 +95,10 @@ export async function skillsForRun(kind: SessionKindForSkills): Promise<SkillRow
 
 export const toMastra = (s: SkillRow) => createSkill({ name: s.name, description: s.description, instructions: s.body, references: s.files });
 
-/** The skill attached from the start for each session type. */
+/** The main skill attached from the start for each session type. */
 export const defaultSkill = (kind: SessionKindForSkills): string => BUILTIN_SKILLS.find((s) => s.default === kind)!.name;
+/** Every skill attached from the start for a session type (Your Chrome: chrome-use and browser-use). */
+export const defaultSkills = (kind: SessionKindForSkills): string[] => [defaultSkill(kind), ...BUILTIN_SKILLS.filter((s) => s.also?.includes(kind)).map((s) => s.name)];
 
 /** Built-ins that do not fit the session cannot be attached to it. */
 export function checkAttach(names: string[], kind: SessionKindForSkills, all: SkillRow[]): void {
@@ -125,10 +127,14 @@ export const kindOfNewSession = (i: { kind?: string; browserId?: string; desktop
   i.kind === 'browser' ? (i.browserId?.startsWith('ext:') ? 'chrome' : 'browser') : i.desktopId ? 'e2b' : 'desktop';
 
 /** Explicit skill names (New task's picker, PATCH, MCP): each must exist and fit the session. Returns them deduplicated. */
-export async function checkSessionSkills(names: unknown, kind: SessionKindForSkills): Promise<string[]> {
+export async function checkSessionSkills(names: unknown, kind: SessionKindForSkills, o: { dropUnknown?: boolean } = {}): Promise<string[]> {
   if (names === undefined || names === null) return [];
   if (!Array.isArray(names) || names.some((n) => typeof n !== 'string')) throw new HttpError(400, 'skills must be a list of skill names.');
-  const unique = [...new Set(names as string[])];
-  if (unique.length) checkAttach(unique, kind, await listSkills());
+  let unique = [...new Set(names as string[])];
+  if (!unique.length) return unique;
+  const all = await listSkills();
+  // editing a session's list: a skill deleted meanwhile is just dropped, so the others can still be removed
+  if (o.dropUnknown) unique = unique.filter((n) => all.some((s) => s.name === n));
+  checkAttach(unique, kind, all);
   return unique;
 }

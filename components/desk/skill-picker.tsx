@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/client';
 import { cn } from '@/lib/utils';
@@ -64,8 +65,10 @@ export function SkillChips({ sessionId, skills, defaultSkill, onChange }: { sess
   if (!defaultSkill && !skills.length) return null;
   const remove = async (name: string) => {
     const next = skills.filter((n) => n !== name);
-    await api(`/api/sessions/${sessionId}`, { method: 'PATCH', json: { skills: next } });
-    onChange(next);
+    try {
+      const v = await api<{ skills: string[] }>(`/api/sessions/${sessionId}`, { method: 'PATCH', json: { skills: next } });
+      onChange(v.skills);
+    } catch (e) { toast.error((e as Error).message); }
   };
   return (
     <div className="flex flex-wrap items-center gap-1.5" aria-label="Skills attached to this session">
