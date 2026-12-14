@@ -37,12 +37,22 @@ export async function revokeKey(userId: string, id: string): Promise<void> {
 
 /** The person a bearer key belongs to, or null (unknown key, or the person is disabled or removed). */
 export async function userForKey(key: string | null | undefined): Promise<User | null> {
+  return (await keyOwner(key))?.user ?? null;
+}
+
+/** The key's id and its owner (with the sign-out version, for tokens minted from the key). */
+export async function keyOwner(key: string | null | undefined): Promise<{ keyId: string; tokenVersion: number; user: User } | null> {
   if (!key?.startsWith(PREFIX) || key.length > 200) return null;
   const k = await db();
   const row = await k.selectFrom('api_keys').innerJoin('users', 'users.id', 'api_keys.user_id')
-    .select(['api_keys.id as keyId', 'users.id', 'users.email', 'users.name', 'users.role', 'users.disabled', 'users.password_hash', 'users.last_seen_at', 'users.created_at'])
+    .select(['api_keys.id as keyId', 'users.id', 'users.email', 'users.name', 'users.role', 'users.disabled', 'users.password_hash', 'users.last_seen_at', 'users.created_at', 'users.token_version'])
     .where('api_keys.hash', '=', sha256(key)).executeTakeFirst();
   if (!row || row.disabled || !row.password_hash) return null;
   void k.updateTable('api_keys').set({ last_used_at: new Date().toISOString() }).where('id', '=', row.keyId).execute().catch(() => {});
-  return { id: row.id, email: row.email, name: row.name, role: row.role, disabled: row.disabled, invited: false, lastSeenAt: row.last_seen_at?.toISOString() ?? null, createdAt: row.created_at.toISOString() };
+  return { keyId: row.keyId, tokenVersion: row.token_version, user: { id: row.id, email: row.email, name: row.name, role: row.role, disabled: row.disabled, invited: false, lastSeenAt: row.last_seen_at?.toISOString() ?? null, createdAt: row.created_at.toISOString() } };
+}
+
+/** Whether an API key still exists for that person (a panel token minted from it ends when it is revoked). */
+export async function keyExists(keyId: string, userId: string): Promise<boolean> {
+  return !!(await (await db()).selectFrom('api_keys').select('id').where('id', '=', keyId).where('user_id', '=', userId).executeTakeFirst());
 }

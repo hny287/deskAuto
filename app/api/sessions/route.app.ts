@@ -1,7 +1,8 @@
 import { createSession, listSessions, sessionLimits, view, type NewSession } from '@/lib/sessions';
 import { listClosed } from '@/lib/persist';
 import { isAutonomy } from '@/lib/autonomy';
-import { route } from '@/lib/http';
+import { HttpError, route } from '@/lib/http';
+import { PANEL_DENIED } from '@/lib/panel-scope';
 import { requireUser } from '@/lib/auth';
 import { checkSessionSkills, kindOfNewSession } from '@/lib/skills';
 
@@ -20,6 +21,8 @@ export const POST = route(async (req: Request) => {
   const kind = body.kind === 'browser' ? 'browser' : 'desktop';
   const browserId = typeof body.browserId === 'string' ? body.browserId : undefined;
   const desktopId = typeof body.desktopId === 'string' ? body.desktopId : undefined;
+  // The Chrome side panel may only start a task in the person's own shared tab.
+  if (me.panel && !(kind === 'browser' && browserId?.startsWith('ext:'))) throw new HttpError(403, PANEL_DENIED);
   // checked before the desktop or browser starts
   const skills = await checkSessionSkills(body.skills, kindOfNewSession({ kind, browserId, desktopId }));
   const s = await createSession({

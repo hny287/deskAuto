@@ -14,9 +14,9 @@ async function key(secret) {
   return crypto.subtle.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
 }
 
-/** @param {{ u: string; v: number }} p @param {string} secret */
-export async function signToken(p, secret, now = Date.now()) {
-  const body = b64u(enc.encode(JSON.stringify({ ...p, e: Math.floor(now / 1000) + MAX_AGE })));
+/** @param {{ u: string; v: number; s?: string; k?: string }} p @param {string} secret @param {number} maxAge seconds (default 30 days) */
+export async function signToken(p, secret, now = Date.now(), maxAge = MAX_AGE) {
+  const body = b64u(enc.encode(JSON.stringify({ ...p, e: Math.floor(now / 1000) + maxAge })));
   return `${body}.${b64u(await crypto.subtle.sign('HMAC', await key(secret), enc.encode(body)))}`;
 }
 

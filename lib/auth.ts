@@ -5,7 +5,7 @@
  */
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import { db, dbSchema, type DB, type Role } from './db';
 import { HttpError } from './http';
@@ -15,7 +15,9 @@ const scryptAsync = promisify(scrypt) as (pw: string, salt: Buffer, len: number,
 const PW = { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 export const MIN_PASSWORD = 12;
 
-export type User = { id: string; email: string; name: string; role: Role; disabled: boolean; invited: boolean; lastSeenAt: string | null; createdAt: string };
+export type User = { id: string; email: string; name: string; role: Role; disabled: boolean; invited: boolean; lastSeenAt: string | null; createdAt: string;
+  /** signed in through the Chrome side panel's scoped token (lib/panel-auth.ts) */
+  panel?: true };
 
 const secret = () => {
   const s = process.env.APP_SECRET;
@@ -75,16 +77,24 @@ export const isHttps = (req: Request) => new URL(req.url).protocol === 'https:' 
 
 /** Who is signed in on this request, or null. */
 export async function currentUser(): Promise<User | null> {
-  const token = (await cookies()).get(COOKIE)?.value;
-  const p = await verifyToken(token, process.env.APP_SECRET) as { u: string; v: number } | null;
-  if (!p) return null;
+  // The Chrome side panel signs in with a scoped bearer token (lib/panel-auth.ts); the middleware has already checked
+  // the route against its allow-list. It is never accepted as the cookie.
+  const bearer = /^Bearer\s+(\S+)$/i.exec((await headers()).get('authorization') ?? '')?.[1];
+  const fromBearer = !!bearer && !bearer.startsWith('dka_');
+  const token = fromBearer ? bearer : (await cookies()).get(COOKIE)?.value;
+  const p = await verifyToken(token, process.env.APP_SECRET) as { u: string; v: number; s?: string; k?: string } | null;
+  if (!p || (p.s === 'panel') !== fromBearer) return null;
+  if (fromBearer) {
+    const { keyExists } = await import('./api-keys');
+    if (!p.k || !(await keyExists(p.k, p.u))) return null; // the extension's key was revoked
+  }
   const r = await byId(p.u);
   if (!r || r.disabled || r.token_version !== p.v || !r.password_hash) return null;
   const now = Date.now();
   if (!r.last_seen_at || now - r.last_seen_at.getTime() > 60_000) {
     void (await db()).updateTable('users').set({ last_seen_at: new Date(now).toISOString() }).where('id', '=', r.id).execute().catch(() => {});
   }
-  return toUser(r);
+  return fromBearer ? { ...toUser(r), panel: true } : toUser(r);
 }
 
 export async function requireUser(): Promise<User> {
