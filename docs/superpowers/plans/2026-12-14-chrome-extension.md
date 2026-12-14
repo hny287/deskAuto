@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A DeskAuto task can run in one tab of the user's own Chrome, shared through a Manifest V3 extension that connects to any self-hosted DeskAuto server.
+**Goal:** A DeskAuto task can run in one tab of the user's own Chrome, shared through a Manifest V3 extension that connects to any self-hosted DeskAuto server, and controlled from both the dashboard and the extension's side panel.
 
 **Architecture:** The extension relays CDP between `chrome.debugger` (one tab) and a WebSocket relay in `server.mjs`. The relay exposes a loopback CDP endpoint that a new `CloudBrowser` provider, `extension`, connects Playwright to, so the existing browser tools drive the tab unchanged. A Connect button signs the extension in via `chrome.identity.launchWebAuthFlow` and an approval page that issues an API key.
 
@@ -17,7 +17,9 @@
 - Approval redirect must match `^https://[a-p]{32}\.chromiumapp\.org/$` exactly.
 - `chrome.debugger` is attached only while a task's Playwright connection is open.
 - Ping every 20 s; 3 missed (60 s without any message) = gone.
-- Copy, exact: `You took your Chrome tab back.` · `Your Chrome went away.` · `Not allowed in your Chrome` · picker label `Your Chrome: ‹tab title›` · empty hint `Click the DeskAuto extension icon on a tab to share it` · approval question `Allow the DeskAuto Chrome extension to control tabs you choose to share?` · key name `Chrome extension` · `PROVIDER_NAME.extension = 'Your Chrome'`.
+- Only the browser says yes to sharing: a dashboard request needs Allow in Chrome; Deny or 60 s silence = refused.
+- The side panel reuses the MCP tools at `/api/mcp` (`start_task`, `get_session`, `get_steps`, `answer`, `stop_session`); no new task endpoints for the extension. Polls every 2 s while a task runs. Password requests link to the session page, never answered in the panel.
+- Copy, exact: `You took your Chrome tab back.` · `Your Chrome went away.` · `Not allowed in your Chrome` · picker label `Your Chrome: ‹tab title›` · empty hint `Click the DeskAuto extension icon on a tab to share it` · approval question `Allow the DeskAuto Chrome extension to control tabs you choose to share?` · key name `Chrome extension` · `PROVIDER_NAME.extension = 'Your Chrome'` · dashboard button `Use my Chrome` · share request `DeskAuto wants to use this tab: ‹title›.` · `Not allowed in Chrome` · `The DeskAuto extension is not connected`.
 - No lost-browser replacement and no `Browser.close` for the `extension` provider; no viewport override (the session's `viewport` stays `undefined`, so `activePage` never calls `setViewportSize` on the user's tab).
 - No new dependency except `ws` pinned to `8.23.1` (already in `pnpm-lock.yaml` transitively).
 - Commits: plain messages, no `Co-Authored-By`/`Claude-Session` lines; author stays the repo's configured noreply address. Do not push.
@@ -37,14 +39,15 @@
 | File | Responsibility |
 |---|---|
 | `extension/router.js` (new) | Pure CDP router: presents the shared tab as a one-page browser. No `chrome.*`. |
-| `extension/background.js`, `popup.html`, `popup.js`, `manifest.json`, `icon.png`, `README.md` (new) | The extension shell: socket, debugger, UI, sign-in. |
+| `extension/mcp.js` (new) | `mcpCall`: JSON-RPC `tools/call` to `/api/mcp`, JSON or SSE reply. Pure, `fetch` injected. |
+| `extension/background.js`, `panel.html`, `panel.js`, `manifest.json`, `icon.png`, `README.md` (new) | The extension shell: socket, debugger, side panel, notifications, sign-in. |
 | `server/ext-relay.mjs` (new) | Extension sockets, share registry, loopback CDP endpoints. |
 | `server.mjs` (modify) | Mount the relay on `/ext/` upgrades; publish it on `globalThis.__ext`. |
 | `lib/sandbox/cloud-browser.ts` (modify) | Provider `extension`. |
 | `lib/sessions.ts` (modify) | `browserId` `ext:<shareId>` → extension provider; stop the task when the tab goes. |
 | `lib/ext-connect.ts` (new) | Redirect/state validation and key issuing for the approval. |
 | `lib/api-keys.ts` (modify) | `revokeKey` tells the relay. |
-| `app/api/ext/tabs/route.ts`, `app/api/ext/connect/route.ts`, `app/(app)/extension/connect/page.tsx` (new) | Picker list, approval API, approval page. |
+| `app/api/ext/tabs/route.ts`, `app/api/ext/request-share/route.ts`, `app/api/ext/connect/route.ts`, `app/(app)/extension/connect/page.tsx` (new) | Picker list, "Use my Chrome", approval API, approval page. |
 | `middleware.ts` (modify) | Keep the query string in `next` on the login redirect. |
 | `components/desk/new-task.tsx` (modify) | "Your Chrome" options. |
 
@@ -115,13 +118,15 @@ it('update() changes what getTargetInfo reports', ...)
     connect(userId, shareId): string,      // ws://127.0.0.1:<port>/ext/cdp/<secret>; throws HttpError-like { status, message }
     reason(shareId): string | undefined,   // why the last connection ended
     revoked(keyHash: string): void,        // drop sockets whose key had this SHA-256
+    requestShare(userId): Promise<string>, // → shareId on Allow; rejects { status: 403, message: 'Not allowed in Chrome' } on Deny/60 s, { status: 404, message: 'The DeskAuto extension is not connected' } with none connected
   }
   ```
   `server.mjs` sets `globalThis.__ext = createExtRelay({ userForKey, port })` and routes `/ext/` upgrades to it before the VNC proxy. `userForKey` is imported dynamically from the built lib the same way `server.mjs` reaches sessions; if that is not possible from `.mjs`, have Next code set `globalThis.__extUserForKey` on first load and the relay call that. `/ext/connect` skips the `crossSite` check (its Origin is `chrome-extension://…`; the key is the auth) but keeps `hostAllowed`. `/ext/cdp/` accepts only `req.socket.remoteAddress` in `127.0.0.1`, `::1`, `::ffff:127.0.0.1`.
 - Wire protocol (JSON text frames):
-  - ext → server: `{type:'hello', key, version}` · `{type:'share', tabId, title, url}` · `{type:'tab', title, url}` · `{type:'unshare', reason?: 'taken-back'|'gone'}` · `{type:'detached', reason}` · `{type:'cdp', data}` · `{type:'ping'}`
-  - server → ext: `{type:'ready', shareId?}` · `{type:'error', message}` (then close 4401) · `{type:'attach'}` · `{type:'detach'}` · `{type:'cdp', data}` · `{type:'pong'}`
-  - First message must be `hello` within 10 s or close 4401. One share per extension socket; a new `share` replaces the old one (new `shareId`).
+  - ext → server: `{type:'hello', key, version}` · `{type:'share', tabId, title, url, requestId?}` · `{type:'share-answer', requestId, allowed}` · `{type:'tab', title, url}` · `{type:'unshare', reason?: 'taken-back'|'gone'}` · `{type:'detached', reason}` · `{type:'cdp', data}` · `{type:'ping'}`
+  - server → ext: `{type:'ready', shareId?}` · `{type:'error', message}` (then close 4401) · `{type:'attach'}` · `{type:'detach'}` · `{type:'cdp', data}` · `{type:'pong'}` · `{type:'request-share', requestId}`
+  - First message must be `hello` within 10 s or close 4401. The socket stays open while signed in, with or without a share. One share per extension socket; a new `share` replaces the old one (new `shareId`).
+  - `requestShare(userId)`: sends `request-share` to every socket of that user; the first `share-answer` with `allowed: true` followed by its `share` (carrying the same `requestId`) resolves with that `shareId`; all denials, or 60 s, reject 403. Other sockets' late answers are ignored.
   - On a Playwright connection: send `attach`, forward frames both ways as `cdp`. Playwright closes → `detach`. Extension `unshare`/`detached`/socket close/60 s silence → close the Playwright socket and record `reason`: `taken-back` → `You took your Chrome tab back.`, anything else → `Your Chrome went away.`
   - `connect` errors: unknown share or other user → `{status: 404, message: 'That Chrome tab is no longer shared.'}`; already connected → `{status: 409, message: 'That tab is already in use by another task.'}`.
   - `revokeKey` in `lib/api-keys.ts`: read the row's hash before deleting, then `globalThis.__ext?.revoked(hash)`.
@@ -142,6 +147,9 @@ it('detached (e.g. chrome:// navigation) ends it too', ...)             // {type
 it('two browsers of one user get two shares', ...)                      // two sockets, same key, tabId 1 both → two distinct shareIds in tabs('u1')
 it('a revoked key drops its socket at once', ...)                       // revoked(sha256('dka_good')) → socket closed with 4401
 it('60 s of silence counts as gone', ...)                               // vi.useFakeTimers; advance 61_000 → reason 'Your Chrome went away.'
+it('a signed-in socket with no share stays open and lists nothing', ...)
+it('requestShare resolves with the share the browser allowed', ...)     // fake ext answers share-answer allowed + share {requestId} → shareId in tabs('u1')
+it('requestShare: deny → 403, silence 60 s → 403, no extension → 404', ...)
 ```
 
 - [ ] **Step 2: Run** `pnpm vitest run tests/ext-relay.test.ts` → FAIL.
@@ -155,8 +163,8 @@ it('60 s of silence counts as gone', ...)                               // vi.us
 
 **Files:**
 - Modify: `lib/sandbox/cloud-browser.ts`, `lib/sessions.ts`
-- Create: `app/api/ext/tabs/route.ts`
-- Test: `tests/cloud-browser.test.ts` (add a `describe`), `tests/sessions.test.ts` (add cases)
+- Create: `app/api/ext/tabs/route.ts`, `app/api/ext/request-share/route.ts`
+- Test: `tests/cloud-browser.test.ts` (add a `describe`), `tests/sessions.test.ts` (add cases), `tests/ext-mcp.test.ts` (server half)
 
 **Interfaces:**
 - Consumes: `globalThis.__ext.connect / reason / tabs` (Task 2).
@@ -165,6 +173,7 @@ it('60 s of silence counts as gone', ...)                               // vi.us
   - `new CloudBrowser(spec, viewport?, o?: { onGone?: (reason: string) => void })`.
   - `NewSession.browserId` of the form `ext:<shareId>` selects the extension provider; `Session.viewport` stays `undefined` for it.
   - `GET /api/ext/tabs` → `{ id: 'ext:<shareId>', title: string, url: string }[]` for the signed-in user (`requireUser`, `route` from `lib/http`); `[]` when `globalThis.__ext` is missing.
+  - `POST /api/ext/request-share` → `{ id: 'ext:<shareId>' }`; relays `requestShare`'s 403/404 as `HttpError`s.
 
 - [ ] **Step 1: Write the failing tests** (mock `globalThis.__ext` with `connect`/`reason` fakes; `connectOverCDP` is already mocked in `cloud-browser.test.ts`)
 
@@ -178,6 +187,8 @@ it('extension: destroy never sends Browser.close', ...)                        /
 // sessions.test.ts
 it('browserId ext:<id> starts a Your Chrome session with no viewport', ...)    // no browser integration configured; s.viewport undefined; s.cloud defined
 it('a tab that goes away stops the task with the reason', ...)                 // trigger onGone → events include { type: 'error', message: 'Your Chrome went away.' }; session removed
+// tests/ext-mcp.test.ts (server half)
+it("start_task with another user's ext: id is refused", ...)                // deskTools(userB).start_task({ task: 'x', runs_on: 'browser', browser_id: 'ext:<userA share>' }) rejects 'That Chrome tab is no longer shared.'
 ```
 
 - [ ] **Step 2: Run** `pnpm vitest run tests/cloud-browser.test.ts tests/sessions.test.ts` → new cases FAIL.
@@ -241,7 +252,8 @@ test('the login redirect keeps the query string', ...)  // /extension/connect?re
 - Consumes: `GET /api/ext/tabs` (Task 3).
 
 - [ ] **Step 1: Implement.** Fetch `/api/ext/tabs` with the other lists (`.catch(() => [])`). When `kind === 'browser'`, show the Browser select whenever `browsers.length + tabs.length > 1` or tabs exist, with an item per tab, `Your Chrome: ${title}` (value `ext:<shareId>`). With no shared tab, show a disabled item `Your Chrome` and the description `Click the DeskAuto extension icon on a tab to share it`. `browserReady` becomes `browsers.length > 0 || tabs.length > 0`. Description for a Your Chrome pick: `Runs in your own Chrome tab, with your logins. You can stop it from the extension at any time.`
-- [ ] **Step 2: Verify:** `pnpm tsc --noEmit -p tsconfig.json && pnpm lint components/desk/new-task.tsx` → no errors; `pnpm dev`, open New task → Browser, check the disabled hint shows with no extension connected.
+  Next to the select, a `Use my Chrome` button: `POST /api/ext/request-share` (button shows `Waiting for Chrome…` while pending); on success refetch tabs and select the returned id; on error `toast.error(message)`.
+- [ ] **Step 2: Verify:** `pnpm tsc --noEmit -p tsconfig.json && pnpm lint components/desk/new-task.tsx` → no errors; `pnpm dev`, open New task → Browser, check the disabled hint shows with no extension connected, and `Use my Chrome` toasts `The DeskAuto extension is not connected`.
 - [ ] **Step 3: Commit** `feat: pick your shared Chrome tab when starting a task`
 
 ---
@@ -249,33 +261,44 @@ test('the login redirect keeps the query string', ...)  // /extension/connect?re
 ### Task 6: The extension
 
 **Files:**
-- Create: `extension/manifest.json`, `extension/background.js`, `extension/popup.html`, `extension/popup.js`, `extension/icon.png` (copy from `public/` icon at 128 px), `extension/README.md`
+- Create: `extension/manifest.json`, `extension/background.js`, `extension/panel.html`, `extension/panel.js`, `extension/mcp.js`, `extension/icon.png` (copy from `public/` icon at 128 px), `extension/README.md`
 - Modify: `README.md` (one Features line + link to `extension/README.md`)
+- Test: `tests/ext-mcp.test.ts` (client half)
 
 **Interfaces:**
 - Consumes: `createRouter`, `TAB_SESSION` (Task 1); the wire protocol (Task 2); `/extension/connect` (Task 4).
-- `manifest.json`: `manifest_version: 3`, name `DeskAuto`, `permissions: ["debugger", "identity", "storage", "tabs"]`, no `host_permissions`, `background: { service_worker: "background.js", type: "module" }`, `action.default_popup: "popup.html"`, `minimum_chrome_version: "125"` (child `sessionId` in `chrome.debugger` debuggee targets).
+- `manifest.json`: `manifest_version: 3`, name `DeskAuto`, `permissions: ["debugger", "identity", "storage", "tabs", "sidePanel", "notifications"]`, `optional_host_permissions: ["http://*/*", "https://*/*"]`, `background: { service_worker: "background.js", type: "module" }`, `side_panel.default_path: "panel.html"`, toolbar click opens the panel (`chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })`),
+- Produces: `export async function mcpCall(address: string, key: string, tool: string, args: object, fetchFn = fetch): Promise<object>` in `extension/mcp.js`: POST `${address}/api/mcp`, headers `Authorization: Bearer <key>`, `Content-Type: application/json`, `Accept: application/json, text/event-stream`, body `{ jsonrpc: '2.0', id, method: 'tools/call', params: { name: tool, arguments: args } }`. Reads JSON, or the last `data:` line of an SSE body; returns `result.structuredContent` or the parsed `result.content[0].text`; throws the text on `result.isError` or a JSON-RPC `error`. If the stateless server insists on `initialize` first, send it in the same helper and note it in a `ponytail:` comment. `minimum_chrome_version: "125"` (child `sessionId` in `chrome.debugger` debuggee targets).
 
+- [ ] **Step 0: Test and write `mcp.js`.** Client-half tests in `tests/ext-mcp.test.ts` with a fake `fetchFn`: `parses a JSON reply`, `parses an SSE reply`, `throws a tool error's text`, `sends the key as a Bearer header`. Run → FAIL, implement, run → PASS. Then one live check: with `pnpm dev` and a real key, `mcpCall('http://localhost:3000', key, 'list_sessions', {})` returns an array.
 - [ ] **Step 1: Implement `background.js`**:
-  - **Connect:** handles a popup message `{type:'connect', address}`: normalise (trim, drop trailing `/`, require `http:`/`https:`); `state` = 32 random base64url chars; `launchWebAuthFlow({ url: `${address}/extension/connect?redirect=${encodeURIComponent(chrome.identity.getRedirectURL())}&state=${state}`, interactive: true })`; parse the fragment, check `state`, store `{address, key}` in `chrome.storage.local`.
-  - **Share / Stop:** `{type:'share', tabId}` opens `ws(s)://<address>/ext/connect` (scheme from the address), sends hello then share. Tab title/URL changes (`chrome.tabs.onUpdated` for that tab) are sent as `tab`. `{type:'stop'}` detaches and sends `unshare {reason:'taken-back'}`.
+  - **Connect:** handles a panel message `{type:'connect', address}`: normalise (trim, drop trailing `/`, require `http:`/`https:`); `chrome.permissions.request({ origins: [address + '/*'] })` (called from the panel's click handler, which carries the user gesture); `state` = 32 random base64url chars; `launchWebAuthFlow({ url: `${address}/extension/connect?redirect=${encodeURIComponent(chrome.identity.getRedirectURL())}&state=${state}`, interactive: true })`; parse the fragment, check `state`, store `{address, key}` in `chrome.storage.local`.
+  - **Socket:** opened on sign-in and on worker start when a key is stored: `ws(s)://<address>/ext/connect` (scheme from the address), hello first.
+  - **Share / Stop:** `{type:'share', tabId}` sends share.
+  - **Share request from the dashboard:** `request-share` → `chrome.notifications.create` with title `DeskAuto`, message `DeskAuto wants to use this tab: ‹active tab title›.`, buttons Allow / Deny, `requireInteraction: true`, plus a message to the panel if open. Allow (notification button or panel) → `share-answer {allowed: true}` then `share {tabId, requestId}`. Deny → `allowed: false`. Not shareable active tab → answer `allowed: false` at once. Tab title/URL changes (`chrome.tabs.onUpdated` for that tab) are sent as `tab`. `{type:'stop'}` detaches and sends `unshare {reason:'taken-back'}`.
   - **`attach`:** `chrome.debugger.attach({tabId}, '1.3')`, then build the router with `sendToTab = (m, p, child) => chrome.debugger.sendCommand(child ? {tabId, sessionId: child} : {tabId}, m, p)`, `targetId` from `chrome.debugger.getTargets()`. Queue `cdp` frames that arrive before attach finishes and replay them after. On attach failure send `detached`.
   - **`detach`:** `chrome.debugger.detach`.
   - **Debugger events:** `chrome.debugger.onEvent` → `router.onTabEvent(method, params, source.sessionId)`. `chrome.debugger.onDetach`: reason `canceled_by_user` → `unshare {reason:'taken-back'}`, else `detached {reason}`. `chrome.tabs.onRemoved` for the shared tab → `unshare {reason:'taken-back'}`.
   - **Keepalive and reconnect:** `ping` every 20 s. If the socket closes while a tab is shared (not a 4401), reconnect with backoff 1 s doubling to 30 s and re-send hello and share. On 4401, forget the key and show "Signed out: connect again".
-- [ ] **Step 2: Implement `popup.html`/`popup.js`.** States:
+- [ ] **Step 2: Implement `panel.html`/`panel.js`** (side panel). States:
   - **not connected:** address field (placeholder `https://desk.example.com`) and Connect, with the note `Your DeskAuto must be reachable from this browser.`
   - **connected:** the server address, `Let DeskAuto use this tab` (disabled with the reason on `chrome://`, `chrome-extension://`, `https://chrome.google.com/webstore`, `https://chromewebstore.google.com`), Disconnect.
   - **sharing:** `Sharing: ‹title›` and Stop. When a task is attached, also show `DeskAuto is working in this tab`.
+  - **goal box + Run** (shown when connected): shares the current tab if needed, then `mcpCall(..., 'start_task', { task, runs_on: 'browser', browser_id: 'ext:<shareId>' })` (the `ready`/share reply gives the panel its `shareId` via the background). Stores the `session_id`.
+  - **running task:** every 2 s `get_session` + `get_steps`: the last steps as one-line items, status, an `Open in DeskAuto` link (`url`), Stop (`stop_session`). A pending question shows its quick replies and a text box (`answer`); an approval shows Allow / Deny (`answer {allow}`); a password request shows only `Answer in DeskAuto` linking to `url`. Polling stops when the status is done, error or stopped.
+  - **share request:** the Allow / Deny prompt, mirrored from the notification.
   - **errors:** a failed connect shows `Could not reach <address>.`; for a `localhost`/`127.0.0.1` address it adds `Is DeskAuto running on this computer?`
 - [ ] **Step 3: Write `extension/README.md`:** install (chrome://extensions → Developer mode → Load unpacked → `extension/`), connect, share, and this manual checklist:
-  1. Connect to `http://localhost:3000` (sign in if asked) → popup shows connected; Settings → API keys lists `Chrome extension`.
+  1. Connect to `http://localhost:3000` (sign in if asked) → side panel shows connected; Settings → API keys lists `Chrome extension`.
   2. Share a normal tab → New task → Browser lists `Your Chrome: ‹title›`.
   3. Run "read this page's heading" → the debugging banner appears during the task and goes when it ends.
-  4. Stop four ways, one run each: popup Stop; banner ×; close the tab; revoke the key → task shows `You took your Chrome tab back.` / `Your Chrome went away.`, no hang.
-  5. Restart the server while shared → popup shows Reconnecting…, then the tab is listed again without clicking.
+  4. Stop four ways, one run each: side-panel Stop; banner ×; close the tab; revoke the key → task shows `You took your Chrome tab back.` / `Your Chrome went away.`, no hang.
+  5. Restart the server while shared → side panel shows Reconnecting…, then the tab is listed again without clicking.
   6. Navigate the shared tab to `chrome://settings` mid-task → task stops with `Your Chrome went away.`
-- [ ] **Step 4: Verify:** `node --check extension/background.js extension/popup.js extension/router.js`; `node -e "JSON.parse(require('fs').readFileSync('extension/manifest.json'))"`; run the manual checklist in a real Chrome and note results in the PR description.
+  7. From the side panel: type a goal, Run → the task appears in DeskAuto's session list too; its steps show in the panel.
+  8. A task that asks a question → quick reply in the panel answers it; the dashboard shows it answered.
+  9. Dashboard `Use my Chrome` → notification; Allow → the tab is selected in the picker. Again with Deny → `Not allowed in Chrome`. Again ignoring it 60 s → same.
+- [ ] **Step 4: Verify:** `node --check extension/background.js extension/panel.js extension/router.js extension/mcp.js`; `node -e "JSON.parse(require('fs').readFileSync('extension/manifest.json'))"`; run the manual checklist in a real Chrome and note results in the PR description.
 - [ ] **Step 5: Commit** `feat(extension): DeskAuto for Chrome`
 
 ---
