@@ -57,7 +57,10 @@ export async function deleteConfig(id: string): Promise<void> {
 }
 
 function capable(c: ModelConfig, role: Role): boolean {
-  if (role === 'embedder') return !!provider(c.provider)?.capabilities.includes('embed');
+  if (role === 'embedder') { // the provider embeds and this is an embedding model, not a chat model (gemma, gpt-4.1)
+    const p = provider(c.provider);
+    return !!p?.capabilities.includes('embed') && (p.embedModels.includes(c.model) || /embed|minilm|bge-/i.test(c.model));
+  }
   if (role === 'agent') return c.vision;
   return true;
 }
