@@ -16,7 +16,7 @@ import { NewTaskDialog } from './new-task';
 import { pendingCount, useSessions } from './use-sessions';
 
 const NAV = [
-  ['Mission', '/'], ['Sessions', '/sessions'], ['Prompts', '/prompts'], ['Models', '/models'], ['Integrations', '/integrations'],
+  ['Mission', '/'], ['Sessions', '/sessions'], ['Prompts', '/prompts'], ['Skills', '/skills'], ['Models', '/models'], ['Integrations', '/integrations'],
   ['Memory', '/memory'], ['Vault', '/vault'], ['Profiles', '/profiles'], ['Observability', '/observability'], ['Team', '/team'], ['Docs', '/docs'],
 ] as const;
 
@@ -82,6 +82,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <DropdownMenuLabel className="grid"><span>{me?.name}</span><span className="text-xs font-normal text-muted-foreground">{me?.email}</span></DropdownMenuLabel>
                   <DropdownMenuItem asChild><Link href="/account">Your account</Link></DropdownMenuItem>
                   <DropdownMenuItem asChild><Link href="/team">Team</Link></DropdownMenuItem>
+                  <DropdownMenuItem asChild><Link href="/account#chrome-extension">Chrome extension</Link></DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onSelect={() => setTheme(theme === 'light' ? 'dark' : 'light')}>
                     {theme === 'light' ? <Moon /> : <Sun />}{theme === 'light' ? 'Dark theme' : 'Light theme'}

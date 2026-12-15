@@ -9,6 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
+import { SkillChips, SlashSuggest, kindOfDefault } from '@/components/desk/skill-picker';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { AUTONOMY } from '@/lib/autonomy';
 import { Desktop, PageView } from '@/components/desk/desktop';
@@ -17,6 +18,7 @@ import { SessionMetrics } from '@/components/desk/turns';
 import { Markdown } from '@/components/desk/markdown';
 import { StatusBadge } from '@/components/desk/status';
 import { StepFeed } from '@/components/desk/steps';
+import { ReplayButton } from '@/components/desk/replay';
 import { useNewTask } from '@/components/desk/top-bar';
 import { useEvents } from '@/components/desk/use-events';
 import { ago, api, type PastSession, type SessionView } from '@/lib/client';
@@ -74,6 +76,7 @@ function OpenSession({ s }: { s: SessionView }) {
   const browser = s.kind === 'browser'; // a Cloudflare headless browser: watched as a page, no take-over
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  const [skills, setSkills] = useState<string[]>(s.skills ?? []);
   const live = status ?? s.status;
   const running = live === 'running' || live === 'waiting_for_user';
   const sum = summarize(events);
@@ -87,7 +90,13 @@ function OpenSession({ s }: { s: SessionView }) {
     setBusy(true);
     try {
       if (answering) await api(`/api/approvals/${encodeURIComponent(answering.callId)}`, { method: 'POST', json: { answer: msg } });
-      else await api(`/api/sessions/${s.id}/messages`, { method: 'POST', json: { text: msg } });
+      else {
+        await api(`/api/sessions/${s.id}/messages`, { method: 'POST', json: { text: msg } });
+        if (msg.startsWith('/')) { // /name attached skills: show them
+          const v = await api<{ open?: SessionView }>(`/api/sessions/${s.id}`).catch(() => null);
+          if (v?.open) setSkills(v.open.skills);
+        }
+      }
       if (!quick) setText('');
     } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
   }
@@ -104,6 +113,7 @@ function OpenSession({ s }: { s: SessionView }) {
             {sum.steps} steps{s.runStartedAt ? ` · ${ago(s.runStartedAt)}` : ''} · {(sum.tokens / 1000).toFixed(1)}k tokens · {s.profile ?? 'throwaway'}
           </span>
           <span className="ml-auto flex flex-wrap items-center gap-2">
+            <ReplayButton sessionId={s.id} events={events} />
             <Select defaultValue={s.autonomy ?? 'blocked'} onValueChange={(v) => api(`/api/sessions/${s.id}`, { method: 'PATCH', json: { autonomy: v } }).then(() => toast.success('Applies from the next task'), (e) => toast.error(e.message))}>
               <SelectTrigger className="h-9 w-56" aria-label="When to involve you"><SelectValue /></SelectTrigger>
               <SelectContent>{AUTONOMY.map((a) => <SelectItem key={a.value} value={a.value}>{a.label}</SelectItem>)}</SelectContent>
@@ -138,18 +148,20 @@ function OpenSession({ s }: { s: SessionView }) {
           <TabsContent value="instructions" className="min-h-0 flex-1 overflow-y-auto px-3"><Instructions id={s.id} initial={s.instructions} /></TabsContent>
           <TabsContent value="prompt" className="min-h-0 flex-1 overflow-y-auto px-3"><PromptPreview id={s.id} /></TabsContent>
         </Tabs>
-        <div className="grid gap-2 border-t p-3">
+        <div className="relative grid gap-2 border-t p-3">
+          <SkillChips sessionId={s.id} skills={skills} defaultSkill={s.defaultSkill} onChange={setSkills} />
           {waiting && <PendingCard item={waiting} title="Needs you" compact />}
           {!running && (
             <div className="flex flex-wrap gap-1.5" aria-label="Quick replies">
               {QUICK.map((q) => <Button key={q} size="xs" variant="outline" disabled={busy} onClick={() => void send(q)}>{q}</Button>)}
             </div>
           )}
+          {!answering && <SlashSuggest text={text} onPick={setText} kind={kindOfDefault(s.defaultSkill)} className="absolute inset-x-3 bottom-full mb-1" />}
           <form className="flex items-end gap-2 rounded-2xl border bg-background p-1.5" onSubmit={(e) => { e.preventDefault(); void send(); }}>
             <label htmlFor="steer" className="sr-only">{answering ? 'Answer the agent' : 'Message the agent'}</label>
             <Textarea id="steer" rows={2} value={text} onChange={(e) => setText(e.target.value)} disabled={running && !answering}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }}
-              placeholder={answering ? 'Or type your answer…' : running ? 'The agent is working. Stop it to change course.' : 'Give it the next task, or change course…'}
+              placeholder={answering ? 'Or type your answer…' : running ? 'The agent is working. Stop it to change course.' : 'Give it the next task, or change course… (/ for skills)'}
               className="min-h-0 resize-none border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent" />
             <Button type="submit" size="icon" aria-label="Send" disabled={busy || (running && !answering) || !text.trim()}>{busy ? <Spinner /> : <Send />}</Button>
           </form>
@@ -175,6 +187,7 @@ function ClosedSession({ r, reload }: { r: PastSession; reload: () => void }) {
           <p className="text-xs text-muted-foreground">Profile: <span className="font-mono text-foreground">{r.profile ?? 'throwaway'}</span></p>
           <SessionMetrics sessionId={r.sessionId} title={r.title} refresh={events.length} />
           <div className="flex flex-wrap gap-2">
+            <ReplayButton sessionId={r.sessionId} events={events} className="h-10 px-4" />
             <Button size="lg" disabled={busy} onClick={async () => {
               setBusy(true);
               try { await api(`/api/sessions/${r.sessionId}/reopen`, { method: 'POST' }); reload(); }

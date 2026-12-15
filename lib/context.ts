@@ -61,13 +61,16 @@ export function previewOf(text: string, callId: string): { path: string; text: s
   return { path, text: `[output was ${text.length.toLocaleString('en')} characters; saved to ${path}. Read more with run_command, e.g. sed -n '1,200p' ${path}]\n${text.slice(0, PREVIEW)}` };
 }
 
+/** Skill instructions reach the model whole: never offloaded (lib/skills). */
+const SKILL_TOOLS = new Set(['skill', 'skill_read', 'skill_search']);
+
 /** Replace big text/json results with a preview; each is written to the desktop once (seen = callIds already written). */
 export async function offloadLarge<P extends Prompt>(
   prompt: P, write: (path: string, text: string) => Promise<void>, seen: Set<string>,
 ): Promise<P> {
   const pending: Promise<void>[] = [];
   const out = mapResults(prompt, (r) => {
-    if (isImageOutput(r.output) || r.output?.type === 'content') return r.output;
+    if (isImageOutput(r.output) || r.output?.type === 'content' || SKILL_TOOLS.has((r as { toolName?: string }).toolName ?? '')) return r.output;
     const text = typeof r.output?.value === 'string' ? r.output.value : JSON.stringify(r.output?.value ?? null);
     const p = previewOf(text, r.toolCallId);
     if (!p) return r.output;

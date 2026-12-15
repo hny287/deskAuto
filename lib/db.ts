@@ -50,9 +50,12 @@ export interface DB {
     integration_ids: Json<string[] | null>; instructions: string; goal: string | null; status: SessionStatus; steps: number; autonomy: ColumnType<string | null, string | null | undefined, string | null>;
     kind: ColumnType<string, string | undefined, string>; browser_id: ColumnType<string | null, string | null | undefined, string | null>; desktop_id: ColumnType<string | null, string | null | undefined, string | null>;
     created_at: Created; updated_at: Stamp; closed_at: ColumnType<Date | null, string | null | undefined, string | null>;
+    skills: Json0<string[]>; // skills attached to the session (lib/skills)
   };
+  skills: { id: string; name: string; description: string; body: string; files: Json0<Record<string, string>>; sites: Json0<string[]>; created_by: NullStr; created_at: Created; updated_at: Stamp };
   notebooks: { session_id: string; markdown: string; updated_at: Stamp };
   events: { session_id: string; seq: number; data: Json<SessionEvent> };
+  frames: { id: string; session_id: string; user_id: NullStr; created_at: Created; data: Buffer };
 }
 
 export const dbUrl = () => {
@@ -122,6 +125,17 @@ async function migrate(db: Kysely<DB>, schema: string) {
     .addColumn('created_at', 'timestamptz', (c) => c.notNull().defaultTo(now))
     .addColumn('last_used_at', 'timestamptz')
     .execute();
+  // Team skills (lib/skills): know-how the agent loads when it needs it.
+  await s.createTable('skills').ifNotExists()
+    .addColumn('id', 'text', (c) => c.primaryKey())
+    .addColumn('name', 'text', (c) => c.notNull().unique())
+    .addColumn('description', 'text', (c) => c.notNull())
+    .addColumn('body', 'text', (c) => c.notNull())
+    .addColumn('files', 'jsonb', (c) => c.notNull().defaultTo(sql`'{}'`))
+    .addColumn('created_by', 'text')
+    .addColumn('created_at', 'timestamptz', (c) => c.notNull().defaultTo(now))
+    .addColumn('updated_at', 'timestamptz', (c) => c.notNull().defaultTo(now))
+    .execute();
   await s.createTable('profiles').ifNotExists()
     .addColumn('name', 'text', (c) => c.primaryKey())
     .addColumn('notes', 'text', (c) => c.notNull().defaultTo(''))
@@ -145,6 +159,15 @@ async function migrate(db: Kysely<DB>, schema: string) {
     .addColumn('markdown', 'text', (c) => c.notNull())
     .addColumn('updated_at', 'timestamptz', (c) => c.notNull())
     .execute();
+  // Step pictures, kept for a session's replay after it ends (lib/frames).
+  await s.createTable('frames').ifNotExists()
+    .addColumn('id', 'text', (c) => c.primaryKey())
+    .addColumn('session_id', 'text', (c) => c.notNull())
+    .addColumn('user_id', 'text')
+    .addColumn('created_at', 'timestamptz', (c) => c.notNull().defaultTo(now))
+    .addColumn('data', 'bytea', (c) => c.notNull())
+    .execute();
+  await sql.raw(`CREATE INDEX IF NOT EXISTS frames_session ON "${schema}".frames (session_id, created_at)`).execute(db);
   await s.createTable('events').ifNotExists()
     .addColumn('session_id', 'text', (c) => c.notNull())
     .addColumn('seq', 'integer', (c) => c.notNull())
@@ -165,7 +188,7 @@ async function migrate(db: Kysely<DB>, schema: string) {
   // Columns added after the first Postgres release.
   for (const [table, col] of [
     ['secrets', "note text NOT NULL DEFAULT ''"], ['secrets', 'last_used_at timestamptz'], ['presets', 'autonomy text'], ['sessions', 'autonomy text'],
-    ['sessions', 'user_id text'], ['profiles', 'user_id text'], ['secrets', 'user_id text'], ['sessions', "kind text NOT NULL DEFAULT 'desktop'"], ['sessions', 'browser_id text'], ['sessions', 'desktop_id text'],
+    ['sessions', 'user_id text'], ['profiles', 'user_id text'], ['secrets', 'user_id text'], ['sessions', "kind text NOT NULL DEFAULT 'desktop'"], ['sessions', 'browser_id text'], ['sessions', 'desktop_id text'], ['sessions', "skills jsonb NOT NULL DEFAULT '[]'"], ['skills', "sites jsonb NOT NULL DEFAULT '[]'"],
   ]) {
     await sql.raw(`ALTER TABLE "${schema}"."${table}" ADD COLUMN IF NOT EXISTS ${col}`).execute(db);
   }

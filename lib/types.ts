@@ -43,13 +43,14 @@ export type SessionStatus =
 export type SessionEvent = { seq: number; at: string } & (
   | { type: 'status'; status: SessionStatus }
   | { type: 'user'; text: string }
-  /** the session came back on a new desktop: reopened by its owner, or resumed after a restart */
-  | { type: 'desktop'; reason: 'reopened' | 'resumed' }
+  /** the session came back: reopened by its owner, or resumed after a restart; where: on what (older events: a desktop) */
+  | { type: 'desktop'; reason: 'reopened' | 'resumed'; where?: 'desktop' | 'browser' | 'chrome' }
   | { type: 'text'; delta: string }
   /** the model's (summarised) reasoning before it acts */
   | { type: 'thinking'; delta: string }
   | { type: 'tool'; callId: string; name: string; args: unknown }
-  | { type: 'tool_result'; callId: string; ok: boolean; summary: string; screenshotId?: string }
+  | { type: 'clipboard'; columns: string[]; rows: string[][]; text: string }
+  | { type: 'tool_result'; callId: string; ok: boolean; summary: string; screenshotId?: string; /** Your Chrome: where the step's time went, in ms (act, settle, look, picture, total) */ timing?: Record<string, number>; /** where it clicked, with the page's size (for the replay) */ pointer?: { x: number; y: number; vw: number; vh: number } }
   | { type: 'approval'; callId: string; name: string; args: unknown }
   | { type: 'ask_user'; callId: string; question: string; choices?: string[]; secretName?: string }
   | { type: 'usage'; inputTokens: number; outputTokens: number; step: number; cachedTokens?: number; cacheWriteTokens?: number; reasoningTokens?: number; model?: string; ms?: number }

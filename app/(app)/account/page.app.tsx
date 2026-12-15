@@ -60,6 +60,16 @@ export default function AccountPage() {
         </label>
       </section>
       <McpKeys />
+      <section id="chrome-extension" className="grid scroll-mt-20 gap-3 rounded-2xl border bg-card p-5">
+        <h2 className="text-lg font-bold">Chrome extension</h2>
+        <p className="text-sm text-muted-foreground">Let tasks work in a tab you share from your own Chrome, with your logins. Start, follow and answer them from Chrome&rsquo;s side panel or here, and take the tab back at any time.</p>
+        <ol className="grid list-decimal gap-1 pl-5 text-sm">
+          <li>Download and unzip it.</li>
+          <li>In Chrome, open <code className="font-mono">chrome://extensions</code>, turn on <b>Developer mode</b>, click <b>Load unpacked</b> and choose the <code className="font-mono">deskauto</code> folder.</li>
+          <li>Click the DeskAuto icon, enter <code className="font-mono">{typeof window === 'undefined' ? 'this address' : window.location.origin}</code> and Connect.</li>
+        </ol>
+        <Button asChild className="justify-self-start"><a href="/api/ext/download" download>Download the extension (.zip)</a></Button>
+      </section>
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" onClick={async () => { await api('/api/auth/logout', { method: 'POST' }); router.replace('/login'); }}>Sign out</Button>
         <Button variant="outline" onClick={async () => { await api('/api/auth/signout-all', { method: 'POST' }); router.replace('/login'); }}>Sign out everywhere</Button>

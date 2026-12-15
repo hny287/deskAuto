@@ -4,6 +4,7 @@ import { DockerDesktopSandbox, dockerClient } from './sandbox/docker';
 import { CloudBrowser } from './sandbox/cloud-browser';
 import { browserAccount, desktopAccount } from './integrations';
 import { E2BDesktopSandbox } from './sandbox/e2b';
+import { defaultSkill } from './skills';
 import { EventBuffer } from './events';
 import { HttpError } from './http';
 import { appendEvent, loadRun, saveRun, scrubEvents, updateRun } from './persist';
@@ -11,6 +12,7 @@ import { redact } from './secrets';
 import { touchProfile } from './profiles';
 import { closeBrowser, desktopCdp } from './tools/browser';
 import { WITHHELD } from './context';
+import { startPruning } from './frames';
 import { summarize } from './steps';
 import type { Autonomy } from './autonomy';
 import type { SessionEvent, SessionKind, SessionStatus } from './types';
@@ -40,10 +42,16 @@ export type Session = {
   screenshots: Map<string, Buffer>;
   lastActiveAt: number;
   run?: { abort: AbortController; startedAt: number };
+  /** Your Chrome: the conversation so far (AI SDK messages), for the agent loop that runs in the extension (lib/ext-agent.ts). */
+  chromeMessages?: unknown[];
+  /** The agent's clipboard (lib/clipboard): what it collected in this chat, to paste. */
+  clipboard?: import('./clipboard').Clip;
   /** extra instructions for this session, editable between runs */
   instructions?: string;
   /** when the agent involves the user */
   autonomy?: Autonomy;
+  /** skills attached to the session (/name or the picker), in force for every run (lib/skills) */
+  skills?: string[];
   /** "provider:model" of the agent's current run, for cost and usage */
   model?: string;
   /** set by type_secret: the next screenshot is kept out of the log, storage and the model's view */
@@ -54,7 +62,7 @@ export type Session = {
   sensitive?: Set<string>;
 };
 
-export type NewSession = { userId?: string; title?: string; profile?: string; presetId?: string; modelConfigId?: string; integrationIds?: string[]; autonomy?: Autonomy; kind?: SessionKind; browserId?: string; desktopId?: string };
+export type NewSession = { userId?: string; title?: string; profile?: string; presetId?: string; modelConfigId?: string; integrationIds?: string[]; autonomy?: Autonomy; kind?: SessionKind; browserId?: string; desktopId?: string; skills?: string[] };
 
 // The map lives on globalThis so dev hot reload keeps live desktops attached.
 type State = { sessions: Map<string, Session>; reaper?: ReturnType<typeof setInterval> };
@@ -66,6 +74,7 @@ const sessions = state.sessions;
 function ensureReaper() {
   state.reaper ??= setInterval(() => reapIdle(Date.now()), 60_000);
   state.reaper.unref?.();
+  startPruning(); // replay pictures older than 30 days
 }
 
 /** How many may be open at once, per kind: desktops (MAX_SESSIONS; Docker and E2B) and browser-only sessions (MAX_BROWSER_SESSIONS). */
@@ -85,7 +94,12 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
   if ([...sessions.values()].filter((x) => x.kind === kind).length >= max) {
     throw new HttpError(429, kind === 'browser' ? `At most ${max} browser sessions can run at once (MAX_BROWSER_SESSIONS).` : `At most ${max} desktops can run at once (MAX_SESSIONS).`);
   }
-  const account = kind === 'browser' ? await browserAccount(i.browserId) : null;
+  // ext:<shareId> = a tab the person shared from their own Chrome (the extension); no integration, no viewport
+  const shareId = kind === 'browser' && i.browserId?.startsWith('ext:') ? i.browserId.slice(4) : undefined;
+  if (shareId !== undefined && !i.userId) throw new HttpError(400, 'Sign in to use your Chrome.');
+  const account = shareId !== undefined
+    ? { id: i.browserId!, name: 'Your Chrome', provider: 'extension' as const, spec: { provider: 'extension' as const, userId: i.userId!, shareId }, viewport: undefined }
+    : kind === 'browser' ? await browserAccount(i.browserId) : null;
   const remote = kind === 'desktop' && i.desktopId ? await desktopAccount(i.desktopId) : null;
   if (kind === 'desktop' && i.desktopId && !remote) throw new HttpError(400, 'That desktop provider is not available: check it on the Integrations page.');
   if (remote) i = { ...i, profile: undefined }; // profiles are Docker volumes on this server
@@ -100,11 +114,17 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
   const s: Session = {
     id, userId: i.userId, title: i.title?.trim() || 'Untitled session', status: 'starting',
     profile: i.profile, presetId: i.presetId, modelConfigId: i.modelConfigId, integrationIds: i.integrationIds,
-    kind, browserId: i.browserId, desktopId: remote?.id, viewport: account?.viewport,
-    ...(account ? { cloud: new CloudBrowser(account.spec, account.viewport) }
+    kind, browserId: i.browserId, desktopId: remote?.id, viewport: account?.viewport, skills: i.skills?.length ? [...new Set(i.skills)] : undefined,
+    ...(account ? { cloud: new CloudBrowser(account.spec, account.viewport, shareId === undefined ? {} : {
+      // The person's tab went away: stop the task and say why (killSession aborts the run).
+      onGone: (message) => { s.events.push({ type: 'error', message }); void killSession(id); },
+    }) }
       : { sandbox: remote ? new E2BDesktopSandbox({ sessionId: id, apiKey: remote.apiKey }) : new DockerDesktopSandbox({ sessionId: id, profile: i.profile }) }),
     events: new EventBuffer(restore?.history), screenshots: new Map(), lastActiveAt: Date.now(),
   };
+  // The agent's clipboard comes back with the session (its last clipboard event).
+  const clip = [...(restore?.history ?? [])].reverse().find((e) => e.type === 'clipboard');
+  if (clip?.type === 'clipboard') s.clipboard = { columns: clip.columns, rows: clip.rows, text: clip.text };
   // Screenshots withheld after type_secret stay withheld after a restart.
   for (const e of restore?.history ?? []) if (e.type === 'tool_result' && e.summary === WITHHELD) (s.withheld ??= new Set()).add(e.callId);
   sessions.set(id, s); // reserve the slot before the slow container start
@@ -117,7 +137,7 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
     await saveRun({
       sessionId: id, userId: s.userId ?? null, title: s.title, profile: s.profile ?? null, presetId: s.presetId ?? null, modelConfigId: s.modelConfigId ?? null,
       integrationIds: s.integrationIds ?? null, instructions: s.instructions ?? '', goal: prev?.goal ?? null, status: 'starting', steps: prev?.steps ?? 0,
-      autonomy: s.autonomy ?? null, kind, browserId: s.browserId ?? null, desktopId: s.desktopId ?? null,
+      autonomy: s.autonomy ?? null, kind, browserId: s.browserId ?? null, desktopId: s.desktopId ?? null, skills: s.skills ?? [],
     });
     if (s.profile) await touchProfile(s.userId, s.profile);
   } catch (e) {
@@ -125,7 +145,10 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
     throw e;
   }
   s.events.subscribe((e) => appendEvent(id, e));
-  if (restore?.reason) s.events.push({ type: 'desktop', reason: restore.reason }); // marks where the new desktop's activity starts
+  if (restore?.reason) { // marks where the new desktop's (browser's, tab's) activity starts
+    const k = sessionKindForSkills(s);
+    s.events.push({ type: 'desktop', reason: restore.reason, where: k === 'chrome' ? 'chrome' : k === 'browser' ? 'browser' : 'desktop' });
+  }
   try {
     await (s.cloud ?? s.sandbox!).start();
   } catch (e) {
@@ -142,6 +165,23 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
 }
 
 export const getSession = (id: string) => sessions.get(id);
+
+/** Which built-in skills fit a session: desktop (Docker), e2b, browser (cloud/local) or chrome (a shared tab). */
+export function sessionKindForSkills(s: Pick<Session, 'kind' | 'browserId' | 'sandbox'>): 'desktop' | 'e2b' | 'browser' | 'chrome' {
+  if (s.kind === 'browser') return s.browserId?.startsWith('ext:') ? 'chrome' : 'browser';
+  return s.sandbox instanceof E2BDesktopSandbox ? 'e2b' : 'desktop';
+}
+
+/**
+ * For a Your Chrome session (browserId ext:<shareId>): the shared tab's current page, from the extension relay, so
+ * the agent starts where the person is. Only the session owner's own share; undefined for any other session.
+ */
+export function chromeTab(s: Pick<Session, 'browserId' | 'userId'>): { url?: string; title?: string } | undefined {
+  if (!s.browserId?.startsWith('ext:')) return undefined;
+  const relay = (globalThis as { __ext?: { tabs(userId: string): { shareId: string; title: string; url: string }[] } }).__ext;
+  const t = s.userId ? relay?.tabs(s.userId).find((x) => x.shareId === s.browserId!.slice(4)) : undefined;
+  return t ? { url: t.url, title: t.title } : {};
+}
 
 /** The session's browser for the browser tools: the desktop's Chrome, or its cloud browser. */
 export const cdpFor = (s: Session) => (s.cloud ? () => s.cloud!.get() : desktopCdp(s.sandbox as DockerDesktopSandbox));
@@ -239,6 +279,7 @@ export async function view(s: Session) {
     presetId: s.presetId ?? null, modelConfigId: s.modelConfigId ?? null, integrationIds: s.integrationIds ?? null,
     streamUrl: await viewerUrl(s), lastActiveAt: s.lastActiveAt, instructions: s.instructions ?? '',
     autonomy: s.autonomy ?? null, runStartedAt: s.run?.startedAt ?? null, ...summarize(s.events.since(0)),
+    browserId: s.browserId ?? null, skills: s.skills ?? [], defaultSkill: defaultSkill(sessionKindForSkills(s)), // attached skills (lib/skills); the default is always on
   };
 }
 

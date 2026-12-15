@@ -9,7 +9,7 @@ import { createAzure } from '@ai-sdk/azure';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-import type { EmbeddingModel, LanguageModel } from 'ai';
+import { wrapLanguageModel, type EmbeddingModel, type LanguageModel } from 'ai';
 import { createOllama } from 'ollama-ai-provider-v2';
 
 export type Capability = 'chat' | 'vision' | 'embed';
@@ -174,8 +174,29 @@ function assertComplete(providerId: string, c: Credentials) {
   if (missing.length) throw new Error(`${provider(providerId)?.label ?? providerId} needs: ${missing.join(', ')}`);
 }
 
+/**
+ * ollama-ai-provider-v2 (4.1.0) hands image bytes to an AI SDK helper that now expects them wrapped, and fails with
+ * "Cannot read properties of undefined (reading 'replace')" on every image (the Test button's, every screenshot). It
+ * reads base64 text correctly: give it images as base64. Remove when the provider is fixed.
+ */
+const imagesAsBase64 = {
+  specificationVersion: 'v3' as const,
+  transformParams: async ({ params }: { params: { prompt: { role: string; content: unknown }[] } }) => ({
+    ...params,
+    prompt: params.prompt.map((m) => (Array.isArray(m.content)
+      ? { ...m, content: m.content.map((p: { type?: string; data?: { type?: string; data?: unknown } }) => (p.type === 'file' && p.data?.type === 'data' && typeof p.data.data !== 'string' && p.data.data
+        ? { ...p, data: { ...p.data, data: Buffer.from(p.data.data as Uint8Array).toString('base64') } }
+        : p)) }
+      : m)),
+  }),
+};
+
 export function buildLanguageModel(providerId: string, modelId: string, c: Credentials): LanguageModel {
   assertComplete(providerId, c);
+  if (providerId === 'ollama') {
+    const p = sdkFor(providerId, c) as unknown as (id: string) => LanguageModel;
+    return wrapLanguageModel({ model: p(modelId) as never, middleware: imagesAsBase64 as never }) as LanguageModel;
+  }
   const p = sdkFor(providerId, c) as unknown as { chat?: (id: string) => LanguageModel; languageModel?: (id: string) => LanguageModel } & ((id: string) => LanguageModel);
   // Chat Completions where a vendor offers both: it is what Azure deployments and OpenAI-compatible gateways serve.
   if ((providerId === 'azure' || (providerId === 'openai' && str(c.baseURL))) && p.chat) return p.chat(modelId);

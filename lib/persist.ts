@@ -14,6 +14,8 @@ export type RunRow = {
   browserId?: string | null;
   /** the E2B desktop integration of a desktop session (unset: this server's Docker) */
   desktopId?: string | null;
+  /** skills attached to the session (lib/skills) */
+  skills?: string[] | null;
   createdAt?: string; updatedAt?: string; closedAt?: string | null;
 };
 
@@ -23,11 +25,12 @@ export async function saveRun(r: RunRow): Promise<void> {
     user_id: r.userId ?? null, title: r.title, profile: r.profile, preset_id: r.presetId, model_config_id: r.modelConfigId,
     goal: r.goal, status: r.status, steps: r.steps, updated_at: new Date().toISOString(), closed_at: null,
     integration_ids: JSON.stringify(r.integrationIds ?? null), instructions: r.instructions ?? '', autonomy: r.autonomy ?? null, kind: r.kind ?? 'desktop', browser_id: r.browserId ?? null, desktop_id: r.desktopId ?? null,
+    skills: JSON.stringify(r.skills ?? []),
   };
   await (await db()).insertInto('sessions').values({ id: r.sessionId, ...row }).onConflict((oc) => oc.column('id').doUpdateSet(row)).execute();
 }
 
-type Patch = { status?: SessionStatus; steps?: number; goal?: string; title?: string; instructions?: string; autonomy?: Autonomy; closed?: boolean };
+type Patch = { status?: SessionStatus; steps?: number; goal?: string; title?: string; instructions?: string; autonomy?: Autonomy; skills?: string[]; closed?: boolean };
 
 // Updates to one session are applied in the order they were made, so a late "running" never overwrites "stopped".
 const updates = new Map<string, Promise<void>>();
@@ -36,6 +39,7 @@ export function updateRun(sessionId: string, patch: Patch): Promise<void> {
   const { closed, ...rest } = patch;
   const set: Record<string, unknown> = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
   if (closed !== undefined) set.closed_at = closed ? new Date().toISOString() : null;
+  if (set.skills) set.skills = JSON.stringify(set.skills); // jsonb
   if (!Object.keys(set).length) return Promise.resolve();
   const run = async () => { await (await db()).updateTable('sessions').set({ ...set, updated_at: new Date().toISOString() }).where('id', '=', sessionId).execute(); };
   const p = (updates.get(sessionId) ?? Promise.resolve()).then(run, run);
@@ -45,13 +49,13 @@ export function updateRun(sessionId: string, patch: Patch): Promise<void> {
   return p;
 }
 
-const COLUMNS = ['id', 'user_id', 'title', 'profile', 'preset_id', 'model_config_id', 'goal', 'status', 'steps', 'integration_ids', 'instructions', 'autonomy', 'kind', 'browser_id', 'desktop_id', 'created_at', 'updated_at', 'closed_at'] as const;
+const COLUMNS = ['id', 'user_id', 'title', 'profile', 'preset_id', 'model_config_id', 'goal', 'status', 'steps', 'integration_ids', 'instructions', 'autonomy', 'kind', 'browser_id', 'desktop_id', 'skills', 'created_at', 'updated_at', 'closed_at'] as const;
 type Row = { id: string; user_id: string | null; title: string; profile: string | null; preset_id: string | null; model_config_id: string | null; goal: string | null;
-  status: SessionStatus; steps: number; integration_ids: string[] | null; instructions: string; autonomy: string | null; kind: string; browser_id: string | null; desktop_id: string | null; created_at: Date; updated_at: Date; closed_at: Date | null };
+  status: SessionStatus; steps: number; integration_ids: string[] | null; instructions: string; autonomy: string | null; kind: string; browser_id: string | null; desktop_id: string | null; skills: string[] | null; created_at: Date; updated_at: Date; closed_at: Date | null };
 const toRun = (r: Row): RunRow => ({
   sessionId: r.id, userId: r.user_id, title: r.title, profile: r.profile, presetId: r.preset_id, modelConfigId: r.model_config_id,
   goal: r.goal, status: r.status, steps: r.steps, integrationIds: r.integration_ids, instructions: r.instructions,
-  autonomy: isAutonomy(r.autonomy) ? r.autonomy : null, kind: r.kind === 'browser' ? 'browser' : 'desktop', browserId: r.browser_id, desktopId: r.desktop_id,
+  autonomy: isAutonomy(r.autonomy) ? r.autonomy : null, kind: r.kind === 'browser' ? 'browser' : 'desktop', browserId: r.browser_id, desktopId: r.desktop_id, skills: r.skills ?? [],
   createdAt: r.created_at.toISOString(), updatedAt: r.updated_at.toISOString(), closedAt: r.closed_at?.toISOString() ?? null,
 });
 const select = async () => (await db()).selectFrom('sessions').select(COLUMNS);

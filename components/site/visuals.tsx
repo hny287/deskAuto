@@ -4,7 +4,7 @@
  * artifact, time split) fed with an example session, and a real screenshot of a DeskAuto desktop.
  * Example data, labelled as such where it shows numbers.
  */
-import { Brain, Globe, Hand, Monitor, Sparkles, Square, Wrench } from 'lucide-react';
+import { AppWindow, Brain, Globe, Hand, Monitor, Sparkles, Square, Wrench } from 'lucide-react';
 import { StepFeed } from '@/components/desk/steps';
 import { PendingCard } from '@/components/desk/ask';
 import { ArtifactView } from '@/components/desk/artifact';
@@ -144,22 +144,24 @@ export function MetricsVisual() {
 
 /** Desktop vs browser-only, side by side. */
 export function RunsOn() {
-  const rows: [string, string, string][] = [
-    ['Where it runs', 'Ubuntu GNOME in a container on your server, or an E2B desktop', 'Cloudflare, Browserbase, Browser Use, or a Playwright server on your machine'],
-    ['What the agent uses', 'Screen, apps, files, shell and Chrome', 'Web pages: read, click, fill, screenshots'],
-    ['Watching', 'The live desktop; take over the mouse and keyboard', 'The provider’s live view (Browserbase, Browser Use) or the page, refreshed every 2 s'],
-    ['When the task ends', 'The desktop stays open for follow-ups', 'The browser closes; reopen any time'],
+  const rows: [string, string, string, string][] = [
+    ['Where it runs', 'Ubuntu GNOME in a container on your server, or an E2B desktop', 'Cloudflare, Browserbase, Browser Use, or Playwright or Browser Use on your machine', 'One tab you share in your own Chrome, with the DeskAuto extension'],
+    ['What the agent uses', 'Screen, apps, files, shell and Chrome', 'Web pages: read, click, fill, screenshots', 'The same browser tools, in that tab only, with your logins'],
+    ['Watching', 'The live desktop; take over the mouse and keyboard', 'The provider’s live view (Browserbase, Browser Use) or the page, refreshed every 2 s', 'Your own tab: you see every click, and can use it too'],
+    ['When the task ends', 'The desktop stays open for follow-ups', 'The browser closes; reopen any time', 'The tab stays yours; the agent lets go'],
   ];
+  const cols = 'grid min-w-[760px] grid-cols-[0.9fr_1.2fr_1.2fr_1.2fr]';
   return (
-    <div className="overflow-hidden rounded-2xl border bg-card">
-      <div className="grid grid-cols-[1fr_1.3fr_1.3fr] border-b bg-muted/50 text-sm font-semibold">
+    <div className="overflow-x-auto rounded-2xl border bg-card">
+      <div className={`${cols} border-b bg-muted/50 text-sm font-semibold`}>
         <span className="p-4" />
         <span className="flex items-center gap-2 p-4"><Monitor className="size-4 text-primary" />Desktop</span>
         <span className="flex items-center gap-2 p-4"><Globe className="size-4 text-primary" />Browser only</span>
+        <a href={`${process.env.NEXT_PUBLIC_BASE_PATH}/chrome-extension`} className="flex items-center gap-2 p-4 hover:text-primary"><AppWindow className="size-4 text-primary" />Your Chrome</a>
       </div>
-      {rows.map(([k, a, b]) => (
-        <div key={k} className="grid grid-cols-[1fr_1.3fr_1.3fr] border-b text-sm last:border-0">
-          <span className="p-4 text-muted-foreground">{k}</span><span className="p-4">{a}</span><span className="p-4">{b}</span>
+      {rows.map(([k, a, b, c]) => (
+        <div key={k} className={`${cols} border-b text-sm last:border-0`}>
+          <span className="p-4 text-muted-foreground">{k}</span><span className="p-4">{a}</span><span className="p-4">{b}</span><span className="p-4">{c}</span>
         </div>
       ))}
     </div>

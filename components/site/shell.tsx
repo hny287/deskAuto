@@ -11,7 +11,7 @@ const HAS_APP = !process.env.NEXT_PUBLIC_SITE_STATIC;
 
 export const NAV: [string, string][] = [
   ['/product', 'Product'], ['/#tour', 'Tour'], ['/use-cases', 'Use cases'], ['/works-with', 'Integrations'],
-  ['/docs', 'Docs'], ['/benchmarks', 'Benchmarks'], ['/security', 'Security'], ['/faq', 'FAQ'],
+  ['/chrome-extension', 'Chrome extension'], ['/docs', 'Docs'], ['/benchmarks', 'Benchmarks'], ['/security', 'Security'], ['/faq', 'FAQ'],
 ];
 
 export const Wordmark = ({ className = '' }: { className?: string }) => (
