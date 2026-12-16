@@ -65,6 +65,16 @@ describe('a run in your Chrome, its agent loop in the extension', () => {
     expect(m.doStreamCalls).toHaveLength(1);
   });
 
+  it('marks the instructions for the prompt cache, as the other browsers do', async () => {
+    const m = model();
+    chromeRun(session(), { model: m as never, instructions: 'be brief', text: 'x', abort: new AbortController().signal });
+    relay.onAgent!('sh1', 'u1', { type: 'agent-model', runId: sent[0].runId, callId: 'c1', options: { prompt: [{ role: 'system', content: 'be brief' }, { role: 'user', content: [{ type: 'text', text: 'x' }] }] } });
+    await until(() => sent.some((x) => x.type === 'agent-model-end'));
+    const prompt = m.doStreamCalls[0].prompt as { role: string; providerOptions?: { anthropic?: { cacheControl?: unknown } } }[];
+    expect(prompt[0].providerOptions?.anthropic?.cacheControl).toEqual({ type: 'ephemeral' });
+    expect(prompt[1].providerOptions).toBeUndefined();
+  });
+
   it('ignores messages from another share or person', async () => {
     const m = model();
     chromeRun(session(), { model: m as never, instructions: '', text: 'x', abort: new AbortController().signal });
@@ -173,18 +183,35 @@ describe('a model that ends its turn without a reply', () => {
 });
 
 describe('lean context', () => {
+  it('the conversation so far stays the same from one model call to the next, so the prompt cache holds', () => {
+    // shortening older page states on every step changed the middle of the prompt each call: 34% cache hits in Chrome
+    const steps = Array.from({ length: 13 }, (_, i) => look(`s${i}`, 'browser_click', `[ok] step ${i}`));
+    let changes = 0;
+    for (let n = 3; n <= steps.length; n++) {
+      const before = JSON.stringify(leanPrompt(steps.slice(0, n - 1) as never));
+      const now = JSON.stringify(leanPrompt(steps.slice(0, n) as never).slice(0, n - 1));
+      if (before !== now) changes++;
+      const whole = (leanPrompt(steps.slice(0, n) as never) as unknown as { content: { output: { value: string } }[] }[]).filter((m) => m.content[0].output.value.includes('[state]')).length;
+      expect(whole).toBeGreaterThanOrEqual(2); // the newest two are always whole
+      expect(whole).toBeLessThanOrEqual(5);
+    }
+    expect(changes).toBeLessThanOrEqual(3); // was 11: once every few steps, not every step
+  });
+
   const look = (id: string, tool: string, line: string) => ({ role: 'tool', content: [{ type: 'tool-result', toolCallId: id, toolName: tool, output: { type: 'text', value: `${line}\n[state] Jobs | https://x\n[12] button "Apply"\n[/state]` } }] });
-  it('keeps the page state of the two newest steps; older steps keep only their outcome line', () => {
-    const out = leanPrompt([look('a', 'browser_read', ''), look('b', 'browser_click', '[ok] click [12] button "Apply" -> page changed'), look('c', 'browser_fill', '[ok] type [3] textbox -> no change'), look('d', 'browser_read', '')] as never) as unknown as { content: { output: { type: string; value: string } }[] }[];
+  it('older page states keep only their outcome line; the newest ones stay whole', () => {
+    const out = leanPrompt([look('a', 'browser_read', ''), look('b', 'browser_click', '[ok] click [12] button "Apply" -> page changed'), look('c', 'browser_read', ''), look('e', 'browser_read', ''), look('c2', 'browser_fill', '[ok] type [3] textbox -> no change'), look('d', 'browser_read', '')] as never) as unknown as { content: { output: { type: string; value: string } }[] }[];
+    out.splice(2, 2); // the two in the middle, also left out, are not what this test looks at
     expect(out[0].content[0].output.value).toBe('(an earlier look at the page, left out to keep the conversation short)');
     expect(out[1].content[0].output.value).toBe('[ok] click [12] button "Apply" -> page changed\n(the page state then is left out; the newest one is below)');
     expect(out[2].content[0].output.value).toContain('[state]');
     expect(out[3].content[0].output.value).toContain('[state]');
   });
 
-  it('keeps only the newest screenshot', () => {
+  it('leaves out earlier screenshots', () => {
     const shot = (id: string) => ({ role: 'tool', content: [{ type: 'tool-result', toolCallId: id, toolName: 'browser_screenshot', output: { type: 'content', value: [{ type: 'image-data', data: 'AAAA', mediaType: 'image/jpeg' }] } }] });
-    const out = leanPrompt([shot('a'), shot('b')] as never) as unknown as { content: { output: { type: string } }[] }[];
+    const out = leanPrompt([shot('a'), shot('a2'), shot('a3'), shot('a4'), shot('b')] as never) as unknown as { content: { output: { type: string } }[] }[];
+    out.splice(1, 3);
     expect(out[0].content[0].output).toEqual({ type: 'text', value: 'An earlier screenshot, left out to keep the conversation short. Take another for what is there now.' });
     expect(out[1].content[0].output.type).toBe('content');
   });

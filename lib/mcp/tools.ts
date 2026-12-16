@@ -202,7 +202,7 @@ export function deskTools(user: User, base: string) {
 
     stop_session: createTool({
       id: 'stop_session',
-      description: 'Stop the agent in a session. A desktop stays open for a new task; a browser-only session closes.',
+      description: 'Stop the agent in a session. A desktop, a local browser or Your Chrome stays open for a new task; a cloud browser session closes.',
       inputSchema: z.object({ session_id: z.string() }),
       execute: async ({ session_id }) => { stopRun(ownSession(session_id, user.id).id); return { ok: true }; },
     }),
@@ -233,4 +233,4 @@ export function deskTools(user: User, base: string) {
   };
 }
 
-export const MCP_INSTRUCTIONS = `DeskAuto runs AI agents on their own computers: a full Linux desktop, or a browser only. Start work with start_task (list_options shows models, profiles, browsers and desktops), then poll get_session every few seconds. When status is waiting_for_you, answer with answer (a question, an approval, or a password as secret_value, which goes to the Vault). A browser-only session closes itself when the task ends; a desktop stays open for send_message follow-ups until closed. Every session has a url a person can open to watch it live.`;
+export const MCP_INSTRUCTIONS = `DeskAuto runs AI agents on their own computers: a full Linux desktop, or a browser only. Start work with start_task (list_options shows models, profiles, browsers and desktops), then poll get_session every few seconds. When status is waiting_for_you, answer with answer (a question, an approval, or a password as secret_value, which goes to the Vault). A cloud browser session (Cloudflare, Browserbase, Browser Use cloud) closes itself when the task ends; a desktop, a local browser (Playwright, Browser Use local) and Your Chrome stay open for send_message follow-ups, with their pages and logins, until closed or idle for 15 minutes. Every session has a url a person can open to watch it live.`;

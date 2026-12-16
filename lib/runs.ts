@@ -259,10 +259,15 @@ async function drive(s: Session, stream: ReadableStream<Chunk>, abort: AbortCont
   }
 }
 
+/** A cloud browser is billed while open, so it closes when its task ends; local ones and Your Chrome stay for follow-ups. */
+const CLOUD = new Set(['cloudflare', 'browserbase', 'browseruse']);
+export const closesAfterTask = (s: Session): boolean => s.kind === 'browser' && CLOUD.has(s.cloud?.provider ?? '');
+
 /**
  * When a task ends. A cloud browser session ends with it (the browser closes, billing stops; reopening starts a fresh
- * one with the same notebook and memory). A Your Chrome session stays open for follow-ups: it only lets go of the
- * person's tab (the debugger bar, halo and pill go away) and takes it again with the next message.
+ * one with the same notebook and memory). A local browser stays open with its pages and logins until the next message
+ * or SESSION_IDLE_MINUTES (lib/sessions.ts reapIdle), like a desktop. A Your Chrome session stays open too: it only
+ * lets go of the person's tab (the debugger bar, halo and pill go away) and takes it again with the next message.
  */
 export async function endOfTask(s: Session): Promise<void> {
   if (s.kind !== 'browser' || getSession(s.id) !== s) return;
@@ -271,7 +276,7 @@ export async function endOfTask(s: Session): Promise<void> {
     await closeBrowser(s.id); // the browser tools' cached connection to it
     return;
   }
-  await killSession(s.id).catch(() => {});
+  if (closesAfterTask(s)) await killSession(s.id).catch(() => {});
 }
 
 export function stopRun(sessionId: string): void {

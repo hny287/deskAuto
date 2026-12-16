@@ -49,3 +49,17 @@ describe('a session in Your Chrome', () => {
     expect(getSession(s.id)).toBe(s); // still open: a follow-up continues it
   });
 });
+
+describe('when a task ends, a browser session', () => {
+  it('closes only for a cloud browser (billed while open); local browsers stay open for the next message', async () => {
+    const { closesAfterTask } = await import('@/lib/runs');
+    const of = (provider: string) => ({ kind: 'browser', cloud: { provider } }) as never;
+    expect(closesAfterTask(of('cloudflare'))).toBe(true);
+    expect(closesAfterTask(of('browserbase'))).toBe(true);
+    expect(closesAfterTask(of('browseruse'))).toBe(true);
+    expect(closesAfterTask(of('playwright'))).toBe(false); // restarting it lost the open pages and logins, and took time
+    expect(closesAfterTask(of('browseruse-local'))).toBe(false);
+    expect(closesAfterTask(of('extension'))).toBe(false);
+    expect(closesAfterTask({ kind: 'desktop' } as never)).toBe(false);
+  });
+});

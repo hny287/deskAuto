@@ -44,7 +44,7 @@ ${RESULTS}
 
 ${skills('browser-use')}
 
-The browser closes when you finish. Reply without calling a tool only when the goal is met; then say briefly what you did and give the results.`;
+Reply without calling a tool only when the goal is met; then say briefly what you did and give the results.`;
 
 /**
  * For a tab the person shared from their own Chrome (the DeskAuto extension). They shared it to get their own work done
