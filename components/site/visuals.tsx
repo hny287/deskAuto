@@ -145,7 +145,7 @@ export function MetricsVisual() {
 /** Desktop vs browser-only, side by side. */
 export function RunsOn() {
   const rows: [string, string, string, string][] = [
-    ['Where it runs', 'Ubuntu GNOME in a container on your server, or an E2B desktop', 'Cloudflare, Browserbase, Browser Use, or Playwright or Browser Use on your machine', 'One tab you share in your own Chrome, with the DeskAuto extension'],
+    ['Where it runs', 'Ubuntu GNOME in a container on your server, or an E2B desktop', 'Cloudflare, Browserbase, Browser Use, Cloudbrowser, or Playwright or Browser Use on your machine', 'One tab you share in your own Chrome, with the DeskAuto extension'],
     ['What the agent uses', 'Screen, apps, files, shell and Chrome', 'Web pages: read, click, fill, screenshots', 'The same browser tools, in that tab only, with your logins'],
     ['Watching', 'The live desktop; take over the mouse and keyboard', 'The provider’s live view (Browserbase, Browser Use) or the page, refreshed every 2 s', 'Your own tab: you see every click, and can use it too'],
     ['When the task ends', 'The desktop stays open for follow-ups', 'The browser closes; reopen any time', 'The tab stays yours; the agent lets go'],

@@ -18,7 +18,7 @@ import { AUTONOMY, type Autonomy } from '@/lib/autonomy';
 import { cn } from '@/lib/utils';
 
 const HERE = 'here';
-const PROVIDER_LABEL: Record<string, string> = { cloudflare: 'Cloudflare', browserbase: 'Browserbase', browseruse: 'Browser Use (cloud)', playwright: 'Playwright (local)', 'browseruse-local': 'Browser Use (local)' };
+const PROVIDER_LABEL: Record<string, string> = { cloudflare: 'Cloudflare', browserbase: 'Browserbase', browseruse: 'Browser Use (cloud)', cloudbrowser: 'Cloudbrowser', playwright: 'Playwright (local)', 'browseruse-local': 'Browser Use (local)' };
 import { renderTemplate, templateVars } from '@/lib/templates';
 
 export { AUTONOMY, type Autonomy } from '@/lib/autonomy';
@@ -125,7 +125,7 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle className="font-display text-2xl">New task</DialogTitle>
-          <DialogDescription>{kind === 'browser' ? 'The agent gets a cloud browser, does the task in web pages, and the browser closes when it is done.' : 'The agent gets its own desktop and works until the task is done.'}</DialogDescription>
+          <DialogDescription>{kind === 'browser' ? 'The agent works in the browser you select.' : 'The agent gets its own desktop and works until the task is done.'}</DialogDescription>
         </DialogHeader>
         <form id="new-task" className="grid gap-5" onSubmit={(e) => { e.preventDefault(); void start(); }}>
           <Field>
@@ -171,7 +171,7 @@ export function NewTaskDialog({ open, onOpenChange, defaults }: { open: boolean;
               </FieldLabel>
               <FieldLabel htmlFor="kind-browser" className={cn('rounded-xl border bg-card p-3', !browserReady && 'opacity-60')}>
                 <RadioGroupItem id="kind-browser" value="browser" />
-                <span className="grid gap-0.5"><span className="font-semibold">Browser only</span><span className="text-xs font-normal text-muted-foreground">{browserReady ? 'A browser for web tasks: your own Chrome tab, or Cloudflare, Browserbase, Browser Use or self-hosted Playwright. Closes when the task is done.' : 'Your own Chrome with the DeskAuto extension, or add a browser on the Integrations page.'}</span></span>
+                <span className="grid gap-0.5"><span className="font-semibold">Browser only</span><span className="text-xs font-normal text-muted-foreground">{browserReady ? 'Use a shared tab in your own Chrome, or a browser from Cloudflare, Browserbase, Browser Use, Cloudbrowser, or self-hosted Playwright. A provider browser closes when the task is done.' : 'Your own Chrome with the DeskAuto extension, or add a browser on the Integrations page.'}</span></span>
               </FieldLabel>
             </RadioGroup>
           </Field>

@@ -72,12 +72,15 @@ describe('browser providers as integrations', () => {
   it('each provider needs its own fields; Playwright needs no key', async () => {
     const { saveIntegration, browserAccount } = await import('@/lib/integrations');
     await expect(saveIntegration({ kind: 'browser', name: 'BB', config: { provider: 'browserbase' } })).rejects.toMatchObject({ status: 400 });
+    await expect(saveIntegration({ kind: 'browser', name: 'CB', config: { provider: 'cloudbrowser' } })).rejects.toMatchObject({ status: 400 });
     await expect(saveIntegration({ kind: 'browser', name: 'X', config: { provider: 'nope' as never } })).rejects.toMatchObject({ status: 400 });
     const bb = await saveIntegration({ kind: 'browser', name: 'BB', config: { provider: 'browserbase', projectId: 'p1' }, secrets: { apiKey: 'bb-key' } });
     const bu = await saveIntegration({ kind: 'browser', name: 'BU', config: { provider: 'browseruse' }, secrets: { apiKey: 'bu-key' } });
     const pw = await saveIntegration({ kind: 'browser', name: 'PW', config: { provider: 'playwright' } });
     expect(await browserAccount(bb.id)).toMatchObject({ provider: 'browserbase', spec: { provider: 'browserbase', apiKey: 'bb-key', projectId: 'p1' } });
     expect(await browserAccount(bu.id)).toMatchObject({ spec: { provider: 'browseruse', apiKey: 'bu-key' } });
+    const cb = await saveIntegration({ kind: 'browser', name: 'CB', config: { provider: 'cloudbrowser' }, secrets: { apiKey: 'cb-fixture-key' } });
+    expect(await browserAccount(cb.id)).toMatchObject({ spec: { provider: 'cloudbrowser', apiKey: 'cb-fixture-key' } });
     expect(await browserAccount(pw.id)).toMatchObject({ spec: { provider: 'playwright' }, viewport: { width: 1920, height: 1080 } });
     const local = await saveIntegration({ kind: 'browser', name: 'BU local', config: { provider: 'browseruse-local' } });
     expect(await browserAccount(local.id)).toMatchObject({ provider: 'browseruse-local', spec: { provider: 'browseruse-local' } });
