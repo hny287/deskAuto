@@ -16,4 +16,9 @@ describe('formatElements', () => {
     const line = formatElements([{ ref: 'e1', role: 'link', name: 'x'.repeat(300) }]);
     expect(line.length).toBeLessThan(140);
   });
+  it("shows where a link goes, so the agent can collect profile links (long addresses shortened)", () => {
+    expect(formatElements([{ ref: 'e4', role: 'link', name: 'Ana Silva', href: 'https://www.linkedin.com/in/ana-silva-123/' }]))
+      .toBe('e4 link "Ana Silva" → https://www.linkedin.com/in/ana-silva-123/');
+    expect(formatElements([{ ref: 'e5', role: 'link', name: 'x', href: `https://a.example/${'p'.repeat(300)}` }]).length).toBeLessThan(220);
+  });
 });

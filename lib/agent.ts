@@ -15,12 +15,14 @@ import { browserTools, pageTools } from './tools/browser';
 import { typeSecret } from './tools/type-secret';
 import { browserUseTool } from './tools/browser-use';
 import { present } from './tools/present';
-import { markSensitive, cdpFor, hasBrowser } from './sessions';
+import { markSensitive, cdpFor, hasBrowser, chromeTab, sessionKindForSkills } from './sessions';
+import { attachedInstructions, defaultSkills, recipesFor, skillsForRun, toMastra } from './skills';
 import { traceSecrets, tracing } from './tracing';
 import { E2BDesktopSandbox } from './sandbox/e2b';
 import { integrationTools } from './integrations';
 import type { Session } from './sessions';
 import type { Preset } from './types';
+import type { Autonomy } from './autonomy';
 
 /** Write text into the desktop through stdin (large outputs never travel as command arguments). */
 async function writeIntoDesktop(session: Session, path: string, text: string) {
@@ -41,7 +43,7 @@ async function writeIntoDesktop(session: Session, path: string, text: string) {
   }
 }
 
-function notebookTools(session: Session) {
+export function notebookTools(session: Session) {
   return {
     notebook_update: createTool({
       id: 'notebook_update',
@@ -62,6 +64,27 @@ function notebookTools(session: Session) {
   };
 }
 
+/**
+ * A run's skills: the built-ins that fit the session plus every team skill (the agent sees them all and loads one with
+ * the skill tool), and the attached ones in full for its instructions: the session type's own skill, then those
+ * attached with /name or the picker. Names that no longer exist are returned in `missing`.
+ */
+export async function skillsForSession(session: Session) {
+  const kind = sessionKindForSkills(session);
+  const all = await skillsForRun(kind);
+  // Your Chrome: the recipes recorded for the shared tab's site come from the start (lib/recipes)
+  const recipes = kind === 'chrome' ? recipesFor(chromeTab(session)?.url, all).map((r) => r.name) : [];
+  const { text, missing } = attachedInstructions([...defaultSkills(kind), ...recipes, ...(session.skills ?? [])], all);
+  return { skills: all.map(toMastra), instructions: text, missing };
+}
+
+/** The run's full instructions: the base prompt for the session type, preset, session instructions, attached skills, notebook. */
+export async function runInstructions(session: Session, preset?: Preset, autonomy?: Autonomy, runSkills?: Awaited<ReturnType<typeof skillsForSession>>): Promise<string> {
+  const skills = runSkills ?? await skillsForSession(session);
+  const base = assemblePrompt({ preset, sessionInstructions: session.instructions, autonomy: autonomy ?? session.autonomy ?? preset?.autonomy, kind: session.kind, desktop: session.sandbox instanceof E2BDesktopSandbox ? 'e2b' : undefined, chrome: chromeTab(session) });
+  return instructionsFor(session.id, base + (skills.instructions ? `\n\n${skills.instructions}` : ''));
+}
+
 /** One Mastra agent per run: the session's model, its desktop as the workspace, memory, and our tools. */
 export async function buildAgent(session: Session, preset?: Preset): Promise<Agent> {
   const { config, model, creds } = await resolveModel('agent', { configId: session.modelConfigId, preset });
@@ -74,10 +97,11 @@ export async function buildAgent(session: Session, preset?: Preset): Promise<Age
   const overrides = preset?.toolOverrides ?? {};
   // Preset tool rules: turn tools off, or make them ask first. Mastra's own desktop/shell tools can only be turned off.
   type AnyTool = Parameters<typeof gate>[0];
-  const page = { id: session.id, cdp: cdpFor(session), onSensitive: (v: string) => markSensitive(session, v), viewport: session.viewport };
+  const page = { id: session.id, cdp: cdpFor(session), onSensitive: (v: string) => markSensitive(session, v), viewport: session.viewport, yours: session.browserId?.startsWith('ext:') };
   const own: Record<string, AnyTool> = {
     ...integrations, ...notebookTools(session), ...(hasBrowser(session) ? browserTools(page) : {}), ...(session.cloud ? pageTools(page) : {}), ...(session.cloud?.provider === 'browseruse-local' ? { browser_use: browserUseTool(session, { provider: config.provider, model: config.model, ...creds }) } : {}), ask_user: askUser(session), present: present(), type_secret: typeSecret(session, page, session.userId ? await listSecrets(session.userId).catch(() => []) : []),
   } as Record<string, AnyTool>;
+  const runSkills = await skillsForSession(session);
   const tools = Object.fromEntries(Object.entries(own)
     .filter(([name]) => overrides[name]?.enabled !== false)
     .map(([name, t]) => [name, overrides[name]?.requireApproval ? gate(t, 'ask', session) : t]));
@@ -91,7 +115,9 @@ export async function buildAgent(session: Session, preset?: Preset): Promise<Age
     name: 'desk-agent',
     // Fixed for the whole run so the prompt cache holds (lib/context.ts markCache); the notebook's later
     // changes reach the model through its own notebook_update calls, and the next run starts from the new notebook.
-    instructions: await instructionsFor(session.id, assemblePrompt({ preset, sessionInstructions: session.instructions, autonomy, kind: session.kind, desktop: session.sandbox instanceof E2BDesktopSandbox ? 'e2b' : undefined })),
+    instructions: await runInstructions(session, preset, autonomy, runSkills),
+    // Skills the agent may load with the skill tool (Mastra adds skill, skill_search, skill_read and the list of skills).
+    skills: runSkills.skills,
     model: model as never, // AI SDK model; Mastra bundles its own copy of the provider types
     // A desktop session's workspace gives Mastra's screen and shell tools; a browser session has none.
     ...(session.sandbox ? { workspace: new Workspace({

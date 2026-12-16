@@ -1,6 +1,6 @@
 /**
- * A browser-only session's browser, from one of six providers. Each gives Playwright a browser to drive and is
- * ended explicitly when the session ends (disconnecting alone leaves most of them running and billing):
+ * A browser-only session uses a provider browser or a tab shared through the Chrome extension.
+ * DeskAuto releases provider browsers at the end of the session. Shared Chrome tabs stay open.
  *
  * - cloudflare:  Browser Run. REST POST .../browser-run/devtools/browser → sessionId; CDP; DELETE.
  *                https://developers.cloudflare.com/browser-run/get-started/
@@ -14,13 +14,15 @@
  *                is a fresh browser in that one container, closed with the connection.
  * - browseruse-local: the local Browser Use container (lib/sandbox/browseruse-server.ts): a headless Chromium per
  *                session (CDP), plus the browser-use agent the session's agent can hand web tasks to (agentUrl).
+ * - extension:   one tab of the person's own Chrome, shared through the DeskAuto extension and reached through
+ *                the relay (server/ext-relay.mjs, globalThis.__ext). Never replaced when lost, never closed.
  */
 import { chromium, type Browser } from 'playwright-core';
 import { playwrightEndpoint } from './playwright-server';
 import { browserUseServer } from './browseruse-server';
 import { allocateCloudbrowser } from './cloudbrowser-provider';
 
-export type BrowserProvider = 'cloudflare' | 'browserbase' | 'browseruse' | 'cloudbrowser' | 'playwright' | 'browseruse-local';
+export type BrowserProvider = 'cloudflare' | 'browserbase' | 'browseruse' | 'cloudbrowser' | 'playwright' | 'browseruse-local' | 'extension';
 export type Viewport = { width: number; height: number };
 export type BrowserSpec =
   | { provider: 'cloudflare'; accountId: string; token: string }
@@ -29,11 +31,16 @@ export type BrowserSpec =
   | { provider: 'cloudbrowser'; apiKey: string }
   | { provider: 'playwright' }
   | { provider: 'browseruse-local' }
+  | { provider: 'extension'; userId: string; shareId: string }
   | { provider: 'test'; endpoint: string }; // any CDP browser, for tests
 
 const KEEP_ALIVE_MS = 600_000; // Cloudflare closes a browser after this much inactivity (max 20 min)
 const HEARTBEAT_MS = 60_000; // a CDP command this often keeps it alive while the agent waits on the user
-export const PROVIDER_NAME: Record<BrowserProvider, string> = { cloudflare: 'Cloudflare Browser Run', browserbase: 'Browserbase', browseruse: 'Browser Use', cloudbrowser: 'Cloudbrowser', playwright: 'Playwright (local)', 'browseruse-local': 'Browser Use (local)' };
+export const PROVIDER_NAME: Record<BrowserProvider, string> = { cloudflare: 'Cloudflare Browser Run', browserbase: 'Browserbase', browseruse: 'Browser Use', cloudbrowser: 'Cloudbrowser', playwright: 'Playwright (local)', 'browseruse-local': 'Browser Use (local)', extension: 'Your Chrome' };
+/** The Chrome extension relay, published by server.mjs. */
+type ExtRelay = { connect(userId: string, shareId: string): string; reason(shareId: string): string | undefined; tabs(userId: string): { shareId: string }[] };
+const extRelay = () => (globalThis as { __ext?: ExtRelay }).__ext;
+const GONE = 'Your Chrome went away.';
 
 /** The provider's own error, in words (most answer JSON with errors[].message, message or detail). */
 export function providerError(provider: BrowserProvider, status: number, body: string, hint?: string): string {
@@ -72,8 +79,13 @@ export class CloudBrowser {
   /** set when the remote browser was lost and a fresh one replaced it (open pages and logins are gone) */
   replaced = false;
 
-  /** Legacy shapes ({ accountId, token } = Cloudflare; { endpoint } = test) are still accepted. */
-  constructor(spec: BrowserSpec | { accountId: string; token: string } | { endpoint: string }, private viewport?: Viewport) {
+  private gone?: string;
+
+  /**
+   * Legacy shapes ({ accountId, token } = Cloudflare; { endpoint } = test) are still accepted.
+   * onGone: the extension's tab went away (the person took it back, closed it, or their Chrome is gone).
+   */
+  constructor(spec: BrowserSpec | { accountId: string; token: string } | { endpoint: string }, private viewport?: Viewport, private o: { onGone?: (reason: string) => void } = {}) {
     this.spec = 'provider' in spec ? spec : 'endpoint' in spec ? { provider: 'test', endpoint: spec.endpoint } : { provider: 'cloudflare', ...spec };
   }
   private spec: BrowserSpec;
@@ -148,6 +160,12 @@ export class CloudBrowser {
         // Console. Do not create or embed an extra share link.
         return { connect: cdp(endpoint), release };
       }
+      case 'extension': {
+        const relay = extRelay();
+        if (!relay) throw new Error('The Chrome extension relay is not running (start DeskAuto with server.mjs).');
+        const url = relay.connect(s.userId, s.shareId);
+        return { connect: () => chromium.connectOverCDP(url, { timeout: 30_000 }), release: async () => {} }; // the relay detaches when Playwright disconnects
+      }
       case 'playwright': {
         const endpoint = await playwrightEndpoint();
         let b: Browser | undefined;
@@ -174,6 +192,7 @@ export class CloudBrowser {
   /** The session's browser; a lost one (expired, provider restart) is replaced by a fresh one. */
   async get(): Promise<Browser> {
     if (this.browser?.isConnected()) return this.browser;
+    if (this.spec.provider === 'extension' && this.browser) throw new Error(this.lose()); // the person's tab is not ours to replace
     const lost = !!this.browser;
     this.connecting ??= (async () => {
       // A disconnected Cloudbrowser session can still be running and billed.
@@ -192,9 +211,19 @@ export class CloudBrowser {
       });
       if (lost) this.replaced = true;
       this.browser = b;
+      if (this.spec.provider === 'extension') b.on('disconnected', () => { if (this.browser === b) this.lose(); });
       return b;
     })().finally(() => { this.connecting = undefined; });
     return this.connecting;
+  }
+
+  /** The extension's tab is gone: tell the session once, with the relay's reason. */
+  private lose(): string {
+    if (this.gone) return this.gone;
+    const s = this.spec as { shareId?: string };
+    this.gone = (s.shareId && extRelay()?.reason(s.shareId)) || GONE;
+    this.o.onGone?.(this.gone);
+    return this.gone;
   }
 
   /** Playwright's messages carry the request (URL and headers): never pass a key or token on. */
@@ -202,10 +231,15 @@ export class CloudBrowser {
     const s = this.spec as { token?: string; apiKey?: string };
     let out = msg;
     for (const secret of [s.token, s.apiKey]) if (secret) out = out.split(secret).join('[secret]');
-    return out.replace(/(apiKey|token|signingKey)=[^&\s]+/gi, '$1=[secret]');
+    return out.replace(/(apiKey|token|signingKey)=[^&\s]+/gi, '$1=[secret]').replace(/\/ext\/cdp\/[\w-]+/g, '/ext/cdp/[secret]'); // the relay's one-time URL
   }
 
   async start(): Promise<void> {
+    if (this.spec.provider === 'extension') { // the agent runs in the extension (lib/ext-agent.ts): only check the tab is still shared
+      const { userId, shareId } = this.spec;
+      if (!extRelay()?.tabs(userId).some((t) => t.shareId === shareId)) throw new Error('That Chrome tab is no longer shared.');
+      return;
+    }
     await this.get();
     if (this.spec.provider !== 'cloudflare') return; // the others have no idle timeout while connected
     this.beat = setInterval(() => {
@@ -217,10 +251,22 @@ export class CloudBrowser {
 
   private async end(): Promise<void> {
     const r = this.release;
-    if (r) {
-      await r();
-      if (this.release === r) this.release = undefined;
-    }
+    if (!r) return;
+    // A Cloudbrowser deletion can be retried until the operation is confirmed.
+    if (this.spec.provider !== 'cloudbrowser') this.release = undefined;
+    await r();
+    if (this.release === r) this.release = undefined;
+  }
+
+  /**
+   * Your Chrome, between tasks: disconnect on purpose (the extension lets go of the tab) without counting it as the tab
+   * going away; the next get() connects again.
+   */
+  async letGo(): Promise<void> {
+    const b = this.browser;
+    this.browser = undefined; // first: the disconnect below is ours, not the tab going away
+    this.gone = undefined;
+    await b?.close().catch(() => {});
   }
 
   /** End the provider's browser (so it stops using browser time and a concurrency slot), then disconnect. */
@@ -230,7 +276,7 @@ export class CloudBrowser {
     // our owned allocation to settle before releasing it.
     if (this.spec.provider === 'cloudbrowser' && this.connecting) await this.connecting.catch(() => {});
     const b = this.browser;
-    this.browser = undefined;
+    this.browser = undefined; // a disconnect from here on is ours, not the tab going away
     if (this.spec.provider === 'test' && b?.isConnected()) await b.newBrowserCDPSession().then((c) => c.send('Browser.close')).catch(() => {});
     try { await this.end(); }
     finally { await b?.close().catch(() => {}); }

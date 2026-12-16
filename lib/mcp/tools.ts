@@ -3,6 +3,8 @@
  * tasks here. Every tool acts as the person whose API key was used, on their own sessions only.
  */
 import { createTool } from '@mastra/core/tools';
+import { checkSessionSkills, defaultSkills, kindOfNewSession, listSkills } from '../skills';
+import { parseAttached } from '../skills/rules';
 import { z } from 'zod';
 import type { User } from '../auth';
 import { AUTONOMY } from '../autonomy';
@@ -15,7 +17,7 @@ import { listPresets, listTemplates } from '../prompts';
 import { listConfigs } from '../providers/configs';
 import { startRun, stopRun } from '../runs';
 import { putSecret } from '../secrets';
-import { createSession, getSession, killSession, listSessions, ownSession, view } from '../sessions';
+import { createSession, getSession, killSession, listSessions, ownSession, sessionKindForSkills, view } from '../sessions';
 import { summarize, toolLabel } from '../steps';
 import type { SessionEvent } from '../types';
 
@@ -73,7 +75,7 @@ export function deskTools(user: User, base: string) {
       id: 'start_task',
       description: 'Start a task: a new session (a desktop, or a browser only) with the agent working on it. Returns the session id and a link to watch it. Then poll get_session; answer its questions with answer.',
       inputSchema: z.object({
-        task: z.string().min(1).max(20_000).describe('What the agent should do, in plain words.'),
+        task: z.string().min(1).max(20_000).describe('What the agent should do, in plain words. Start it with /skill-name to attach skills (list_skills).'),
         title: z.string().max(120).optional(),
         runs_on: z.enum(['desktop', 'browser']).optional().describe('desktop (default) or browser (needs a browser integration)'),
         browser_id: z.string().optional().describe('Which browser integration (list_options); default: the first.'),
@@ -84,13 +86,25 @@ export function deskTools(user: User, base: string) {
         autonomy: z.enum(['blocked', 'irreversible', 'often']).optional().describe('When the agent involves you; default blocked (only when truly blocked)'),
       }),
       execute: async (i) => {
+        // /skill-name at the start attaches skills: checked before a desktop or browser starts
+        const all = await listSkills();
+        const parsed = parseAttached(i.task, (n) => all.some((x) => x.name === n));
+        const skills = await checkSessionSkills(parsed.names, kindOfNewSession({ kind: i.runs_on ?? 'desktop', browserId: i.browser_id, desktopId: i.desktop_id }));
+        const task = parsed.text || 'Continue with the attached skills.';
         const s = await createSession({
-          userId: user.id, title: i.title ?? i.task.split(/\s+/).slice(0, 7).join(' '), kind: i.runs_on ?? 'desktop',
-          browserId: i.browser_id, desktopId: i.desktop_id, profile: i.profile, modelConfigId: i.model_id, presetId: i.preset_id, autonomy: i.autonomy,
+          userId: user.id, title: i.title ?? task.split(/\s+/).slice(0, 7).join(' '), kind: i.runs_on ?? 'desktop',
+          browserId: i.browser_id, desktopId: i.desktop_id, skills, profile: i.profile, modelConfigId: i.model_id, presetId: i.preset_id, autonomy: i.autonomy,
         });
-        await startRun(s.id, i.task);
+        await startRun(s.id, task);
         return { session_id: s.id, url: link(s.id), status: s.status, runs_on: s.kind };
       },
+    }),
+
+    list_skills: createTool({
+      id: 'list_skills',
+      description: 'Skills the agent can use: built-in and your team\'s. Attach one to a task by starting its text with /skill-name.',
+      inputSchema: z.object({}),
+      execute: async () => ({ skills: (await listSkills()).map((x) => ({ name: x.name, description: x.description, builtin: x.builtin })) }),
     }),
 
     list_sessions: createTool({
@@ -115,7 +129,8 @@ export function deskTools(user: User, base: string) {
         const m = await mine(session_id);
         if (m.open) {
           const d = digest(m.open.events.since(0));
-          return { session_id, title: m.open.title, runs_on: m.open.kind, status: d.waiting_for_you.length ? 'waiting_for_you' : m.open.status, open: true, url: link(session_id), ...d };
+          const skills = [...defaultSkills(sessionKindForSkills(m.open)), ...(m.open.skills ?? [])]; // in force for its runs
+          return { session_id, title: m.open.title, runs_on: m.open.kind, status: d.waiting_for_you.length ? 'waiting_for_you' : m.open.status, open: true, url: link(session_id), skills, ...d };
         }
         const d = digest(await loadEvents(session_id));
         return { session_id, title: m.row!.title, runs_on: m.row!.kind ?? 'desktop', status: m.row!.status, open: false, url: link(session_id), ...d, waiting_for_you: [] };

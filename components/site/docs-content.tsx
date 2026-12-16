@@ -127,6 +127,84 @@ pnpm build && pnpm start # http://127.0.0.1:3000`}</Code>
     </>,
   },
   {
+    slug: 'chrome-extension', title: 'Your own Chrome', summary: 'The DeskAuto Chrome extension: run a task in a tab you share, with your logins, from Chrome or the dashboard.',
+    body: <>
+      <P>The DeskAuto extension lets a task work in one tab of your own Chrome, signed in as you, while you watch. It needs Chrome 125 or later and a DeskAuto your browser can reach.</P>
+      <H>Install</H>
+      <L items={[
+        <>Download it: <Link href="/chrome-extension" className="text-primary underline underline-offset-4">Chrome extension</Link>, or Account → Chrome extension when signed in (<C>/api/ext/download</C>, a zip of the repo’s <C>extension/</C> folder).</>,
+        <>Unzip, open <C>chrome://extensions</C>, turn on Developer mode, Load unpacked, and pick the <C>deskauto</C> folder. (Chrome installs packaged .crx extensions only from the Web Store.)</>,
+        'Click the DeskAuto icon to open the side panel, enter the address you open DeskAuto at, and Connect. DeskAuto asks you to sign in if needed, then to Approve.',
+        'When you install it, Chrome lists what the extension may do: use the page debugger, read and change data on websites, show notifications, manage downloads, talk to helper apps on your computer, and manage tab groups. It only acts on a tab you share, and only while a task runs.',
+        'Approve creates an API key named “Chrome extension” (Account → API keys). Revoking it disconnects the extension at once.',
+        'To update: download again, unzip over the same folder, and click Reload on DeskAuto in chrome://extensions. (On a Mac, unzipping next to the old folder makes “deskauto 2”: remove the extension, delete the old folder, load the new one and Connect again.) The version is on the extension’s card and in the side panel’s menu.',
+      ]} />
+      <H>The side panel</H>
+      <L items={[
+        'A chat for the shared tab, built into the extension: your messages, the agent’s replies, and each run of its thinking and steps folded into one line (“Clicking… · 2 steps · 1s”) that opens to show every step in plain words.',
+        'Questions come with quick replies, approvals with Allow and Deny; password requests open DeskAuto, where they go to the Vault. Type / for skills.',
+        'Follow-ups continue the same task: the session stays open between tasks (it lets go of your tab when a task ends) and closes after 15 idle minutes. New chat (+) closes it and starts fresh.',
+      ]} />
+      <H>On the page</H>
+      <L items={[
+        'While a task works, the page glows orange and a “DeskAuto is working here · Stop” pill sits at the top; its Stop gives the tab back at once.',
+        'An orange cursor glides to each button and field just before the agent clicks or types.',
+        'The shared tab sits in an orange “DeskAuto” tab group while it is shared.',
+        'You can use other tabs meanwhile: the extension keeps the shared tab drawn in the background (focus emulation and a tiny screencast, as Claude in Chrome does; on macOS it clicks from inside the page instead).',
+        'After each click or typing step the agent waits for the page to settle and learns what changed (a dialog, a new page, a longer list, or nothing), so it does not click blindly.',
+      ]} />
+      <H>Run a task</H>
+      <L items={[
+        'From Chrome: share the tab (Let DeskAuto use this tab), then type what you want in the side panel.',
+        'From DeskAuto: share a tab first (Let DeskAuto use this tab), then New task → Browser only → Your Chrome: ‹tab›. Or click Use my Chrome: Chrome shows a notification, and only Allow there shares your current tab (Deny, or 60 s, refuses).',
+        'Either way the task is a normal session: it shows in Sessions with its steps, trace and costs, and you can switch sides halfway.',
+        'The agent uses its usual browser tools in that tab only. It cannot open, close or switch tabs, open browser contexts, or close your browser; Chrome pages, the Web Store and your DeskAuto tab cannot be shared.',
+      ]} />
+      <H>Stopping</H>
+      <L items={[
+        'Stop in the side panel, the × on Chrome’s “started debugging this browser” banner, or closing the tab: the task stops with “You took your Chrome tab back.”',
+        'A sleeping laptop, a closed browser or a lost network: the task stops with “Your Chrome went away.” after at most 60 seconds. Nothing replaces your browser.',
+        'Stopping the task in DeskAuto detaches from the tab and leaves it open.',
+      ]} />
+      <H>How it works</H>
+      <L items={[
+        <>While signed in, the extension keeps a WebSocket to <C>/ext/connect</C> on your server (its key is the first message, never in a URL), pings every 20 s and reconnects on its own.</>,
+        'The agent loop runs in the extension, next to the tab: only while a task runs does it attach chrome.debugger, and it reads, clicks and types with direct DevTools commands (no Playwright), each with a time limit.',
+        'The model stays on your server: each model call goes over the WebSocket to DeskAuto, which makes it with the session’s model and keys and streams the answer back. Keys never reach the browser; the session, its steps and costs are saved on your server.',
+        <>The side panel is built into the extension (<C>pnpm build</C> bundles it from the dashboard’s components) and talks to your DeskAuto with a 12-hour token from <C>/api/ext/panel-token</C> that only works for this chat; revoking the key ends it at once.</>,
+        <>Behind a reverse proxy, forward WebSocket upgrades for <C>/ext/connect</C> (nginx: <C>proxy_set_header Upgrade $http_upgrade</C>). The DevTools endpoint refuses anything that came through a proxy.</>,
+      ]} />
+    </>,
+  },
+  {
+    slug: 'skills', title: 'Skills', summary: 'Know-how the agent loads when it needs it: built-in skills and your team’s own.',
+    body: <>
+      <P>A skill is a short playbook: when to use it, and how. The agent always sees the list of skills (name and “when to use it”) and loads one in full when it fits, the way a person checks a guide before a task.</P>
+      <H>Built in</H>
+      <L items={[
+        <><C>computer-use</C>, <C>computer-use-e2b</C>, <C>browser-use</C>, <C>chrome-use</C>: how to work on each kind of session. The one for the session’s kind is always attached (Your Chrome gets <C>chrome-use</C> and <C>browser-use</C>).</>,
+        <><C>site-search</C>: use the site’s own search and filters before any search engine. <C>research-and-compare</C>: open each result, extract the same fields, present a table. <C>sign-in</C>: Vault secrets by name. <C>fill-forms</C>: field by field, check, ask before anything irreversible.</>,
+      ]} />
+      <H>Your team’s skills</H>
+      <L items={[
+        'On the Skills page: a name (like linkedin-job-search), when to use it, the instructions in Markdown, and optional reference notes the agent reads only when it needs them.',
+        'Shared with the whole team; anyone can add one, its author or an admin edits it. A skill’s text becomes agent instructions: add only skills you trust.',
+      ]} />
+      <H>Recipes: show it once</H>
+      <L items={[
+        'In the Chrome side panel, press Record and do a task yourself in the shared tab: each click, what you typed into which field, and every page you open is listed as you go. Passwords are never recorded.',
+        'Press Stop: DeskAuto writes a recipe from your steps, a short how-to that names the page’s own buttons and fields, with your values as examples and personal details as placeholders. Read it, edit it, and save it.',
+        'A recipe is a team skill for its site: every Chrome task on that site (linkedin.com, its subdomains too) gets it from the start. The Skills page shows which site each recipe is for.',
+      ]} />
+      <H>Attaching a skill</H>
+      <L items={[
+        <>Start a message with <C>/skill-name</C> (in the chat, New task, Chrome’s side panel, or over MCP): the skill is in force for the whole session, follow-ups and restarts included. Type <C>/</C> to see them.</>,
+        'New task also has a skill picker; the session shows attached skills as chips you can remove.',
+        <>Over MCP, <C>list_skills</C> lists them and <C>start_task</C> accepts <C>/skill-name</C> at the start of the task.</>,
+      ]} />
+    </>,
+  },
+  {
     slug: 'models', title: 'Models', summary: 'Providers, roles and prices.',
     body: <>
       <P>Add configurations on the Models page: Azure OpenAI, OpenAI, Anthropic, Google Gemini, Amazon Bedrock, Ollama Cloud or any OpenAI-compatible server. Keys are sealed and every configuration has a Test button.</P>

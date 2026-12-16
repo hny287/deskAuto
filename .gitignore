@@ -31,3 +31,6 @@ yarn-error.log*
 /.gstack/
 /.next-site/
 __pycache__/
+
+# the Chrome extension's side panel, built by pnpm build (scripts/build-extension.mjs)
+/extension/panel/

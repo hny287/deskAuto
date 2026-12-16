@@ -70,7 +70,7 @@ export default function Benchmarks() {
 
       <Section title="How it was run">
         <ul className="grid max-w-3xl list-disc gap-2 pl-5 text-muted-foreground">
-          <li>{TASKS.length} tasks from WebVoyager, one per site, each run once on the <Link href="/docs/browser-runs" className="text-primary underline underline-offset-4">Playwright and local Browser Use</Link> browsers of a DeskAuto install ({BENCH.host}), on {BENCH.date}.</li>
+          <li>{TASKS.length} tasks from WebVoyager, one per site, each run once on the <Link href="/docs/browser-runs" className="text-primary underline underline-offset-4">Playwright and local Browser Use</Link> browsers of a self-hosted DeskAuto install, on {BENCH.date}.</li>
           <li>Model: {BENCH.model} for every run, at autonomy “{BENCH.autonomy}”.</li>
           <li>Judging: each answer was checked against the WebVoyager reference and the run’s step trace. Strict means the answer came from the target site itself; lenient accepts a correct answer from any web source, such as an archive copy.</li>
         </ul>

@@ -15,7 +15,6 @@ export const BENCH = {
   date: '2026-12-11',
   model: 'Claude Sonnet 5.5',
   autonomy: 'only when truly blocked',
-  host: 'desk.nerdlogics.cloud',
 };
 
 const r = (strict: boolean, lenient: boolean, seconds: number, tokens: number, steps: number, note: string, disrupted?: boolean): Run => ({ strict, lenient, seconds, tokens, steps, note, ...(disrupted ? { disrupted } : {}) });

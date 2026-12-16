@@ -22,4 +22,18 @@ describe('API keys for MCP', () => {
     expect(await userForKey(key)).toBeNull();
     await expect(createKey('mk1', '  ')).rejects.toMatchObject({ status: 400 });
   });
+
+  it('revoking a key tells the Chrome extension relay, so its socket closes at once', async () => {
+    const { createHash } = await import('node:crypto');
+    const { db } = await import('@/lib/db');
+    const { createKey, revokeKey } = await import('@/lib/api-keys');
+    await (await db()).insertInto('users').values({ id: 'mk2', email: 'mk2@x.io', name: 'Ext Owner', role: 'member', password_hash: 'x' }).execute();
+    const { key, apiKey } = await createKey('mk2', 'Chrome extension');
+    const revoked: string[] = [];
+    (globalThis as { __ext?: unknown }).__ext = { revoked: (h: string) => revoked.push(h) };
+    try {
+      await revokeKey('mk2', apiKey.id);
+    } finally { delete (globalThis as { __ext?: unknown }).__ext; }
+    expect(revoked).toEqual([createHash('sha256').update(key).digest('hex')]);
+  });
 });

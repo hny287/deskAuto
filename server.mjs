@@ -3,6 +3,7 @@
 import { createServer } from 'node:http';
 import next from 'next';
 import { createVncProxy } from './server/vnc-proxy.mjs';
+import { createExtRelay } from './server/ext-relay.mjs';
 import { crossSite, hostAllowed } from './server/guard.mjs';
 import { readCookie, verifyToken } from './server/token.mjs';
 
@@ -32,6 +33,17 @@ const proxy = createVncProxy((id) => {
   try { return s?.sandbox.info().novncPort; } catch { return undefined; }
 });
 
+// The Chrome extension's sockets (server/ext-relay.mjs). API keys are checked by Next's code, which hands its
+// lookup over at startup (instrumentation-node.ts); lib/ reaches the relay as globalThis.__ext.
+const ext = createExtRelay({
+  userForKey: async (key) => {
+    if (!globalThis.__extUserForKey) throw new Error('Not ready yet.'); // Next is still starting: the extension retries
+    return globalThis.__extUserForKey(key);
+  },
+  port, host: hostname,
+});
+globalThis.__ext = ext;
+
 // Live-view requests skip Next's middleware, so they get the same checks here, plus: only your own desktops.
 // ponytail: the cookie's signature and expiry are checked here, not "sign out everywhere"; API routes check that.
 const header = (req) => (n) => req.headers[n] ?? null;
@@ -58,6 +70,12 @@ const server = createServer((req, res) => {
 });
 // WebSocket upgrades for the live view: host, origin and password checks as for pages.
 server.on('upgrade', (req, socket, head) => {
+  // The extension's socket comes from a chrome-extension:// page (no cross-site check: its API key is the auth).
+  if (req.url?.startsWith('/ext/')) {
+    if (!hostAllowed(req.headers.host, process.env.ALLOWED_HOSTS)) socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
+    else if (!ext.upgrade(req, socket, head)) socket.destroy();
+    return;
+  }
   if (req.url?.startsWith('/live/')) {
     void vncRefusal(req, true).then((no) => {
       if (no) socket.end(`HTTP/1.1 ${no[0]} ${no[0] === 401 ? 'Unauthorized' : 'Forbidden'}\r\n\r\n`);

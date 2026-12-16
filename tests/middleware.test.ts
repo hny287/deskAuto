@@ -60,3 +60,22 @@ test('ALLOWED_HOSTS admits a reverse-proxy host name', async () => {
   try { expect(passed(await middleware(at('https://desk.example.com/api/sessions')))).toBe(true); }
   finally { delete process.env.ALLOWED_HOSTS; }
 });
+
+test("the Chrome extension's sockets are left to the relay, which checks the API key itself", async () => {
+  // Next's own upgrade listener runs middleware too: a login redirect here would end the extension's socket.
+  for (const p of ['/ext/connect', '/ext/cdp/abcdefghijklmnopqrstuvwx']) {
+    expect(passed(await middleware(at(`http://127.0.0.1:3100${p}`, {}, false))), p).toBe(true);
+  }
+});
+
+test('the login redirect keeps the query string, so the extension approval link survives sign-in', async () => {
+  const r = await middleware(at('http://127.0.0.1:3100/extension/connect?redirect=x&state=y', {}, false));
+  expect(r.headers.get('location')).toBe('http://127.0.0.1:3100/login?next=%2Fextension%2Fconnect%3Fredirect%3Dx%26state%3Dy');
+});
+
+test('the Chrome extension page and its download are public', async () => {
+  for (const p of ['/chrome-extension', '/api/ext/download']) {
+    expect(passed(await middleware(at(`http://127.0.0.1:3100${p}`, {}, false))), p).toBe(true);
+  }
+  expect((await middleware(at('http://127.0.0.1:3100/api/ext/tabs', {}, false))).status).toBe(401); // the rest stays private
+});

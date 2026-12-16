@@ -6,49 +6,15 @@ import { createTool } from '@mastra/core/tools';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { z } from 'zod';
 import type { DockerDesktopSandbox } from '../sandbox/docker';
+import { clickInPage, describeChange, fillInPage, formatElements, pointInPage, resolveInPage, settleInPage, snapshotInPage, watchInPage } from './in-page';
+export { formatElements, type Element } from './in-page';
 
-export type Element = { ref: string; role: string; name: string; value?: string };
 /** cdp: the session's browser (desktopCdp for a desktop, CloudBrowser.get for a browser-only session). */
-type Owner = { id: string; cdp: () => Promise<Browser>; onSensitive?: (value: string) => Promise<void>; viewport?: Viewport };
+/** yours: a tab shared from the person's own Chrome: never pulled to the front, they may be using another tab. */
+type Owner = { id: string; cdp: () => Promise<Browser>; onSensitive?: (value: string) => Promise<void>; viewport?: Viewport; yours?: boolean };
 export type Viewport = { width: number; height: number };
 type Conn = { browser: Browser; active?: Page };
 
-const NAME_MAX = 100;
-
-/** One line per element: `e3 textbox "Email" value="ana@example.com"`. */
-export function formatElements(els: Element[]): string {
-  if (!els.length) return '(no interactive elements)';
-  return els.map((e) => {
-    const name = e.name.length > NAME_MAX ? `${e.name.slice(0, NAME_MAX)}…` : e.name;
-    return [e.ref, e.role, name && `"${name}"`, e.value !== undefined && `value="${e.value.slice(0, 60)}"`].filter(Boolean).join(' ');
-  }).join('\n');
-}
-
-// Runs in the page: tag visible interactive elements with data-cua-ref and describe them.
-function snapshotInPage(maxChars: number) {
-  const sel = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=option],[contenteditable=true]';
-  document.querySelectorAll('[data-cua-ref]').forEach((e) => e.removeAttribute('data-cua-ref'));
-  const visible = [...document.querySelectorAll<HTMLElement>(sel)].filter((e) => {
-    const r = e.getBoundingClientRect(); const st = getComputedStyle(e);
-    return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none';
-  }).slice(0, 300);
-  const elements = visible.map((e, i) => {
-    const ref = `e${i + 1}`;
-    e.setAttribute('data-cua-ref', ref);
-    const tag = e.tagName.toLowerCase();
-    const type = (e.getAttribute('type') ?? '').toLowerCase();
-    const role = e.getAttribute('role')
-      ?? (tag === 'a' ? 'link' : tag === 'button' || ['button', 'submit', 'reset'].includes(type) ? 'button'
-        : tag === 'select' ? 'combobox' : type === 'checkbox' ? 'checkbox' : type === 'radio' ? 'radio'
-        : tag === 'input' || tag === 'textarea' ? 'textbox' : tag);
-    const input = e as HTMLInputElement;
-    const name = (e.getAttribute('aria-label') ?? input.labels?.[0]?.innerText ?? e.innerText?.trim() ?? '')
-      || e.getAttribute('placeholder') || e.getAttribute('title') || e.getAttribute('name') || '';
-    const value = ['input', 'textarea', 'select'].includes(tag) && type !== 'password' && input.value ? input.value : undefined;
-    return { ref, role, name: name.replace(/\s+/g, ' ').trim(), value };
-  });
-  return { text: (document.body?.innerText ?? '').slice(0, maxChars), elements };
-}
 
 const g = globalThis as typeof globalThis & { __cuaBrowsers?: Map<string, Promise<Conn>> };
 const conns = (g.__cuaBrowsers ??= new Map());
@@ -133,7 +99,7 @@ function inOrder<T extends Record<string, { execute?: (...a: never[]) => unknown
 export function fillSecret(o: Owner, value: string, ref?: string): Promise<void> {
   return serial(o.id, async () => {
     const page = await activePage(await conn(o), o.viewport);
-    if (ref) { await byRef(page, ref).fill(value, { timeout: 10_000 }); return; }
+    if (ref) { await fillRef(page, ref, value); return; }
     const focused = page.locator('*:focus');
     if (await focused.count()) await focused.fill(value, { timeout: 10_000 });
     else await page.keyboard.insertText(value);
@@ -150,6 +116,82 @@ export async function closeBrowser(sessionId: string): Promise<void> {
 const byRef = (page: Page, ref: string) => page.locator(`[data-cua-ref="${ref.replace(/[^\w-]/g, '')}"]`);
 const settle = (page: Page) => page.waitForLoadState('domcontentloaded', { timeout: 10_000 }).catch(() => {});
 
+/**
+ * Chrome does not draw a tab the person is not looking at (another tab in front, a minimized or covered window), and
+ * real mouse and keyboard input waits for a drawn frame, so it would wait forever. Reading still works there.
+ */
+const tabHidden = (page: Page) => page.evaluate(() => {
+  if (document.visibilityState === 'visible') return false;
+  // In your own Chrome the extension keeps a background tab drawn (a tiny screencast) and says so with a heartbeat.
+  const w = window as unknown as { __deskautoDrawn?: boolean; __deskautoBeat?: number };
+  return !(w.__deskautoDrawn && Date.now() - (w.__deskautoBeat ?? 0) < 5000);
+}).catch(() => false);
+
+/**
+ * Show the agent's cursor gliding to the element before it acts, so a person watching the tab sees where it clicks
+ * or types (a small ripple marks the click). Drawn in a shadow root that takes no clicks and holds no text, so
+ * browser_read never sees it. Best effort: a page that refuses it changes nothing.
+ */
+async function pointAt(page: Page, ref: string): Promise<void> {
+  await Promise.race([page.evaluate(pointInPage, ref), new Promise((ok) => setTimeout(ok, 3_000))]).catch(() => {});
+}
+
+const QUIET_MS = 500, SETTLE_MAX_MS = 4000;
+
+/** Start watching the page before an action. */
+const startWatch = (page: Page) => page.evaluate(watchInPage).catch(() => {});
+
+/** After an action: wait until the page is quiet, then what changed, in a line the agent can act on. */
+async function whatChanged(page: Page): Promise<string> {
+  const r = await page.evaluate(settleInPage, { quiet: QUIET_MS, max: SETTLE_MAX_MS }).catch(() => null);
+  if (!r) await settle(page); // another page loaded (the observer went with the old one)
+  return describeChange(r, r ? undefined : { title: await page.title().catch(() => ''), url: page.url() });
+}
+
+/** Read the page: its text and interactive elements, each tagged with a ref. */
+export const readPage = (page: Page, maxChars: number) => page.evaluate(snapshotInPage, maxChars);
+
+/**
+ * Busy sites (Instagram, LinkedIn, Gmail) redraw their lists all the time, and a redrawn element has lost its ref.
+ * Find it again by what it was (role and name, kept by browser_read) and tag it again; if it is really gone, say so
+ * at once instead of waiting.
+ */
+async function resolveRef(page: Page, ref: string): Promise<void> {
+  const found = await page.evaluate(resolveInPage, ref.replace(/[^\w-]/g, '')).catch(() => true); // the page cannot answer: let the click itself report
+  if (!found) throw new Error(`Element ${ref} is no longer on the page: read the page again.`);
+}
+
+/** Click by ref: a real click when the tab is visible, else from inside the page (the element's own click). */
+export async function clickRef(page: Page, ref: string): Promise<{ inPage: boolean; change: string }> {
+  await resolveRef(page, ref);
+  const el = byRef(page, ref);
+  if (!(await tabHidden(page))) {
+    await pointAt(page, ref);
+    await startWatch(page);
+    await el.click({ timeout: 10_000 });
+    return { inPage: false, change: await whatChanged(page) };
+  }
+  await startWatch(page);
+  await page.evaluate(clickInPage, ref.replace(/[^\w-]/g, ''));
+  return { inPage: true, change: await whatChanged(page) };
+}
+
+/** Type into a field by ref, replacing its value: real typing when the tab is visible, else set from inside the page. */
+export async function fillRef(page: Page, ref: string, text: string, o: { submit?: boolean } = {}): Promise<{ inPage: boolean; change: string }> {
+  await resolveRef(page, ref);
+  const el = byRef(page, ref);
+  if (!(await tabHidden(page))) {
+    await pointAt(page, ref);
+    await startWatch(page);
+    await el.fill(text, { timeout: 10_000 });
+    if (o.submit) await el.press('Enter');
+    return { inPage: false, change: await whatChanged(page) };
+  }
+  await startWatch(page);
+  await page.evaluate(fillInPage, { ref: ref.replace(/[^\w-]/g, ''), text, submit: !!o.submit });
+  return { inPage: true, change: await whatChanged(page) };
+}
+
 export function browserTools(o: Owner) {
   return inOrder(o, {
     browser_open: createTool({
@@ -162,7 +204,7 @@ export function browserTools(o: Owner) {
         c.active = page;
         if (o.viewport && !sized.has(page)) { await page.setViewportSize(o.viewport).catch(() => {}); sized.add(page); }
         await page.goto(/^[a-z]+:/i.test(url) ? url : `https://${url}`, { waitUntil: 'domcontentloaded', timeout: 30_000 });
-        await page.bringToFront();
+        if (!o.yours) await page.bringToFront();
         return { title: await page.title(), url: page.url() };
       },
     }),
@@ -172,7 +214,7 @@ export function browserTools(o: Owner) {
       inputSchema: z.object({ maxChars: z.number().int().min(500).max(50_000).optional() }),
       execute: async ({ maxChars }) => {
         const page = await activePage(await conn(o), o.viewport);
-        const snap = await page.evaluate(snapshotInPage, maxChars ?? 8000);
+        const snap = await readPage(page, maxChars ?? 8000);
         return { url: page.url(), title: await page.title(), text: snap.text, elements: formatElements(snap.elements) };
       },
     }),
@@ -182,9 +224,9 @@ export function browserTools(o: Owner) {
       inputSchema: z.object({ ref: z.string() }),
       execute: async ({ ref }) => {
         const page = await activePage(await conn(o), o.viewport);
-        await byRef(page, ref).click({ timeout: 10_000 });
-        await settle(page);
-        return { ok: true, url: page.url() };
+        const { inPage, change } = await clickRef(page, ref);
+        // change: what the click did (dialog, list, new page, or nothing); inPage: clicked from inside the page
+        return { ok: true, url: page.url(), change, ...(inPage ? { note: 'Clicked from inside the page (the tab is not on screen). If nothing changed, ask the user to bring the tab to the front.' } : {}) };
       },
     }),
     browser_fill: createTool({
@@ -199,9 +241,8 @@ export function browserTools(o: Owner) {
           await o.onSensitive?.(text);
           return { ok: false, error: `This is a password field. Never type passwords yourself. If the password is stored, use type_secret with its name and ref "${ref}"; if not, ask the user with ask_user and secretName, then use type_secret.` };
         }
-        await el.fill(text, { timeout: 10_000 });
-        if (submit) { await el.press('Enter'); await settle(page); }
-        return { ok: true, url: page.url() };
+        const { inPage, change } = await fillRef(page, ref, text, { submit });
+        return { ok: true, url: page.url(), change, ...(inPage ? { note: 'Typed from inside the page (the tab is not on screen). Read the page to check it took.' } : {}) };
       },
     }),
     browser_tabs: createTool({

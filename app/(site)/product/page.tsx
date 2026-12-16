@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ArrowRight, Brain, Camera, FileText, Gauge, Globe, Hand, KeyRound, Layers, ListChecks, NotebookPen, Search, ShieldCheck, SquareTerminal, Timer, Users, Wand2 } from 'lucide-react';
+import { ArrowRight, Brain, Camera, FileText, Gauge, Globe, Hand, KeyRound, Layers, ListChecks, NotebookPen, Search, ShieldCheck, SquareTerminal, Timer, Users, Wand2, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PageHead, Section, Tiles } from '@/components/site/shell';
 import { ArtifactVisual, MetricsVisual, ProductFrame, QuestionVisual, RunsOn, TraceVisual } from '@/components/site/visuals';
@@ -98,6 +98,7 @@ export default function Product() {
           ['Presets', 'Extra instructions, a model per role, the integrations to use, tools to turn off, and the autonomy level.', <Wand2 key="i" />],
           ['Templates', 'Tasks with {{blanks}}. New task shows a field per blank and starts only when they are filled.', <FileText key="i" />],
           ['Budgets', 'Optional limits on steps, minutes or tokens per run.', <Timer key="i" />],
+          ['Skills', 'Know-how the agent loads on demand: computer, browser and Chrome use, site search, sign-in, forms, research, plus skills your team writes on the Skills page. Start a message with /name to attach one for the whole session.', <Sparkles key="i" />],
         ]} />
       </Section>
 

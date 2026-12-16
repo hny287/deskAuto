@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
 
 export const metadata: Metadata = {
   title: 'Integrations · DeskAuto',
-  description: 'The models, tools, browsers and desktops DeskAuto works with: seven model providers, MCP servers, web search, HTTP APIs, Cloudflare, Browserbase, Browser Use, Cloudbrowser, self-hosted Playwright and E2B.',
+  description: 'The models, tools, browsers and desktops DeskAuto works with: seven model providers, MCP servers, web search, HTTP APIs, Cloudflare, Browserbase, Browser Use, Cloudbrowser, self-hosted Playwright, your own Chrome and E2B.',
 };
 
 const CONTROL: Record<string, [string, string]> = {
@@ -65,6 +65,7 @@ export default function WorksWith() {
           ['Browser Use (local)', 'No key: open-source browser-use and Chromium in one container on your machine. Every task gets its own browser, and the agent can hand whole web tasks to browser-use, using the task’s own model.', <Plug key="i" />],
         ]} />
         <p className="mt-4 text-sm text-muted-foreground">Test on each opens a real browser and closes it, and shows the provider’s own error if it refuses. When a task ends, its browser is ended at the provider so it stops billing.</p>
+        <p className="mt-2 text-sm text-muted-foreground">Or no provider at all: with the <Link href="/chrome-extension" className="text-primary underline underline-offset-4">DeskAuto Chrome extension</Link>, a task runs in a tab you share in your own Chrome, with your logins.</p>
       </Section>
 
       <Section eyebrow="Desktops" title="This server, or E2B." intro={<>Desktop tasks run in a Docker container on your server by default. Add an E2B account to run them on E2B instead. <Link href="/docs/desktop" className="text-primary underline underline-offset-4">Compare them</Link>.</>}>

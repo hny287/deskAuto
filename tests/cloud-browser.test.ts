@@ -290,3 +290,101 @@ describe('Browser Use on this server', () => {
     expect(calls[1].slice(0, 2)).toEqual(['DELETE', 'http://127.0.0.1:8100/browsers/b1']);
   });
 });
+
+describe('Your Chrome (the extension relay)', () => {
+  type Relay = { connect: ReturnType<typeof vi.fn>; reason: ReturnType<typeof vi.fn> };
+  const g = globalThis as { __ext?: Relay };
+  const spec = { provider: 'extension' as const, userId: 'u1', shareId: 's1' };
+  afterEach(() => { delete g.__ext; });
+  const fakeBrowser = () => {
+    const handlers: Record<string, () => void> = {};
+    const b = { connected: true, isConnected: () => b.connected, close: vi.fn(async () => {}), newBrowserCDPSession: vi.fn(), on: (ev: string, fn: () => void) => { handlers[ev] = fn; }, lose: () => { b.connected = false; handlers.disconnected?.(); } };
+    return b;
+  };
+
+  it('starting only checks the tab is shared: the agent runs in the extension, nothing connects', async () => {
+    const relay = { connect: vi.fn(), reason: vi.fn(), tabs: vi.fn(() => [{ shareId: 's1', title: 't', url: 'u' }]) };
+    g.__ext = relay as never;
+    await new CloudBrowser(spec).start();
+    expect(relay.connect).not.toHaveBeenCalled();
+    expect(connect).not.toHaveBeenCalled();
+    g.__ext = { connect: vi.fn(), reason: vi.fn(), tabs: vi.fn(() => []) } as never;
+    expect(await new CloudBrowser(spec).start().catch((e: Error) => e.message)).toBe('That Chrome tab is no longer shared.');
+  });
+
+  it('connects to the relay endpoint for that user and share', async () => {
+    g.__ext = { connect: vi.fn(() => 'ws://127.0.0.1:3100/ext/cdp/secret'), reason: vi.fn() };
+    connect.mockResolvedValue(fakeBrowser());
+    await new CloudBrowser(spec).get();
+    expect(g.__ext.connect).toHaveBeenCalledWith('u1', 's1');
+    expect(connect.mock.calls[0][0]).toBe('ws://127.0.0.1:3100/ext/cdp/secret');
+  });
+
+  it("surfaces the relay's refusal as it is", async () => {
+    g.__ext = { connect: vi.fn(() => { throw Object.assign(new Error('That Chrome tab is no longer shared.'), { status: 404 }); }), reason: vi.fn() };
+    expect(await new CloudBrowser(spec).get().catch((e: Error) => e.message)).toBe('That Chrome tab is no longer shared.');
+    expect(connect).not.toHaveBeenCalled();
+  });
+
+  it("never repeats the relay's one-time CDP URL in an error", async () => {
+    g.__ext = { connect: vi.fn(() => 'ws://127.0.0.1:3100/ext/cdp/S3CRETs3cretS3CRETs3cret'), reason: vi.fn() };
+    connect.mockRejectedValue(new Error('WebSocket error: ws://127.0.0.1:3100/ext/cdp/S3CRETs3cretS3CRETs3cret 404 Not Found'));
+    const err = await new CloudBrowser(spec).get().catch((e: Error) => e.message);
+    expect(err).toContain('Your Chrome');
+    expect(err).not.toContain('S3CRET');
+  });
+
+  it('a lost tab is not replaced, and onGone hears why, once', async () => {
+    g.__ext = { connect: vi.fn(() => 'ws://x/ext/cdp/s'), reason: vi.fn(() => 'You took your Chrome tab back.') };
+    const b = fakeBrowser();
+    connect.mockResolvedValue(b);
+    const onGone = vi.fn();
+    const cb = new CloudBrowser(spec, undefined, { onGone });
+    await cb.get();
+    b.lose();
+    expect(await cb.get().catch((e: Error) => e.message)).toBe('You took your Chrome tab back.');
+    expect(g.__ext.connect).toHaveBeenCalledTimes(1);
+    expect(onGone).toHaveBeenCalledTimes(1);
+    expect(onGone).toHaveBeenCalledWith('You took your Chrome tab back.');
+  });
+
+  it('without a recorded reason it says Your Chrome went away', async () => {
+    g.__ext = { connect: vi.fn(() => 'ws://x/ext/cdp/s'), reason: vi.fn(() => undefined) };
+    const b = fakeBrowser();
+    connect.mockResolvedValue(b);
+    const onGone = vi.fn();
+    const cb = new CloudBrowser(spec, undefined, { onGone });
+    await cb.get();
+    b.lose();
+    expect(onGone).toHaveBeenCalledWith('Your Chrome went away.');
+  });
+
+  it('letGo() lets the tab go between tasks: no onGone, and the next get() connects again', async () => {
+    g.__ext = { connect: vi.fn(() => 'ws://x/ext/cdp/s'), reason: vi.fn() };
+    const first = fakeBrowser();
+    const second = fakeBrowser();
+    connect.mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+    const onGone = vi.fn();
+    const cb = new CloudBrowser(spec, undefined, { onGone });
+    await cb.get();
+    await cb.letGo();
+    first.lose();
+    expect(onGone).not.toHaveBeenCalled();
+    expect(first.close).toHaveBeenCalled();
+    expect(await cb.get()).toBe(second);
+    expect(g.__ext.connect).toHaveBeenCalledTimes(2);
+  });
+
+  it('destroy never sends Browser.close (that would be the person\'s browser)', async () => {
+    g.__ext = { connect: vi.fn(() => 'ws://x/ext/cdp/s'), reason: vi.fn() };
+    const b = fakeBrowser();
+    connect.mockResolvedValue(b);
+    const onGone = vi.fn();
+    const cb = new CloudBrowser(spec, undefined, { onGone });
+    await cb.get();
+    await cb.destroy();
+    expect(b.newBrowserCDPSession).not.toHaveBeenCalled();
+    expect(b.close).toHaveBeenCalled(); // Playwright's disconnect, which the relay turns into a detach
+    expect(onGone).not.toHaveBeenCalled(); // ending it ourselves is not the tab going away
+  });
+});

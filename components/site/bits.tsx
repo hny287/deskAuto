@@ -113,8 +113,8 @@ export function CountValue({ value, className }: { value: string; className?: st
 
 /**
  * The website's background (React Bits AeroShards, installed with `npx shadcn add @react-bits/AeroShards-JS-CSS`):
- * glass shards in DeskAuto's orange, fixed behind every page of the site. It follows the pointer through window
- * listeners, so it stays behind the content and never takes clicks.
+ * glass shards in DeskAuto's orange, behind the first section of each page only (the homepage hero, every PageHead).
+ * It follows the pointer through window listeners, so it stays behind the content and never takes clicks.
  */
 export function ShardsBackground() {
   const { resolvedTheme } = useTheme();

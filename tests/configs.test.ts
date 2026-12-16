@@ -39,6 +39,14 @@ describe('resolveModel', () => {
     await saveConfig({ ...base, model: 'text-embedding-3-small', name: 'emb', priority: 1 });
     expect((await resolveModel('embedder', {})).config.name).toBe('emb');
   });
+  it('never picks a chat model as the embedder, even from a provider that can embed', async () => {
+    // an Ollama chat model (gemma) was chosen for memory's embeddings, so every agent failed to start
+    await saveConfig({ provider: 'ollama', model: 'gemma4:31b-cloud', credentials: {}, name: 'gemma', priority: 9, enabled: true, vision: true });
+    await saveConfig({ ...base, name: 'gpt', priority: 5 });
+    await expect(resolveModel('embedder', {})).rejects.toMatchObject({ status: 400 });
+    await saveConfig({ provider: 'ollama', model: 'nomic-embed-text', credentials: { apiKey: 'k' }, name: 'nomic', priority: 1, enabled: true });
+    expect((await resolveModel('embedder', {})).config.name).toBe('nomic');
+  });
   it('falls back to the environment (Azure defaults)', async () => {
     process.env.AGENT_MODEL = 'azure:gpt-4.1';
     process.env.AZURE_OPENAI_ENDPOINT = 'https://x.openai.azure.com';

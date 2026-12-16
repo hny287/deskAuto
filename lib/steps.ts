@@ -4,7 +4,8 @@ import type { SessionEvent } from './types';
 
 export type Layer = ReturnType<typeof layerOf> | 'memory';
 
-export const toolLabel = (name: string) => name.replace('mastra_workspace_computer_', '').replace('mastra_workspace_', '').replace(/^browser_/, 'browser.');
+const SKILL_LABELS: Record<string, string> = { skill: 'Using skill', skill_read: 'Reading skill notes', skill_search: 'Searching skills' };
+export const toolLabel = (name: string) => SKILL_LABELS[name] ?? name.replace('mastra_workspace_computer_', '').replace('mastra_workspace_', '').replace(/^browser_/, 'browser.');
 
 /** The tool layer a step belongs to; the notebook counts as memory. */
 export const stepLayer = (name: string): Layer => (/notebook|memory/.test(name) ? 'memory' : layerOf(name));
@@ -47,4 +48,10 @@ export function summarize(events: SessionEvent[]): Summary {
     }
   }
   return { steps, tokens, current, pending: [...open.values()] };
+}
+
+/** The divider where a session came back: says what it came back on (your Chrome tab, a browser, a desktop). */
+export function dividerText(e: { reason: 'reopened' | 'resumed'; where?: 'desktop' | 'browser' | 'chrome' }): string {
+  if (e.reason === 'resumed') return 'Resumed after a restart';
+  return e.where === 'chrome' ? 'Continued in your Chrome tab' : e.where === 'browser' ? 'Reopened in a new browser' : 'Reopened on a new desktop';
 }

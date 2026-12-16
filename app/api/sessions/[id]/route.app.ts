@@ -1,4 +1,5 @@
-import { getSession, killSession, ownSession, view } from '@/lib/sessions';
+import { getSession, killSession, ownSession, sessionKindForSkills, view } from '@/lib/sessions';
+import { checkSessionSkills } from '@/lib/skills';
 import { loadRun, updateRun } from '@/lib/persist';
 import { isAutonomy } from '@/lib/autonomy';
 import { HttpError, route } from '@/lib/http';
@@ -24,10 +25,14 @@ export const DELETE = route(async (_req: Request, { params }: Ctx) => {
   return new Response(null, { status: 204 });
 });
 
-/** Edit a session: its extra instructions and its autonomy (used from the next run on). */
+/** Edit a session: its extra instructions, autonomy and attached skills (used from the next run on). */
 export const PATCH = route(async (req: Request, { params }: Ctx) => {
   const s = ownSession((await params).id, (await requireUser()).id);
-  const body = (await req.json().catch(() => null)) as { instructions?: unknown; autonomy?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { instructions?: unknown; autonomy?: unknown; skills?: unknown } | null;
+  if (body?.skills !== undefined) {
+    s.skills = await checkSessionSkills(body.skills, sessionKindForSkills(s), { dropUnknown: true });
+    await updateRun(s.id, { skills: s.skills });
+  }
   if (body?.autonomy !== undefined) {
     if (!isAutonomy(body.autonomy)) throw new HttpError(400, 'autonomy must be blocked, irreversible or often.');
     s.autonomy = body.autonomy;
