@@ -184,6 +184,8 @@ function page(io: AgentIo, human = false, server?: ServerCall) {
     timing: ax.timing,
     /** Where this step's mouse went, with the page's size, for the replay. */
     pointer: { get: () => { const p = ax.pointer.get(); return p && viewport.w ? { x: Math.round(p.x), y: Math.round(p.y), vw: viewport.w, vh: viewport.h } : null; }, reset: () => ax.pointer.set(null) },
+    /** The page as text only (no picture): for the first message of a task. */
+    look: (max?: number) => ax.state(max),
     read: async (max?: number) => {
       let t = Date.now();
       const state = await ax.state(max);
@@ -382,8 +384,7 @@ const MOUSE = {
 };
 const AT = { type: 'object', additionalProperties: false, description: 'An element by id, or a point of the latest screenshot', properties: { ref: ID, x: { type: 'number', minimum: 0 }, y: { type: 'number', minimum: 0 } } };
 
-function browserTools(io: AgentIo, attached: { name: string; type: string; data: string }[] = [], human = false, server?: ServerCall): ToolSet {
-  const p = page(io, human, server);
+function browserTools(io: AgentIo, attached: { name: string; type: string; data: string }[] = [], human = false, server?: ServerCall, p = page(io, human, server)): ToolSet {
   return inOrder(withTiming(p.timing, p.pointer, {
     browser_read: tool({
       description: 'Look at the whole page, not just the part on screen: one line per control, `[id] role "name" = value states`, `## headings` and the text shown, in page order (`*` marks ids new since your last look). Every action already returns this, so read only when you need a fresh look.',
@@ -605,11 +606,19 @@ export function createAgentRunner(io: AgentIo) {
       await io.attach();
       // tools the preset turns off (from the server) and those turned off in this browser's settings
       const off = new Set([...((m.disabled as string[] | undefined) ?? []), ...(await io.toolsOff?.().catch(() => []) ?? [])]);
+      const human = await io.human?.().catch(() => true) ?? false;
+      const pg = page(io, human, (name, args) => callServer(runId, name, args));
+      // the page goes with the request, so the first step can act on it: 42% of tasks used to spend a whole model call just reading it
+      let text = String(m.text ?? '');
+      if (!off.has('browser_read')) {
+        const now = await Promise.race([pg.look(), new Promise<null>((r) => setTimeout(() => r(null), 3_000))]).catch(() => null);
+        if (now) text += `\n\n(The page in the tab now, read just before your first step: act on it directly; read again only after it changes.)\n${now}`;
+      }
       const result = streamText({
         model: proxy(runId) as never,
         system: String(m.instructions ?? ''),
-        messages: [...((m.history as ModelMessage[]) ?? []), { role: 'user', content: String(m.text ?? '') }],
-        tools: Object.fromEntries(Object.entries({ ...browserTools(io, await io.files?.().catch(() => []) ?? [], await io.human?.().catch(() => true) ?? false, (name, args) => callServer(runId, name, args)), ...serverTools(runId, (m.tools ?? {}) as never) }).filter(([name]) => !off.has(name))),
+        messages: [...((m.history as ModelMessage[]) ?? []), { role: 'user', content: text }],
+        tools: Object.fromEntries(Object.entries({ ...browserTools(io, await io.files?.().catch(() => []) ?? [], human, (name, args) => callServer(runId, name, args), pg), ...serverTools(runId, (m.tools ?? {}) as never) }).filter(([name]) => !off.has(name))),
         stopWhen: stepCountIs(Number(m.maxSteps) || 200),
         maxRetries: 1,
         abortSignal: ac.signal,

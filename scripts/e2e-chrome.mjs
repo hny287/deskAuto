@@ -153,6 +153,7 @@ ok(parts.some((p) => p.type === 'text-delta' && p.text === 'Done.'), 'the reply 
 ok(parts.filter((p) => p.type === 'finish-step').length === 8, 'one finish-step per model call (costs counted on the server)');
 ok(ended.messages.length >= 15, `the conversation comes back for the next message (${ended.messages.length} messages)`);
 ok(!models.some((o) => 'abortSignal' in o) && models[0].tools?.length >= 8, 'model calls carry the tools, not the abort signal');
+ok(/\[state\]/.test(JSON.stringify(models[0].prompt.filter((x) => x.role === 'user'))), 'the first model call already has the page with the request: no step spent reading it');
 ok(haloSeen, 'the halo showed on the page while it worked');
 await sleep(500);
 // only this extension's own debugger connection can answer (getTargets' attached also counts the test's Playwright)
