@@ -34,3 +34,7 @@ __pycache__/
 
 # the Chrome extension's side panel, built by pnpm build (scripts/build-extension.mjs)
 /extension/panel/
+
+# Specs, plans and design docs stay on this machine: never pushed to GitHub
+/docs/superpowers/
+/docs/visual-spec.html
