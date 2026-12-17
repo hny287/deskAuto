@@ -19,6 +19,8 @@ export type AgentIo = {
   detach: () => Promise<void>;
   /** A task ended: keep the debugger on the tab (the session stays connected until it is closed), hide the working halo and pill. */
   idle?: () => Promise<void>;
+  /** The current step in words, for the corner card on the page: its number and when the task began. */
+  status?: (s: { text: string; n: number; t0: number }) => void;
   /** Browser tools turned off in this browser's settings (src/settings.tsx). */
   toolsOff?: () => Promise<string[]>;
   /** Files the person attached in the side panel, for browser_upload (they stay in the browser). */
@@ -181,6 +183,7 @@ function page(io: AgentIo, human = false, server?: ServerCall) {
   };
 
   return {
+    label: (id: string | number) => ax.label(Number(String(id).replace(/\D/g, '')) || 0),
     timing: ax.timing,
     /** Where this step's mouse went, with the page's size, for the replay. */
     pointer: { get: () => { const p = ax.pointer.get(); return p && viewport.w ? { x: Math.round(p.x), y: Math.round(p.y), vw: viewport.w, vh: viewport.h } : null; }, reset: () => ax.pointer.set(null) },
@@ -550,6 +553,33 @@ function inOrder(tools: ToolSet): ToolSet {
 }
 
 /** Runs the agent for agent-run messages; hand it every agent-* message from the server. */
+/** A tool call as a person would say it, for the card on the page. */
+function stepWords(name: string, a: Record<string, unknown>, label: (id: string | number) => string): string {
+  const host = (u: unknown) => { try { return new URL(String(u)).hostname.replace(/^www\./, ''); } catch { return 'a page'; } };
+  switch (name) {
+    case 'browser_click': return Number(a.clicks) > 1 ? `Double-clicking ${label(a.ref as string)}` : a.button === 'right' ? `Right-clicking ${label(a.ref as string)}` : `Clicking ${label(a.ref as string)}`;
+    case 'browser_fill': case 'browser_type': return `Typing into ${a.ref !== undefined ? label(a.ref as string) : 'the page'}`;
+    case 'browser_read': return 'Reading the page';
+    case 'browser_find': return `Looking for “${String(a.query ?? '').slice(0, 40)}”`;
+    case 'browser_open': return `Opening ${host(a.url)}`;
+    case 'browser_scroll': return a.to !== undefined ? `Scrolling to ${label(a.to as string)}` : `Scrolling ${a.direction === 'up' ? 'up' : 'down'}`;
+    case 'browser_press': return `Pressing ${String(a.key ?? a.keys ?? 'a key')}`;
+    case 'browser_do': return 'Doing several steps';
+    case 'browser_screenshot': return 'Looking at the screen';
+    case 'browser_click_at': return 'Clicking on the picture';
+    case 'browser_hover': return `Pointing at ${a.ref !== undefined ? label(a.ref as string) : 'the page'}`;
+    case 'browser_drag': return 'Dragging';
+    case 'browser_wait': return 'Waiting for the page';
+    case 'browser_text': return 'Reading the article';
+    case 'browser_tabs': return a.action === 'open' ? `Opening ${host(a.url)} in a new tab` : 'Switching tabs';
+    case 'browser_paste': return 'Pasting';
+    case 'browser_upload': return 'Uploading a file';
+    case 'file_read': return `Reading ${String(a.name ?? 'a file')}`;
+    case 'ask_user': return 'Waiting for your answer';
+    default: return 'Working';
+  }
+}
+
 export function createAgentRunner(io: AgentIo) {
   const runs = new Map<string, AbortController>();
   const models = new Map<string, ReadableStreamDefaultController<unknown>>();
@@ -623,7 +653,12 @@ export function createAgentRunner(io: AgentIo) {
         maxRetries: 1,
         abortSignal: ac.signal,
       });
+      const t0 = Date.now();
+      let n = 0;
+      io.status?.({ text: 'Deciding what to do', n: 1, t0 });
       for await (const part of result.fullStream as AsyncIterable<Record<string, unknown>>) {
+        if (part.type === 'tool-call') io.status?.({ text: stepWords(String(part.toolName), (part.input ?? {}) as Record<string, unknown>, pg.label), n: ++n, t0 });
+        else if (part.type === 'tool-result' || part.type === 'tool-error') io.status?.({ text: 'Deciding the next step', n: n + 1, t0 });
         if (!['text-delta', 'reasoning-delta', 'tool-call', 'tool-result', 'tool-error', 'finish-step', 'error'].includes(String(part.type))) continue;
         io.send({ type: 'agent-part', runId, part: 'error' in part ? { ...part, error: message(part.error) } : part });
       }

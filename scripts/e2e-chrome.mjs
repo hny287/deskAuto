@@ -114,6 +114,7 @@ const script = [
 ];
 const parts = [], results = {}, models = [];
 let ended, step = 0, haloSeen = false;
+const cardTexts = new Set(); let ringSeen = false, metaSeen = '';
 const usage = { inputTokens: { total: 10 }, outputTokens: { total: 2 } };
 relay.onAgent = (shareId, userId, m) => {
   const send = (x) => relay.toShare('u1', shareId, x);
@@ -138,6 +139,9 @@ ok(relay.toShare('u1', r.shareId, { type: 'agent-run', runId: 'run1', instructio
   tools: { ask_user: { description: 'Ask the user', inputSchema: { type: 'object', properties: { question: { type: 'string' } }, required: ['question'] } } } }), 'run sent to the extension');
 for (let i = 0; i < 200 && !ended; i++) {
   await sleep(100);
+  const card = await page.evaluate(() => { const r = document.querySelector('deskauto-halo')?.shadowRoot; return r ? { t: r.querySelector('.t')?.textContent ?? '', m: r.querySelector('.m')?.textContent ?? '', ring: !!r.querySelector('.spot.on') } : null; }).catch(() => null);
+  if (card) { cardTexts.add(card.t); ringSeen ||= card.ring; if (card.m) metaSeen = card.m; }
+  if (process.env.E2E_SHOT && card?.ring && !globalThis.__shot) { globalThis.__shot = 1; await page.screenshot({ path: process.env.E2E_SHOT }).catch(() => {}); } // a picture of the overlay at work, when asked
   if (!haloSeen) haloSeen = await page.evaluate(() => !!document.querySelector('deskauto-halo, [data-deskauto-halo]') || [...document.querySelectorAll('*')].some((e) => e.shadowRoot && /working here/.test(e.shadowRoot.textContent ?? ''))).catch(() => false);
 }
 console.log('run took', Date.now() - t0, 'ms;', models.length, 'model calls');
@@ -155,6 +159,9 @@ ok(ended.messages.length >= 15, `the conversation comes back for the next messag
 ok(!models.some((o) => 'abortSignal' in o) && models[0].tools?.length >= 8, 'model calls carry the tools, not the abort signal');
 ok(/\[state\]/.test(JSON.stringify(models[0].prompt.filter((x) => x.role === 'user'))), 'the first model call already has the page with the request: no step spent reading it');
 ok(haloSeen, 'the halo showed on the page while it worked');
+console.log('card', JSON.stringify([...cardTexts]), metaSeen, 'ring', ringSeen);
+ok([...cardTexts].some((t) => /^Clicking “.+”$/.test(t)) && /^step \d+ · \d+\.\d s$/.test(metaSeen), 'the corner card says the step in words, with its number and time');
+ok(ringSeen, 'the spotlight rings the element being clicked');
 await sleep(500);
 // only this extension's own debugger connection can answer (getTargets' attached also counts the test's Playwright)
 const attachedTo = (id) => call(`async (id) => chrome.debugger.sendCommand({ tabId: id }, 'Runtime.evaluate', { expression: '1' }).then(() => true, () => false)`, id);

@@ -10,7 +10,7 @@
  */
 import { createRouter } from './router.js';
 import { pickRequestTab, shareable } from './tabs.js';
-import { BEAT, OVERLAY, OVERLAY_OFF } from './overlay.js';
+import { BEAT, OVERLAY, OVERLAY_OFF, STATUS } from './overlay.js';
 import { RECORDER, RECORDER_OFF } from './recorder.js';
 import { createAgentRunner } from './panel/agent.js'; // built from src/agent.ts by `pnpm build`
 
@@ -149,6 +149,7 @@ const agent = createAgentRunner({
   attach: async () => { if (!(await attach())) throw new Error(st.error || 'DeskAuto could not attach to your tab.'); },
   detach: () => dropDebugger(),
   idle: () => idle(),
+  status: (s) => setStatus(s),
   toolsOff: async () => (await chrome.storage.local.get('settings')).settings?.browserToolsOff ?? [],
   files: async () => files,
 });
@@ -291,13 +292,21 @@ async function attach() {
 
 const cdp = (tabId, method, params) => chrome.debugger.sendCommand({ tabId }, method, params);
 
+// the current step for the corner card on the page, kept so a newly loaded page shows it with its first heartbeat
+let status = null;
+function setStatus(s) {
+  status = s;
+  const tabId = inUse();
+  if (tabId !== undefined && overlays.has(tabId)) void cdp(tabId, 'Runtime.evaluate', { expression: STATUS(s) }).catch(() => {});
+}
+
 async function showOverlay(tabId) {
   try {
     await cdp(tabId, 'Runtime.addBinding', { name: '__deskautoStop' });
     const { identifier } = await cdp(tabId, 'Page.addScriptToEvaluateOnNewDocument', { source: OVERLAY }); // again after each navigation
     await cdp(tabId, 'Runtime.evaluate', { expression: OVERLAY });
-    await cdp(tabId, 'Runtime.evaluate', { expression: BEAT(drawn.has(tabId)) }); // at once: the first click may come any moment
-    const beat = setInterval(() => cdp(tabId, 'Runtime.evaluate', { expression: BEAT(drawn.has(tabId)) }).catch(() => {}), 2000);
+    await cdp(tabId, 'Runtime.evaluate', { expression: BEAT(drawn.has(tabId)) + STATUS(status, false) }); // at once: the first click may come any moment
+    const beat = setInterval(() => cdp(tabId, 'Runtime.evaluate', { expression: BEAT(drawn.has(tabId)) + (status ? STATUS(status, false) : '') }).catch(() => {}), 2000);
     overlays.set(tabId, { scriptId: identifier, beat });
   } catch { /* a page that refuses it: the task goes on without the halo */ }
 }
