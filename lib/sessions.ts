@@ -223,10 +223,14 @@ export async function killSession(id: string, o: { keepRun?: boolean } = {}): Pr
   return true;
 }
 
-/** Remove desktops idle past SESSION_IDLE_MINUTES. Sessions with a run or waiting on the user are never reaped. */
+/**
+ * Remove desktops idle past SESSION_IDLE_MINUTES. Sessions with a run or waiting on the user are never reaped, and
+ * neither are browser sessions: a browser stays connected until the person closes it (a cloud one closes when its
+ * task ends, lib/runs.ts endOfTask).
+ */
 export function reapIdle(now: number): string[] {
   const ids = listSessions()
-    .filter((s) => !s.run && s.status !== 'waiting_for_user' && now - s.lastActiveAt > idleMs())
+    .filter((s) => s.kind !== 'browser' && !s.run && s.status !== 'waiting_for_user' && now - s.lastActiveAt > idleMs())
     .map((s) => s.id);
   for (const id of ids) void killSession(id);
   return ids;

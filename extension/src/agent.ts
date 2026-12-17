@@ -17,6 +17,8 @@ export type AgentIo = {
   /** Attach the debugger (the halo and pill show), and let go when the task ends. */
   attach: () => Promise<void>;
   detach: () => Promise<void>;
+  /** A task ended: keep the debugger on the tab (the session stays connected until it is closed), hide the working halo and pill. */
+  idle?: () => Promise<void>;
   /** Browser tools turned off in this browser's settings (src/settings.tsx). */
   toolsOff?: () => Promise<string[]>;
   /** Files the person attached in the side panel, for browser_upload (they stay in the browser). */
@@ -622,7 +624,7 @@ export function createAgentRunner(io: AgentIo) {
     } finally {
       runs.delete(runId);
       io.send({ type: 'agent-end', runId, messages, ...(error ? { error } : {}) });
-      if (!runs.size) await io.detach().catch(() => {});
+      if (!runs.size) await (io.idle ?? io.detach)().catch(() => {}); // stays attached: only closing the session or unsharing lets go
     }
   }
 

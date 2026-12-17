@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "DeskAuto",
-  "version": "0.15.2",
+  "version": "0.15.3",
   "description": "Let your self-hosted DeskAuto agent work in a Chrome tab you share, with your logins. You can take it back at any time.",
   "minimum_chrome_version": "125",
   "permissions": [

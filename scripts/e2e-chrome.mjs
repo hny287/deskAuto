@@ -155,7 +155,10 @@ ok(ended.messages.length >= 15, `the conversation comes back for the next messag
 ok(!models.some((o) => 'abortSignal' in o) && models[0].tools?.length >= 8, 'model calls carry the tools, not the abort signal');
 ok(haloSeen, 'the halo showed on the page while it worked');
 await sleep(500);
-ok((await msg({ type: 'state' })).working === false, 'the debugger lets go when the task ends');
+// only this extension's own debugger connection can answer (getTargets' attached also counts the test's Playwright)
+const attachedTo = (id) => call(`async (id) => chrome.debugger.sendCommand({ tabId: id }, 'Runtime.evaluate', { expression: '1' }).then(() => true, () => false)`, id);
+ok((await msg({ type: 'state' })).working === false, 'when the task ends the working halo and pill go');
+ok(await attachedTo(tabId), 'and the debugger stays on the tab: the session stays connected until it is closed');
 
 // stop in the middle: the extension stops at once
 step = 0; ended = undefined;
@@ -418,7 +421,11 @@ const tab2 = +(/opened \[tab (\d+)\]/.exec(String(t9b[0]?.output?.line)) ?? [])[
 const groups = await call(`async (ids) => (await Promise.all(ids.map((id) => chrome.tabs.get(id).then((t) => t.groupId, () => null))))`, [tabId, tab2]);
 ok(groups[0] !== -1 && groups[0] === groups[1], `the new tab is in the same DeskAuto group as the shared tab (${groups})`);
 for (let i = 0; i < 20 && (await call(`() => globalThis.deskauto.state().working`)); i++) await sleep(100);
-ok(!(await call(`() => globalThis.deskauto.state().working`)), 'when the task ends it lets go of every tab, and the tab it opened stays open for the person');
+ok(!(await call(`() => globalThis.deskauto.state().working`)), 'when the task ends it stops working, and the tab it opened stays open for the person');
+ok(await attachedTo(tabId) && await attachedTo(tab2), 'both tabs stay connected between tasks');
+relay.toShare('u1', r.shareId, { type: 'detach' }); // what closing the session sends
+for (let i = 0; i < 20 && (await attachedTo(tabId)); i++) await sleep(100);
+ok(!(await attachedTo(tabId)) && !(await attachedTo(tab2)), 'closing the session lets go of every tab');
 await call(`async (id) => { await chrome.tabs.remove(id); return true; }`, tab2);
 ok(/opened \[tab \d+\]/.test(lines9[0]) && /\[state\] Tools/.test(lines9[0]), 'browser_tabs opens a page in a new tab, which becomes the tab in use');
 ok(/the tab the user shared/.test(String(t9[1]?.output?.line)) && /\* \[tab/.test(String(t9[1]?.output?.line)), 'and lists the group’s tabs, marking the one in use');

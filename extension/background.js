@@ -148,6 +148,7 @@ const agent = createAgentRunner({
   },
   attach: async () => { if (!(await attach())) throw new Error(st.error || 'DeskAuto could not attach to your tab.'); },
   detach: () => dropDebugger(),
+  idle: () => idle(),
   toolsOff: async () => (await chrome.storage.local.get('settings')).settings?.browserToolsOff ?? [],
   files: async () => files,
 });
@@ -252,7 +253,10 @@ async function unshare() {
 async function attach() {
   const s = st.share;
   if (!s) { send({ type: 'detached', reason: 'not shared' }); return false; }
-  if (router) return true; // already attached
+  if (router) { // still attached from the last task: show that it is working again
+    if (!st.working) { st.working = true; publish(); void showOverlay(s.tabId).catch(() => {}); }
+    return true;
+  }
   try {
     // the tab itself, not Chrome's debug target list (which can miss a tab that is still open, e.g. one asleep)
     let tab = await chrome.tabs.get(s.tabId).catch(() => null);
@@ -339,6 +343,14 @@ async function ungroupTab(tabId) {
   if (groupId === null) return;
   try { const tab = await chrome.tabs.get(tabId); if (tab.groupId === groupId) await chrome.tabs.ungroup(tabId); } catch { /* closed */ }
   groupId = null;
+}
+
+/** A task ended: the debugger stays on the tab (and on the tabs it opened) until the session is closed; only the working halo and pill go. */
+async function idle() {
+  if (!router || !st.share) return;
+  st.working = false;
+  for (const tabId of [st.share.tabId, ...extra.keys()]) await hideOverlay(tabId).catch(() => {});
+  publish();
 }
 
 async function dropDebugger() {

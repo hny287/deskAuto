@@ -77,6 +77,12 @@ describe('sessions', () => {
     expect(reapIdle(Date.now())).toEqual([plain.id]);
   });
 
+  it('reapIdle never closes a browser session: it stays until the person closes it', async () => {
+    const [desktop, browser] = [await createSession({}), await createSession({ kind: 'browser' })];
+    for (const s of [desktop, browser]) s.lastActiveAt = Date.now() - 16 * 60_000;
+    expect(reapIdle(Date.now())).toEqual([desktop.id]);
+  });
+
   it('reapIdle leaves sessions active within SESSION_IDLE_MINUTES', async () => {
     const s = await createSession({});
     s.lastActiveAt = Date.now() - 14 * 60_000;
