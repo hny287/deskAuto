@@ -34,7 +34,7 @@ const KEEP_ALIVE_MS = 600_000; // Cloudflare closes a browser after this much in
 const HEARTBEAT_MS = 60_000; // a CDP command this often keeps it alive while the agent waits on the user
 export const PROVIDER_NAME: Record<BrowserProvider, string> = { cloudflare: 'Cloudflare Browser Run', browserbase: 'Browserbase', browseruse: 'Browser Use', playwright: 'Playwright (local)', 'browseruse-local': 'Browser Use (local)', extension: 'Your Chrome' };
 /** The Chrome extension relay, published by server.mjs. */
-type ExtRelay = { connect(userId: string, shareId: string): string; reason(shareId: string): string | undefined; tabs(userId: string): { shareId: string }[] };
+type ExtRelay = { connect(userId: string, shareId: string): string; reason(shareId: string): string | undefined; tabs(userId: string): { shareId: string }[]; toShare?(userId: string, shareId: string, m: { type: string }): boolean };
 const extRelay = () => (globalThis as { __ext?: ExtRelay }).__ext;
 const GONE = 'Your Chrome went away.';
 
@@ -250,6 +250,7 @@ export class CloudBrowser {
   /** End the provider's browser (so it stops using browser time and a concurrency slot), then disconnect. */
   async destroy(): Promise<void> {
     clearInterval(this.beat);
+    if (this.spec.provider === 'extension') extRelay()?.toShare?.(this.spec.userId, this.spec.shareId, { type: 'detach' }); // the session is closed: now the extension lets go of the tab
     const b = this.browser;
     this.browser = undefined; // a disconnect from here on is ours, not the tab going away
     if (this.spec.provider === 'test' && b?.isConnected()) await b.newBrowserCDPSession().then((c) => c.send('Browser.close')).catch(() => {});

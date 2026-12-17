@@ -10,7 +10,6 @@ import { clipboardTools, clipSummary } from './clipboard';
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { resolveModel } from './providers/configs';
-import { closeBrowser } from './tools/browser';
 import { HttpError } from './http';
 import { getSession, killSession, sessionKindForSkills, setStatus, type Session } from './sessions';
 import { builtinRow, checkAttach, listSkills } from './skills';
@@ -18,6 +17,7 @@ import { BUILTIN_SKILLS } from './skills/builtins';
 import { parseAttached } from './skills/rules';
 import { saveRun, updateRun } from './persist';
 import { WITHHELD } from './context';
+import { CLOUD_BROWSERS } from './integrations';
 import { redact, secretValues } from './secrets';
 import { resourceFor } from './memory';
 import { defaultPreset, getPreset } from './prompts';
@@ -259,19 +259,22 @@ async function drive(s: Session, stream: ReadableStream<Chunk>, abort: AbortCont
   }
 }
 
+/** Whether a browser session closes when its task ends: the browser's own setting (Integrations), else cloud ones close (billed while open) and local ones stay. Your Chrome never closes for you. */
+export const closesAfterTask = (s: Session): boolean => {
+  const provider = s.cloud?.provider;
+  if (s.kind !== 'browser' || !provider || provider === 'extension') return false;
+  return s.keepOpen === undefined ? CLOUD_BROWSERS.has(provider as never) : !s.keepOpen;
+};
+
 /**
  * When a task ends. A cloud browser session ends with it (the browser closes, billing stops; reopening starts a fresh
- * one with the same notebook and memory). A Your Chrome session stays open for follow-ups: it only lets go of the
- * person's tab (the debugger bar, halo and pill go away) and takes it again with the next message.
+ * one with the same notebook and memory). Every other browser stays connected until the person closes the session:
+ * a local browser keeps its pages and logins, and Your Chrome keeps the debugger on the tab (only the working halo
+ * and pill go away), so the next message starts at once.
  */
 export async function endOfTask(s: Session): Promise<void> {
   if (s.kind !== 'browser' || getSession(s.id) !== s) return;
-  if (s.browserId?.startsWith('ext:')) {
-    await s.cloud?.letGo().catch(() => {});
-    await closeBrowser(s.id); // the browser tools' cached connection to it
-    return;
-  }
-  await killSession(s.id).catch(() => {});
+  if (closesAfterTask(s)) await killSession(s.id).catch(() => {});
 }
 
 export function stopRun(sessionId: string): void {

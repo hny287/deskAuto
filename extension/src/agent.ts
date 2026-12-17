@@ -17,6 +17,10 @@ export type AgentIo = {
   /** Attach the debugger (the halo and pill show), and let go when the task ends. */
   attach: () => Promise<void>;
   detach: () => Promise<void>;
+  /** A task ended: keep the debugger on the tab (the session stays connected until it is closed), hide the working halo and pill. */
+  idle?: () => Promise<void>;
+  /** The current step in words, for the corner card on the page: its number and when the task began. */
+  status?: (s: { text: string; n: number; t0: number }) => void;
   /** Browser tools turned off in this browser's settings (src/settings.tsx). */
   toolsOff?: () => Promise<string[]>;
   /** Files the person attached in the side panel, for browser_upload (they stay in the browser). */
@@ -179,9 +183,12 @@ function page(io: AgentIo, human = false, server?: ServerCall) {
   };
 
   return {
+    label: (id: string | number) => ax.label(Number(String(id).replace(/\D/g, '')) || 0),
     timing: ax.timing,
     /** Where this step's mouse went, with the page's size, for the replay. */
     pointer: { get: () => { const p = ax.pointer.get(); return p && viewport.w ? { x: Math.round(p.x), y: Math.round(p.y), vw: viewport.w, vh: viewport.h } : null; }, reset: () => ax.pointer.set(null) },
+    /** The page as text only (no picture): for the first message of a task. */
+    look: (max?: number) => ax.state(max),
     read: async (max?: number) => {
       let t = Date.now();
       const state = await ax.state(max);
@@ -380,8 +387,7 @@ const MOUSE = {
 };
 const AT = { type: 'object', additionalProperties: false, description: 'An element by id, or a point of the latest screenshot', properties: { ref: ID, x: { type: 'number', minimum: 0 }, y: { type: 'number', minimum: 0 } } };
 
-function browserTools(io: AgentIo, attached: { name: string; type: string; data: string }[] = [], human = false, server?: ServerCall): ToolSet {
-  const p = page(io, human, server);
+function browserTools(io: AgentIo, attached: { name: string; type: string; data: string }[] = [], human = false, server?: ServerCall, p = page(io, human, server)): ToolSet {
   return inOrder(withTiming(p.timing, p.pointer, {
     browser_read: tool({
       description: 'Look at the whole page, not just the part on screen: one line per control, `[id] role "name" = value states`, `## headings` and the text shown, in page order (`*` marks ids new since your last look). Every action already returns this, so read only when you need a fresh look.',
@@ -547,6 +553,33 @@ function inOrder(tools: ToolSet): ToolSet {
 }
 
 /** Runs the agent for agent-run messages; hand it every agent-* message from the server. */
+/** A tool call as a person would say it, for the card on the page. */
+function stepWords(name: string, a: Record<string, unknown>, label: (id: string | number) => string): string {
+  const host = (u: unknown) => { try { return new URL(String(u)).hostname.replace(/^www\./, ''); } catch { return 'a page'; } };
+  switch (name) {
+    case 'browser_click': return Number(a.clicks) > 1 ? `Double-clicking ${label(a.ref as string)}` : a.button === 'right' ? `Right-clicking ${label(a.ref as string)}` : `Clicking ${label(a.ref as string)}`;
+    case 'browser_fill': case 'browser_type': return `Typing into ${a.ref !== undefined ? label(a.ref as string) : 'the page'}`;
+    case 'browser_read': return 'Reading the page';
+    case 'browser_find': return `Looking for “${String(a.query ?? '').slice(0, 40)}”`;
+    case 'browser_open': return `Opening ${host(a.url)}`;
+    case 'browser_scroll': return a.to !== undefined ? `Scrolling to ${label(a.to as string)}` : `Scrolling ${a.direction === 'up' ? 'up' : 'down'}`;
+    case 'browser_press': return `Pressing ${String(a.key ?? a.keys ?? 'a key')}`;
+    case 'browser_do': return 'Doing several steps';
+    case 'browser_screenshot': return 'Looking at the screen';
+    case 'browser_click_at': return 'Clicking on the picture';
+    case 'browser_hover': return `Pointing at ${a.ref !== undefined ? label(a.ref as string) : 'the page'}`;
+    case 'browser_drag': return 'Dragging';
+    case 'browser_wait': return 'Waiting for the page';
+    case 'browser_text': return 'Reading the article';
+    case 'browser_tabs': return a.action === 'open' ? `Opening ${host(a.url)} in a new tab` : 'Switching tabs';
+    case 'browser_paste': return 'Pasting';
+    case 'browser_upload': return 'Uploading a file';
+    case 'file_read': return `Reading ${String(a.name ?? 'a file')}`;
+    case 'ask_user': return 'Waiting for your answer';
+    default: return 'Working';
+  }
+}
+
 export function createAgentRunner(io: AgentIo) {
   const runs = new Map<string, AbortController>();
   const models = new Map<string, ReadableStreamDefaultController<unknown>>();
@@ -603,16 +636,29 @@ export function createAgentRunner(io: AgentIo) {
       await io.attach();
       // tools the preset turns off (from the server) and those turned off in this browser's settings
       const off = new Set([...((m.disabled as string[] | undefined) ?? []), ...(await io.toolsOff?.().catch(() => []) ?? [])]);
+      const human = await io.human?.().catch(() => true) ?? false;
+      const pg = page(io, human, (name, args) => callServer(runId, name, args));
+      // the page goes with the request, so the first step can act on it: 42% of tasks used to spend a whole model call just reading it
+      let text = String(m.text ?? '');
+      if (!off.has('browser_read')) {
+        const now = await Promise.race([pg.look(), new Promise<null>((r) => setTimeout(() => r(null), 3_000))]).catch(() => null);
+        if (now) text += `\n\n(The page in the tab now, read just before your first step: act on it directly; read again only after it changes.)\n${now}`;
+      }
       const result = streamText({
         model: proxy(runId) as never,
         system: String(m.instructions ?? ''),
-        messages: [...((m.history as ModelMessage[]) ?? []), { role: 'user', content: String(m.text ?? '') }],
-        tools: Object.fromEntries(Object.entries({ ...browserTools(io, await io.files?.().catch(() => []) ?? [], await io.human?.().catch(() => true) ?? false, (name, args) => callServer(runId, name, args)), ...serverTools(runId, (m.tools ?? {}) as never) }).filter(([name]) => !off.has(name))),
+        messages: [...((m.history as ModelMessage[]) ?? []), { role: 'user', content: text }],
+        tools: Object.fromEntries(Object.entries({ ...browserTools(io, await io.files?.().catch(() => []) ?? [], human, (name, args) => callServer(runId, name, args), pg), ...serverTools(runId, (m.tools ?? {}) as never) }).filter(([name]) => !off.has(name))),
         stopWhen: stepCountIs(Number(m.maxSteps) || 200),
         maxRetries: 1,
         abortSignal: ac.signal,
       });
+      const t0 = Date.now();
+      let n = 0;
+      io.status?.({ text: 'Deciding what to do', n: 1, t0 });
       for await (const part of result.fullStream as AsyncIterable<Record<string, unknown>>) {
+        if (part.type === 'tool-call') io.status?.({ text: stepWords(String(part.toolName), (part.input ?? {}) as Record<string, unknown>, pg.label), n: ++n, t0 });
+        else if (part.type === 'tool-result' || part.type === 'tool-error') io.status?.({ text: 'Deciding the next step', n: n + 1, t0 });
         if (!['text-delta', 'reasoning-delta', 'tool-call', 'tool-result', 'tool-error', 'finish-step', 'error'].includes(String(part.type))) continue;
         io.send({ type: 'agent-part', runId, part: 'error' in part ? { ...part, error: message(part.error) } : part });
       }
@@ -622,7 +668,7 @@ export function createAgentRunner(io: AgentIo) {
     } finally {
       runs.delete(runId);
       io.send({ type: 'agent-end', runId, messages, ...(error ? { error } : {}) });
-      if (!runs.size) await io.detach().catch(() => {});
+      if (!runs.size) await (io.idle ?? io.detach)().catch(() => {}); // stays attached: only closing the session or unsharing lets go
     }
   }
 

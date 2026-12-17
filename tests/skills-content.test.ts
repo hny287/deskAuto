@@ -25,7 +25,7 @@ describe('base prompts keep the ground rules; the how-to is in skills', () => {
     expect(body('browser-use')).toMatch(/Nothing changed on the page/);
     for (const t of ['screenshot', 'run_command', 'LibreOffice', 'browser_']) expect(body('computer-use')).toContain(t);
     expect(body('computer-use-e2b')).toContain('no browser_* tools');
-    expect(body('chrome-use')).toContain('browser_read on the current tab');
+    expect(body('chrome-use')).toContain('The page in the tab comes with the user\'s message');
     expect(body('chrome-use')).toContain('search engine');
     expect(body('site-search')).toContain('filters');
     expect(body('sign-in')).toContain('type_secret');

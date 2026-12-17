@@ -41,11 +41,36 @@ describe('a session in Your Chrome', () => {
     expect(chromeTab({ browserId: 'cf-1', userId: 'u1' } as never)).toBeUndefined();
   });
 
-  it('stays open when its task ends, with the tab released for the next one', async () => {
-    g.__ext = { connect: vi.fn(() => 'ws://x'), reason: () => undefined, tabs: () => [{ shareId: 'share-9', title: 't', url: 'u' }] };
+  it('stays open and keeps the tab when its task ends; only closing the session lets go of the tab', async () => {
+    const toShare = vi.fn(() => true);
+    g.__ext = { connect: vi.fn(() => 'ws://x'), reason: () => undefined, tabs: () => [{ shareId: 'share-9', title: 't', url: 'u' }], toShare } as never;
     const { endOfTask } = await import('@/lib/runs');
     const s = await createSession({ userId: 'u1', kind: 'browser', browserId: 'ext:share-9' });
     await endOfTask(s);
     expect(getSession(s.id)).toBe(s); // still open: a follow-up continues it
+    expect(toShare).not.toHaveBeenCalled(); // the debugger stays attached between tasks
+    await killSession(s.id);
+    expect(toShare).toHaveBeenCalledWith('u1', 'share-9', { type: 'detach' }); // closed: the extension lets go of the tab
+  });
+});
+
+describe('when a task ends, a browser session', () => {
+  it('closes only for a cloud browser (billed while open); local browsers stay open for the next message', async () => {
+    const { closesAfterTask } = await import('@/lib/runs');
+    const of = (provider: string) => ({ kind: 'browser', cloud: { provider } }) as never;
+    expect(closesAfterTask(of('cloudflare'))).toBe(true);
+    expect(closesAfterTask(of('browserbase'))).toBe(true);
+    expect(closesAfterTask(of('browseruse'))).toBe(true);
+    expect(closesAfterTask(of('playwright'))).toBe(false); // restarting it lost the open pages and logins, and took time
+    expect(closesAfterTask(of('browseruse-local'))).toBe(false);
+    expect(closesAfterTask(of('extension'))).toBe(false);
+    expect(closesAfterTask({ kind: 'desktop' } as never)).toBe(false);
+  });
+
+  it("follows the browser's own setting on the Integrations page when it has one", async () => {
+    const { closesAfterTask } = await import('@/lib/runs');
+    expect(closesAfterTask({ kind: 'browser', cloud: { provider: 'cloudflare' }, keepOpen: true } as never)).toBe(false); // kept open, billed until closed
+    expect(closesAfterTask({ kind: 'browser', cloud: { provider: 'playwright' }, keepOpen: false } as never)).toBe(true);
+    expect(closesAfterTask({ kind: 'browser', cloud: { provider: 'extension' }, keepOpen: false } as never)).toBe(false); // Your Chrome is never closed for you
   });
 });

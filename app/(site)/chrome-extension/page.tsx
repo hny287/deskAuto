@@ -31,7 +31,7 @@ const shots: [string, string, string][] = [
 
 // Measured in real Chrome (headless, the extension loaded unpacked) on local test pages, and on live sites with a small model.
 const numbers: [string, string][] = [
-  ['69', 'checks pass in real Chrome'],
+  ['75', 'checks pass in real Chrome'],
   ['3 s', 'an 8-step task end to end, with a scripted model'],
   ['4.9 s', 'a live Wikipedia lookup with a small model'],
   ['0', 'page resizes from reading, clicking and pictures'],
@@ -42,6 +42,7 @@ const proofs: [string, string[]][] = [
     'A covered button says what covers it (“Cookie banner”); nothing is clicked',
     'A button the site redrew is found again by what it was',
     'A button far below the screen is clicked without scrolling',
+    'The spotlight rings the element being clicked',
   ]],
   ['Typing that lands exactly', [
     'Key by key with a person’s uneven rhythm, or all at once',
@@ -60,6 +61,7 @@ const proofs: [string, string[]][] = [
     'The debugger lets go of every tab when the task ends',
     'It can never close the tab you shared',
     'If Chrome lets go mid-task, the next step reattaches and works',
+    'It stays connected between tasks; closing the session lets go of every tab',
   ]],
 ];
 
@@ -68,7 +70,7 @@ const sides: [string, string, string][] = [
   ['Start a task', 'New task → Browser only → Your Chrome', 'Goal box → Run, in the side panel'],
   ['Follow it', 'Steps, trace, costs', 'Latest steps in the side panel, and the tab itself'],
   ['Answer its questions', 'Quick replies, approvals, the Vault', 'Quick replies and approvals (passwords go to the Vault in DeskAuto)'],
-  ['Stop it', 'Stop', 'Stop, the × on Chrome’s banner, or close the tab'],
+  ['Stop it', 'Stop', 'Stop in the side panel or on the page’s corner card, the × on Chrome’s banner, or close the tab'],
   ['Look back', 'Replay · N steps on the session page', 'Replay and GIF under each finished run'],
 ];
 
@@ -90,9 +92,9 @@ export default function ChromeExtension() {
       <section className="mx-auto max-w-7xl px-6 pt-12">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={`${process.env.NEXT_PUBLIC_BASE_PATH}/site/chrome-extension.png`} width={1440} height={820}
-          alt="A job site in Chrome with an orange glow around the page, a 'DeskAuto is working here · Stop' pill at the top and DeskAuto's cursor on the Easy apply button; beside it, the DeskAuto side panel with the conversation and its steps folded into one line"
+          alt="A job site in Chrome while DeskAuto works: an orange glow inside the page edge, an orange ring around the Easy apply button with DeskAuto's cursor on it, and in the bottom-right corner a DeskAuto button beside a card reading Clicking “Easy apply”, step 4 · 7.2 s, with a Stop button"
           className="w-full rounded-2xl border shadow-2xl" />
-        <p className="mt-3 text-center text-sm text-muted-foreground">The halo, the “working here” pill and the agent’s cursor on the page; the chat in Chrome’s side panel. Example data.</p>
+        <p className="mt-3 text-center text-sm text-muted-foreground">The glow, the ring on the element it is acting on, its cursor, and the corner card with the step in words and Stop. Example data.</p>
       </section>
 
       <Section eyebrow="Inside the panel" title="See every step, then watch it again.">
@@ -111,11 +113,11 @@ export default function ChromeExtension() {
       <Section eyebrow="Watch it work" title="You always see what it is doing.">
         <Tiles items={[
           ['A cursor you can follow', 'An orange pointer glides to each button and field just before the agent clicks or types, with a ripple on each click.', <MousePointer2 key="i" />],
-          ['A halo and a Stop button', 'While it works, the page glows orange and a “DeskAuto is working here · Stop” pill sits at the top. Stop gives the tab back at once.', <Sparkles key="i" />],
+          ['A glow, a spotlight and a corner card', 'While it works, the page edge glows orange, the element it is about to click or type into gets an orange ring, and a card in the bottom-right corner says the step in words (“Clicking Easy apply”) with its number, the time and Stop.', <Sparkles key="i" />],
           ['Its own tab group', 'The shared tab moves into an orange “DeskAuto” group, and back out when you stop sharing.', <Layers key="i" />],
           ['Works while you use other tabs', 'Like Claude in Chrome, it keeps the shared tab drawn in the background, so it can click and type while you do something else.', <Eye key="i" />],
           ['Knows what each click did', 'After every click it waits for the page to settle and notes what changed: a dialog, a new page, a longer list, or nothing. No blind clicking.', <Radar key="i" />],
-          ['One chat per tab', 'Follow-ups continue the same task with its memory. New chat starts fresh.', <RotateCcw key="i" />],
+          ['One chat per tab, always connected', 'Follow-ups continue the same task with its memory, and DeskAuto stays connected to the tab between them, so the next message starts at once. Closing the session is what lets go. New chat starts fresh.', <RotateCcw key="i" />],
           ['Session replay', 'Every step’s picture is kept for 30 days, for you only. Replay a run or a whole session, step by step or at 1×, 2× or 4×, with a ring where it clicked.', <Clapperboard key="i" />],
           ['A GIF of any run', 'One click turns a finished run into an animated GIF, made in your browser, to drop into a bug report or a chat.', <Video key="i" />],
           ['Where the time went', 'Each step shows its time split into acting, waiting for the page, reading and the picture, and flags a slow site.', <Timer key="i" />],
@@ -124,7 +126,7 @@ export default function ChromeExtension() {
 
       <Section eyebrow="What it can do" title="Built for real sites, including the hard ones.">
         <Tiles items={[
-          ['The whole page in one read', 'It reads the page as one list of controls and text, top to bottom, so it rarely needs to scroll; a click brings its target into view.', <ScanText key="i" />],
+          ['The whole page in one read, with your request', 'It reads the page as one list of controls and text, top to bottom, and sends it along with your message, so the first step can already act. It rarely needs to scroll; a click brings its target into view.', <ScanText key="i" />],
           ['Types like a person', 'A hand-like mouse path and key-by-key typing with a natural rhythm, for sites that watch for robots. Turn it off in Settings for speed.', <Keyboard key="i" />],
           ['Recipes from one recording', 'Press Record, do the task once, Stop. DeskAuto writes a recipe (personal details become placeholders) and attaches it on that site from then on.', <ClipboardList key="i" />],
           ['Your memory, your clipboard', 'It uses your DeskAuto memory and saves each chat. It collects rows into its own clipboard and pastes them with a real paste, so a table lands as cells in Google Sheets.', <Brain key="i" />],
@@ -195,7 +197,7 @@ export default function ChromeExtension() {
         <Tiles items={[
           ['One tab, your choice', 'The agent drives the tab you shared, and tabs it opens in its own DeskAuto group. It cannot touch your other tabs, close the tab you shared, or close your browser.', <SquareStack key="i" />],
           ['Only you say yes', 'DeskAuto can ask to use your current tab; Chrome shows a notification, and only Allow there shares it. Deny, or 60 seconds of silence, refuses.', <Bell key="i" />],
-          ['Visible while it works', 'Chrome’s “started debugging this browser” banner shows only while a task is working in the tab.', <Eye key="i" />],
+          ['Visible while it is connected', 'Chrome’s “started debugging this browser” banner shows while the session is open; the glow and the corner card show while a task is working.', <Eye key="i" />],
           ['Take it back any time', 'Stop in the side panel, the × on the banner, or close the tab: the task stops and says so.', <Hand key="i" />],
           ['Never DeskAuto itself', 'Chrome pages, the Web Store and your DeskAuto tab cannot be shared, so the agent never drives its own dashboard.', <Ban key="i" />],
           ['Passwords stay in the Vault', 'Password requests open DeskAuto, where the value goes straight to the Vault. The agent types it by name and never sees it.', <KeyRound key="i" />],

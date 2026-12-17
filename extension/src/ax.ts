@@ -103,6 +103,15 @@ const POINT_JS = `function(editableCover) {
   return {x: px, y: py, covered, ours: covered && !!hit && hit.tagName === 'DESKAUTO-HALO'};
 }`;
 // DeskAuto: its own "working here" pill takes clicks (its Stop button); hidden for the instant of a click under it.
+/** The ring around the element being acted on (overlay.js), in the top page's coordinates; null hides it. */
+const SPOT = (r: { x: number; y: number; w: number; h: number } | null) => `() => window.__deskautoSpot?.(${JSON.stringify(r)})`;
+const RECT_JS = `function() {
+  const e = this.nodeType === Node.ELEMENT_NODE ? this : this.parentElement;
+  const r = e.getBoundingClientRect();
+  let x = r.x, y = r.y;
+  for (let w = e.ownerDocument.defaultView; w && w.frameElement; w = w.parent) { const f = w.frameElement.getBoundingClientRect(); x += f.x; y += f.y; }
+  return { x, y, w: r.width, h: r.height };
+}`;
 const HALO = (v: 'hidden' | '') => `() => { const h = document.querySelector('deskauto-halo'); if (h) h.style.visibility = '${v}'; }`;
 const CENTER_JS = "function(){const e=this.nodeType===1?this:this.parentElement;e.scrollIntoView({block:'center',inline:'center',behavior:'instant'});}";
 const KIND_JS = "function(){const e=this.nodeType===1?this:this.parentElement;if(!e||!e.isConnected)throw Error('Target detached');"
@@ -339,24 +348,31 @@ export function createAx(cdp: Cdp, o: { point?: (x: number, y: number) => Promis
     return `${header}\n${body.join('\n')}\n[/state]`;
   }
 
+  /** An element as a person would name it: “Easy apply”, or its role. */
+  const label = (id: number) => {
+    const n = last?.get(id) ?? known.get(id);
+    return n ? (n[1] ? `“${clip(n[1], 40)}”` : `the ${n[0]}`) : 'it';
+  };
   const describe = (id: number) => {
     const n = last?.get(id) ?? known.get(id);
     return n ? `[${id}] ${n[0]}${n[1] ? ` "${clip(n[1], 60)}"` : ''}` : `[${id}]`;
   };
 
   /** Scroll into view and return a clickable, unobstructed center point, or say precisely what is in the way. */
+  /** Ring the element about to be acted on (never waits for it, never fails the action). */
+  const ring = (id: number) => { void onNode<{ x: number; y: number; w: number; h: number }>(id, RECT_JS).then((r) => evaluate(SPOT(r))).catch(() => {}); };
   async function point(id: number, editableCover = false): Promise<{ x: number; y: number }> {
     await cdp('DOM.scrollIntoViewIfNeeded', { backendNodeId: id }).catch(() => {});
     type P = { x: number; y: number; covered: boolean; ours?: boolean };
     let p = await onNode<P>(id, POINT_JS, editableCover);
-    if (!p.covered) return p;
+    if (!p.covered) { ring(id); return p; }
     try { await onNode(id, CENTER_JS); p = await onNode<P>(id, POINT_JS, editableCover); } catch { /* keep the first answer */ }
     if (p.covered && p.ours) { // only DeskAuto's own pill is in the way: hide it until the click is done (see mouse)
       await evaluate(HALO('hidden')).catch(() => {});
       haloHidden = true;
       p = await onNode<P>(id, POINT_JS, editableCover);
     }
-    if (!p.covered) return p;
+    if (!p.covered) { ring(id); return p; }
     let who = 'another element';
     try {
       const hit = await cdp('DOM.getNodeForLocation', { x: Math.floor(p.x + 0.5), y: Math.floor(p.y + 0.5) }) as { backendNodeId?: number };
@@ -482,7 +498,7 @@ export function createAx(cdp: Cdp, o: { point?: (x: number, y: number) => Promis
   }
 
   return {
-    state, settle, describe,
+    state, settle, describe, label,
     /** Where this step's mouse went (CSS pixels), for the replay; reset at the start of each step. */
     pointer: { get: () => pointer, set: (p: { x: number; y: number } | null) => { pointer = p; } },
     /** This step's time per phase so far; reset at the start of each step. */

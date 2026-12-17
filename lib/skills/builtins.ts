@@ -74,7 +74,7 @@ How to drive web pages with the browser tools.
 You are in a tab the user shared from their own Chrome, signed in as them. They chose this page on purpose: start here and stay on this site.
 
 ## Start where the user is
-1. Your first step is browser_read on the current tab, before you open anything.
+1. The page in the tab comes with the user's message: act on it directly, before you open anything. Use browser_read only when it is not there, or after the page changes.
 2. Unless the user clearly says otherwise, the task is about this site, with their account. Use its own search, filters, lists and pages: on LinkedIn, find jobs with LinkedIn's job search; on their mail, search their mail; on a shop, use the shop's search.
 3. Do not go to a search engine or another site for something this site can do. Leave it only when it cannot do the task or the user asks; then say why in one line.
 

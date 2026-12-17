@@ -114,6 +114,7 @@ const script = [
 ];
 const parts = [], results = {}, models = [];
 let ended, step = 0, haloSeen = false;
+const cardTexts = new Set(); let ringSeen = false, metaSeen = '';
 const usage = { inputTokens: { total: 10 }, outputTokens: { total: 2 } };
 relay.onAgent = (shareId, userId, m) => {
   const send = (x) => relay.toShare('u1', shareId, x);
@@ -138,6 +139,9 @@ ok(relay.toShare('u1', r.shareId, { type: 'agent-run', runId: 'run1', instructio
   tools: { ask_user: { description: 'Ask the user', inputSchema: { type: 'object', properties: { question: { type: 'string' } }, required: ['question'] } } } }), 'run sent to the extension');
 for (let i = 0; i < 200 && !ended; i++) {
   await sleep(100);
+  const card = await page.evaluate(() => { const r = document.querySelector('deskauto-halo')?.shadowRoot; return r ? { t: r.querySelector('.t')?.textContent ?? '', m: r.querySelector('.m')?.textContent ?? '', ring: !!r.querySelector('.spot.on') } : null; }).catch(() => null);
+  if (card) { cardTexts.add(card.t); ringSeen ||= card.ring; if (card.m) metaSeen = card.m; }
+  if (process.env.E2E_SHOT && card?.ring && !globalThis.__shot) { globalThis.__shot = 1; await page.screenshot({ path: process.env.E2E_SHOT }).catch(() => {}); } // a picture of the overlay at work, when asked
   if (!haloSeen) haloSeen = await page.evaluate(() => !!document.querySelector('deskauto-halo, [data-deskauto-halo]') || [...document.querySelectorAll('*')].some((e) => e.shadowRoot && /working here/.test(e.shadowRoot.textContent ?? ''))).catch(() => false);
 }
 console.log('run took', Date.now() - t0, 'ms;', models.length, 'model calls');
@@ -153,9 +157,16 @@ ok(parts.some((p) => p.type === 'text-delta' && p.text === 'Done.'), 'the reply 
 ok(parts.filter((p) => p.type === 'finish-step').length === 8, 'one finish-step per model call (costs counted on the server)');
 ok(ended.messages.length >= 15, `the conversation comes back for the next message (${ended.messages.length} messages)`);
 ok(!models.some((o) => 'abortSignal' in o) && models[0].tools?.length >= 8, 'model calls carry the tools, not the abort signal');
+ok(/\[state\]/.test(JSON.stringify(models[0].prompt.filter((x) => x.role === 'user'))), 'the first model call already has the page with the request: no step spent reading it');
 ok(haloSeen, 'the halo showed on the page while it worked');
+console.log('card', JSON.stringify([...cardTexts]), metaSeen, 'ring', ringSeen);
+ok([...cardTexts].some((t) => /^Clicking “.+”$/.test(t)) && /^step \d+ · \d+\.\d s$/.test(metaSeen), 'the corner card says the step in words, with its number and time');
+ok(ringSeen, 'the spotlight rings the element being clicked');
 await sleep(500);
-ok((await msg({ type: 'state' })).working === false, 'the debugger lets go when the task ends');
+// only this extension's own debugger connection can answer (getTargets' attached also counts the test's Playwright)
+const attachedTo = (id) => call(`async (id) => chrome.debugger.sendCommand({ tabId: id }, 'Runtime.evaluate', { expression: '1' }).then(() => true, () => false)`, id);
+ok((await msg({ type: 'state' })).working === false, 'when the task ends the working halo and pill go');
+ok(await attachedTo(tabId), 'and the debugger stays on the tab: the session stays connected until it is closed');
 
 // stop in the middle: the extension stops at once
 step = 0; ended = undefined;
@@ -418,7 +429,11 @@ const tab2 = +(/opened \[tab (\d+)\]/.exec(String(t9b[0]?.output?.line)) ?? [])[
 const groups = await call(`async (ids) => (await Promise.all(ids.map((id) => chrome.tabs.get(id).then((t) => t.groupId, () => null))))`, [tabId, tab2]);
 ok(groups[0] !== -1 && groups[0] === groups[1], `the new tab is in the same DeskAuto group as the shared tab (${groups})`);
 for (let i = 0; i < 20 && (await call(`() => globalThis.deskauto.state().working`)); i++) await sleep(100);
-ok(!(await call(`() => globalThis.deskauto.state().working`)), 'when the task ends it lets go of every tab, and the tab it opened stays open for the person');
+ok(!(await call(`() => globalThis.deskauto.state().working`)), 'when the task ends it stops working, and the tab it opened stays open for the person');
+ok(await attachedTo(tabId) && await attachedTo(tab2), 'both tabs stay connected between tasks');
+relay.toShare('u1', r.shareId, { type: 'detach' }); // what closing the session sends
+for (let i = 0; i < 20 && (await attachedTo(tabId)); i++) await sleep(100);
+ok(!(await attachedTo(tabId)) && !(await attachedTo(tab2)), 'closing the session lets go of every tab');
 await call(`async (id) => { await chrome.tabs.remove(id); return true; }`, tab2);
 ok(/opened \[tab \d+\]/.test(lines9[0]) && /\[state\] Tools/.test(lines9[0]), 'browser_tabs opens a page in a new tab, which becomes the tab in use');
 ok(/the tab the user shared/.test(String(t9[1]?.output?.line)) && /\* \[tab/.test(String(t9[1]?.output?.line)), 'and lists the group’s tabs, marking the one in use');

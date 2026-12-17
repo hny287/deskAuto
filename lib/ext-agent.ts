@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { askUser } from './tools/ask-user';
 import { notebookTools } from './agent';
 import { redact, secretValues } from './secrets';
+import { markCache } from './context';
 import { HttpError } from './http';
 import type { Session } from './sessions';
 
@@ -55,6 +56,13 @@ export function schemaOf(t: { inputSchema?: unknown }): object {
  * newest screenshot stays.
  */
 const KEEP_STATES = 2;
+/**
+ * Older page states and screenshots are shortened in batches, not one per step: the conversation so far then stays the
+ * same from one model call to the next and the prompt cache holds (shortening one per step changed the middle of the
+ * prompt on every call: 34% cache hits, against 94% for the other browsers). Up to KEEP + BATCH - 1 stay whole.
+ */
+const BATCH = 4;
+const cutAt = (n: number, keep: number) => (n <= keep ? 0 : Math.floor((n - keep) / BATCH) * BATCH);
 const SHOT_NOTE = 'An earlier screenshot, left out to keep the conversation short. Take another for what is there now.';
 export function leanPrompt<T extends { role: string; content: unknown }>(prompt: T[]): T[] {
   type Part = { type: string; toolName?: string; output?: { type: string; value?: unknown } };
@@ -67,8 +75,8 @@ export function leanPrompt<T extends { role: string; content: unknown }>(prompt:
     }
   }
   const old = new Map<Part, Part['output']>();
-  for (const p of shots.slice(0, -1)) old.set(p, { type: 'text', value: SHOT_NOTE });
-  for (const p of states.slice(0, -KEEP_STATES)) {
+  for (const p of shots.slice(0, cutAt(shots.length, 1))) old.set(p, { type: 'text', value: SHOT_NOTE });
+  for (const p of states.slice(0, cutAt(states.length, KEEP_STATES))) {
     const line = String(p.output!.value).split('[state]')[0].trim();
     old.set(p, { type: 'text', value: line ? `${line}\n(the page state then is left out; the newest one is below)` : '(an earlier look at the page, left out to keep the conversation short)' });
   }
@@ -137,7 +145,7 @@ async function modelCall(runId: string, r: Run, callId: string, options: Record<
   r.calls.set(callId, ac);
   try {
     const secrets = await secretValues(r.s.userId).catch(() => [] as string[]); // stored secrets never reach the model
-    const prompt = redact(leanPrompt((options.prompt ?? []) as { role: string; content: unknown }[]), secrets);
+    const prompt = markCache(redact(leanPrompt((options.prompt ?? []) as { role: string; content: unknown }[]), secrets) as never); // the instructions: a cache breakpoint, as in lib/agent.ts
     const { stream } = await r.model.doStream({
       ...options, prompt, abortSignal: ac.signal,
       providerOptions: { ...r.providerOptions, ...(options.providerOptions as object | undefined) },
