@@ -143,7 +143,7 @@ pnpm build && pnpm start # http://127.0.0.1:3000`}</Code>
       ]} />
       <H>On the page</H>
       <L items={[
-        'While a task works, the page glows orange and a “DeskAuto is working here · Stop” pill sits at the top; its Stop gives the tab back at once.',
+        'While a task works, the page edge glows orange, the element it is acting on gets an orange ring, and a card in the bottom-right corner says the step in words with Stop, which gives the tab back at once.',
         'An orange cursor glides to each button and field just before the agent clicks or types.',
         'The shared tab sits in an orange “DeskAuto” tab group while it is shared.',
         'You can use other tabs meanwhile: the extension keeps the shared tab drawn in the background (focus emulation and a tiny screencast, as Claude in Chrome does; on macOS it clicks from inside the page instead).',
