@@ -17,6 +17,7 @@ import { BUILTIN_SKILLS } from './skills/builtins';
 import { parseAttached } from './skills/rules';
 import { saveRun, updateRun } from './persist';
 import { WITHHELD } from './context';
+import { CLOUD_BROWSERS } from './integrations';
 import { redact, secretValues } from './secrets';
 import { resourceFor } from './memory';
 import { defaultPreset, getPreset } from './prompts';
@@ -258,9 +259,12 @@ async function drive(s: Session, stream: ReadableStream<Chunk>, abort: AbortCont
   }
 }
 
-/** A cloud browser is billed while open, so it closes when its task ends; local ones and Your Chrome stay for follow-ups. */
-const CLOUD = new Set(['cloudflare', 'browserbase', 'browseruse']);
-export const closesAfterTask = (s: Session): boolean => s.kind === 'browser' && CLOUD.has(s.cloud?.provider ?? '');
+/** Whether a browser session closes when its task ends: the browser's own setting (Integrations), else cloud ones close (billed while open) and local ones stay. Your Chrome never closes for you. */
+export const closesAfterTask = (s: Session): boolean => {
+  const provider = s.cloud?.provider;
+  if (s.kind !== 'browser' || !provider || provider === 'extension') return false;
+  return s.keepOpen === undefined ? CLOUD_BROWSERS.has(provider as never) : !s.keepOpen;
+};
 
 /**
  * When a task ends. A cloud browser session ends with it (the browser closes, billing stops; reopening starts a fresh

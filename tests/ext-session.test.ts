@@ -66,4 +66,11 @@ describe('when a task ends, a browser session', () => {
     expect(closesAfterTask(of('extension'))).toBe(false);
     expect(closesAfterTask({ kind: 'desktop' } as never)).toBe(false);
   });
+
+  it("follows the browser's own setting on the Integrations page when it has one", async () => {
+    const { closesAfterTask } = await import('@/lib/runs');
+    expect(closesAfterTask({ kind: 'browser', cloud: { provider: 'cloudflare' }, keepOpen: true } as never)).toBe(false); // kept open, billed until closed
+    expect(closesAfterTask({ kind: 'browser', cloud: { provider: 'playwright' }, keepOpen: false } as never)).toBe(true);
+    expect(closesAfterTask({ kind: 'browser', cloud: { provider: 'extension' }, keepOpen: false } as never)).toBe(false); // Your Chrome is never closed for you
+  });
 });

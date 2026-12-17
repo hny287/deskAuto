@@ -194,6 +194,19 @@ export default function IntegrationsPage() {
               <span className="text-xs text-muted-foreground">for new tasks</span>
             </label>
           )}
+          {current.kind === 'browser' && (() => {
+            const cloud = ['cloudflare', 'browserbase', 'browseruse'].includes(String(current.config.provider ?? 'cloudflare'));
+            const value = (current.config.afterTask as string | undefined) ?? (cloud ? 'close' : 'keep');
+            return (
+              <label className="flex w-fit flex-wrap items-center gap-3 rounded-xl border bg-card p-3 text-sm">After a task
+                <select value={value} onChange={(e) => patch(current, { config: { ...current.config, afterTask: e.target.value } })} className="h-8 rounded-md border bg-background px-2">
+                  <option value="keep">Keep it open until I close the session</option>
+                  <option value="close">Close it{cloud ? ' (stops billing)' : ''}</option>
+                </select>
+                <span className="text-xs text-muted-foreground">{cloud && value === 'keep' ? 'A cloud browser is billed while it stays open.' : 'Follow-ups continue in the same browser while it is open.'}</span>
+              </label>
+            );
+          })()}
           {current.kind === 'browser' && <p className="rounded-xl border bg-card p-3 text-sm text-muted-foreground">Browser-only tasks run here: pick “Browser only” in New task (and this account, if you have several). Test opens a real browser on the account and closes it, which uses a few seconds of browser time.</p>}
           {current.kind === 'desktop' && <p className="rounded-xl border bg-card p-3 text-sm text-muted-foreground">Desktop tasks can run here: pick it under “Desktop” in New task. Test starts a real E2B desktop, takes a screenshot and ends it (a few seconds of E2B time).</p>}
           {p && p !== 'running' && p.ok && current.kind !== 'browser' && current.kind !== 'desktop' && (

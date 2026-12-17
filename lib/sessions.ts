@@ -32,6 +32,8 @@ export type Session = {
   kind: SessionKind;
   sandbox?: DockerDesktopSandbox | E2BDesktopSandbox;
   cloud?: CloudBrowser;
+  /** A browser session: stay open after a task (the browser's Integrations setting), or close (stops billing). */
+  keepOpen?: boolean;
   /** the "Cloudflare browser" integration a browser session runs on */
   browserId?: string;
   /** the desktop integration (E2B) a desktop session runs on; unset = this server's Docker */
@@ -114,7 +116,7 @@ export async function createSession(i: NewSession, restore?: { id: string; histo
   const s: Session = {
     id, userId: i.userId, title: i.title?.trim() || 'Untitled session', status: 'starting',
     profile: i.profile, presetId: i.presetId, modelConfigId: i.modelConfigId, integrationIds: i.integrationIds,
-    kind, browserId: i.browserId, desktopId: remote?.id, viewport: account?.viewport, skills: i.skills?.length ? [...new Set(i.skills)] : undefined,
+    kind, browserId: i.browserId, desktopId: remote?.id, viewport: account?.viewport, keepOpen: account && 'keepOpen' in account ? account.keepOpen : undefined, skills: i.skills?.length ? [...new Set(i.skills)] : undefined,
     ...(account ? { cloud: new CloudBrowser(account.spec, account.viewport, shareId === undefined ? {} : {
       // The person's tab went away: stop the task and say why (killSession aborts the run).
       onGone: (message) => { s.events.push({ type: 'error', message }); void killSession(id); },

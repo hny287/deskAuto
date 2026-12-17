@@ -25,7 +25,9 @@ export type IntegrationKind = 'mcp' | 'search' | 'http' | 'browser' | 'desktop';
 export type DesktopSettings = { provider: 'e2b' };
 /** A browser integration: where browser-only sessions run. Secrets (token / API key) are sealed separately. */
 // 'extension' (Your Chrome) is a tab shared from the extension, never an integration.
-export type BrowserSettings = { provider: Exclude<BrowserProvider, 'extension'>; accountId?: string; projectId?: string; viewport?: { width: number; height: number } };
+export type BrowserSettings = { provider: Exclude<BrowserProvider, 'extension'>; accountId?: string; projectId?: string; viewport?: { width: number; height: number }; afterTask?: 'keep' | 'close' };
+/** Cloud browsers are billed while open, so by default they close when a task ends; local ones stay open. The Integrations page can change it per browser. */
+export const CLOUD_BROWSERS = new Set<BrowserProvider>(['cloudflare', 'browserbase', 'browseruse']);
 const BROWSER_PROVIDERS: BrowserSettings['provider'][] = ['cloudflare', 'browserbase', 'browseruse', 'playwright', 'browseruse-local'];
 /** The page size browser-only sessions use unless the integration sets one (the same as the desktops). */
 export const DEFAULT_VIEWPORT = { width: 1920, height: 1080 };
@@ -90,6 +92,7 @@ export async function saveIntegration(i: IntegrationInput & { id?: string }): Pr
     const vp = (config as BrowserSettings).viewport ?? (prev?.config as BrowserSettings | undefined)?.viewport ?? DEFAULT_VIEWPORT;
     const width = Math.round(Number(vp.width)), height = Math.round(Number(vp.height));
     if (!(width >= 800 && width <= 2560 && height >= 600 && height <= 1600)) throw new HttpError(400, 'The window size must be 800–2560 × 600–1600.');
+    if (b.afterTask !== undefined && b.afterTask !== 'keep' && b.afterTask !== 'close') throw new HttpError(400, 'afterTask must be "keep" or "close".');
     Object.assign(config, { provider, viewport: { width, height }, accountId: provider === 'cloudflare' ? accountId : undefined, projectId: provider === 'browserbase' && projectId ? projectId : undefined });
   }
   const merged: Secrets = { ...(prev ? secretsOf(prev) : {}) };
@@ -171,7 +174,7 @@ async function toolsOf(c: IntegrationConfig): Promise<{ name: string; tool: AnyT
 }
 
 /** A cloud browser account for a browser-only session: the one asked for, else the first enabled one. */
-export async function browserAccount(id?: string): Promise<{ id: string; name: string; provider: BrowserProvider; spec: BrowserSpec; viewport: { width: number; height: number } } | null> {
+export async function browserAccount(id?: string): Promise<{ id: string; name: string; provider: BrowserProvider; spec: BrowserSpec; viewport: { width: number; height: number }; keepOpen: boolean } | null> {
   const all = (await listIntegrations()).filter((c) => c.kind === 'browser' && c.enabled);
   const c = (id && all.find((x) => x.id === id)) || all[0];
   if (!c) return null;
@@ -183,7 +186,8 @@ export async function browserAccount(id?: string): Promise<{ id: string; name: s
     : provider === 'browseruse' ? (key ? { provider, apiKey: key } : null)
     : provider === 'browseruse-local' ? { provider }
     : { provider: 'playwright' };
-  return spec ? { id: c.id, name: c.name, provider, spec, viewport: cfg.viewport ?? DEFAULT_VIEWPORT } : null;
+  const keepOpen = cfg.afterTask ? cfg.afterTask === 'keep' : !CLOUD_BROWSERS.has(provider);
+  return spec ? { id: c.id, name: c.name, provider, spec, viewport: cfg.viewport ?? DEFAULT_VIEWPORT, keepOpen } : null;
 }
 
 /** A desktop provider account (E2B) for a desktop session, when one was chosen. */
