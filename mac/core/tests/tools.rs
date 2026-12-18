@@ -322,7 +322,7 @@ fn idle_local_task_gets_no_countdown() {
 fn late_keys_approval_refused_after_the_window_changed() {
     let mut t = setup(Mode::Drive);
     t.call("mac_read", json!({"full": true}));
-    let mut send = |t: &mut T, a: Option<u64>| t.call("mac_keys", match a { Some(i) => json!({"keys": "cmd+return", "_approval": i}), None => json!({"keys": "cmd+return"}) });
+    let send = |t: &mut T, a: Option<u64>| t.call("mac_keys", match a { Some(i) => json!({"keys": "cmd+return", "_approval": i}), None => json!({"keys": "cmd+return"}) });
     let r = send(&mut t, None);
     let Some(Need::Approval(req)) = r.needs else { panic!("{r:?}") };
     t.s.approvals.answer(req.id, true, Source::Chat).unwrap();
