@@ -6,13 +6,15 @@ edition.workspace = true
 license.workspace = true
 
 [features]
+default = ["store"]
+store = ["dep:rusqlite"]
 fakes = []
 
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-rusqlite.workspace = true
+rusqlite = { workspace = true, optional = true }
 
 [dev-dependencies]
 deskauto-core = { path = ".", features = ["fakes"] }

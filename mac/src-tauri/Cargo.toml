@@ -13,7 +13,7 @@ path = "src/main.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-deskauto-core.workspace = true
+deskauto-core = { workspace = true, features = ["store"] }
 deskauto-macos.workspace = true
 serde.workspace = true
 serde_json.workspace = true

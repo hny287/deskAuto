@@ -43,3 +43,4 @@ __pycache__/
 /mac/target/
 /mac/ui/dist/
 /mac/src-tauri/gen/
+/mac/fixture/FixtureApp

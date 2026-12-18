@@ -23,11 +23,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-        with: { components: clippy }
+        with: { components: clippy, targets: aarch64-apple-darwin }
       - uses: Swatinem/rust-cache@v2
         with: { workspaces: mac }
       - run: cargo test -p deskauto-core
       - run: cargo clippy -p deskauto-core --all-targets -- -D warnings
+      # the macOS crates type-check on Linux too (no C to compile without the store feature)
+      - run: cargo clippy -p deskauto-macos -p deskauto-ax --target aarch64-apple-darwin -- -D warnings
 
   macos:
     runs-on: macos-14
@@ -47,6 +49,8 @@ jobs:
         working-directory: mac
       - run: cargo build --release -p deskauto-ax
         working-directory: mac
+      - run: swiftc -O -o FixtureApp main.swift
+        working-directory: mac/fixture
       - run: pnpm exec tauri build --bundles app
         working-directory: mac/src-tauri
         env:
@@ -62,4 +66,5 @@ jobs:
           path: |
             mac/target/release/bundle/macos/DeskAuto.app
             mac/target/release/deskauto-ax
+            mac/fixture/FixtureApp
           retention-days: 7
