@@ -81,3 +81,104 @@ extern "C" {
 extern "C" {
     pub fn IsSecureEventInputEnabled() -> Boolean;
 }
+
+// ---- CGEvent (input) ----
+pub type CGEventRef = *mut c_void;
+pub type CGEventSourceRef = *mut c_void;
+pub type CGEventTapProxy = *mut c_void;
+pub type CFMachPortRef = *mut c_void;
+
+pub const kCGEventSourceStatePrivate: i32 = -1;
+pub const kCGHIDEventTap: u32 = 0;
+pub const kCGSessionEventTap: u32 = 1;
+pub const kCGHeadInsertEventTap: u32 = 0;
+pub const kCGEventTapOptionListenOnly: u32 = 1;
+
+pub const kCGEventLeftMouseDown: u32 = 1;
+pub const kCGEventLeftMouseUp: u32 = 2;
+pub const kCGEventRightMouseDown: u32 = 3;
+pub const kCGEventRightMouseUp: u32 = 4;
+pub const kCGEventMouseMoved: u32 = 5;
+pub const kCGEventLeftMouseDragged: u32 = 6;
+pub const kCGEventKeyDown: u32 = 10;
+pub const kCGEventKeyUp: u32 = 11;
+pub const kCGEventFlagsChanged: u32 = 12;
+pub const kCGEventScrollWheel: u32 = 22;
+pub const kCGEventOtherMouseDown: u32 = 25;
+pub const kCGEventTapDisabledByTimeout: u32 = 0xFFFF_FFFE;
+pub const kCGEventTapDisabledByUserInput: u32 = 0xFFFF_FFFF;
+
+pub const kCGMouseEventClickState: u32 = 1;
+pub const kCGKeyboardEventKeycode: u32 = 9;
+pub const kCGEventSourceUserData: u32 = 42;
+pub const kCGMouseEventWindowUnderMousePointer: u32 = 91;
+pub const kCGMouseEventWindowUnderMousePointerThatCanHandleThisEvent: u32 = 92;
+pub const kCGScrollEventUnitLine: u32 = 1;
+
+pub type CGEventTapCallBack = extern "C" fn(proxy: CGEventTapProxy, kind: u32, event: CGEventRef, user: *mut c_void) -> CGEventRef;
+
+#[link(name = "CoreGraphics", kind = "framework")]
+extern "C" {
+    pub fn CGEventSourceCreate(state: i32) -> CGEventSourceRef;
+    pub fn CGEventSourceSetUserData(source: CGEventSourceRef, data: i64);
+    pub fn CGEventCreateMouseEvent(source: CGEventSourceRef, kind: u32, at: CGPoint, button: u32) -> CGEventRef;
+    pub fn CGEventCreateKeyboardEvent(source: CGEventSourceRef, key: u16, down: bool) -> CGEventRef;
+    pub fn CGEventCreateScrollWheelEvent2(source: CGEventSourceRef, units: u32, count: u32, wheel1: i32, wheel2: i32, wheel3: i32) -> CGEventRef;
+    pub fn CGEventKeyboardSetUnicodeString(e: CGEventRef, len: usize, s: *const u16);
+    pub fn CGEventSetFlags(e: CGEventRef, flags: u64);
+    pub fn CGEventGetFlags(e: CGEventRef) -> u64;
+    pub fn CGEventSetIntegerValueField(e: CGEventRef, field: u32, v: i64);
+    pub fn CGEventGetIntegerValueField(e: CGEventRef, field: u32) -> i64;
+    pub fn CGEventGetLocation(e: CGEventRef) -> CGPoint;
+    pub fn CGEventPost(tap: u32, e: CGEventRef);
+    pub fn CGEventPostToPid(pid: pid_t, e: CGEventRef);
+    pub fn CGEventTapCreate(tap: u32, place: u32, options: u32, mask: u64, callback: CGEventTapCallBack, user: *mut c_void) -> CFMachPortRef;
+    pub fn CGEventTapEnable(tap: CFMachPortRef, enable: bool);
+    pub fn CGWarpMouseCursorPosition(p: CGPoint) -> i32;
+}
+
+// ---- CoreGraphics images (scaling, masking) and ImageIO (PNG) ----
+pub type CGImageRef = *mut c_void;
+pub type CGContextRef = *mut c_void;
+pub type CGColorSpaceRef = *mut c_void;
+pub type CGImageSourceRef = *mut c_void;
+pub type CGImageDestinationRef = *mut c_void;
+pub const kCGImageAlphaPremultipliedLast: u32 = 1;
+
+#[link(name = "CoreGraphics", kind = "framework")]
+extern "C" {
+    pub fn CGColorSpaceCreateDeviceRGB() -> CGColorSpaceRef;
+    pub fn CGColorSpaceRelease(c: CGColorSpaceRef);
+    pub fn CGBitmapContextCreate(data: *mut c_void, w: usize, h: usize, bpc: usize, bpr: usize, space: CGColorSpaceRef, info: u32) -> CGContextRef;
+    pub fn CGBitmapContextCreateImage(c: CGContextRef) -> CGImageRef;
+    pub fn CGContextDrawImage(c: CGContextRef, r: CGRect, img: CGImageRef);
+    pub fn CGContextSetRGBFillColor(c: CGContextRef, r: f64, g: f64, b: f64, a: f64);
+    pub fn CGContextFillRect(c: CGContextRef, r: CGRect);
+    pub fn CGContextRelease(c: CGContextRef);
+    pub fn CGImageGetWidth(i: CGImageRef) -> usize;
+    pub fn CGImageGetHeight(i: CGImageRef) -> usize;
+    pub fn CGImageRelease(i: CGImageRef);
+}
+
+#[link(name = "ImageIO", kind = "framework")]
+extern "C" {
+    pub fn CGImageSourceCreateWithData(data: core_foundation_sys::data::CFDataRef, options: CFDictionaryRef) -> CGImageSourceRef;
+    pub fn CGImageSourceCreateImageAtIndex(s: CGImageSourceRef, i: usize, options: CFDictionaryRef) -> CGImageRef;
+    pub fn CGImageDestinationCreateWithData(data: core_foundation_sys::data::CFMutableDataRef, kind: CFStringRef, count: usize, options: CFDictionaryRef) -> CGImageDestinationRef;
+    pub fn CGImageDestinationAddImage(d: CGImageDestinationRef, img: CGImageRef, props: CFDictionaryRef);
+    pub fn CGImageDestinationFinalize(d: CGImageDestinationRef) -> bool;
+}
+
+// ---- Keyboard layout (Text Input Sources) ----
+pub type TISInputSourceRef = *mut c_void;
+pub const kUCKeyActionDisplay: u16 = 3;
+pub const kUCKeyTranslateNoDeadKeysMask: u32 = 1;
+
+#[link(name = "Carbon", kind = "framework")]
+extern "C" {
+    pub static kTISPropertyUnicodeKeyLayoutData: CFStringRef;
+    pub fn TISCopyCurrentKeyboardLayoutInputSource() -> TISInputSourceRef;
+    pub fn TISGetInputSourceProperty(s: TISInputSourceRef, key: CFStringRef) -> *const c_void;
+    pub fn LMGetKbdType() -> u8;
+    pub fn UCKeyTranslate(layout: *const c_void, key: u16, action: u16, modifiers: u32, kbd: u32, options: u32, dead: *mut u32, max: usize, len: *mut usize, out: *mut u16) -> i32;
+}

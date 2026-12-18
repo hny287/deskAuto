@@ -4,7 +4,12 @@
 #![cfg(target_os = "macos")]
 
 pub mod ax;
+pub mod capture;
+pub mod clipboard;
 pub mod ffi;
+pub mod input;
+pub mod layout;
+pub mod tap;
 pub mod windows;
 
 use deskauto_core::platform::*;
@@ -23,12 +28,13 @@ pub const MANUAL_AX: [&str; 7] = [
 
 pub struct MacPlatform {
     pub ax: ax::Ax,
+    pub poster: input::Poster,
     own: Pid,
 }
 
 impl MacPlatform {
     pub fn new() -> Self {
-        MacPlatform { ax: ax::Ax::new(), own: std::process::id() as Pid }
+        MacPlatform { ax: ax::Ax::new(), poster: input::Poster::new(), own: std::process::id() as Pid }
     }
     fn pid_of(&self, w: WindowId) -> Result<Pid> {
         windows::cg_windows().into_iter().find(|c| c.id == w.0).map(|c| c.pid).ok_or(PlatformError::Invalid)
@@ -39,10 +45,6 @@ impl Default for MacPlatform {
     fn default() -> Self {
         Self::new()
     }
-}
-
-fn not_yet<T>() -> Result<T> {
-    Err(PlatformError::Other("not available in this build yet".into()))
 }
 
 impl Platform for MacPlatform {
@@ -103,20 +105,46 @@ impl Platform for MacPlatform {
         self.ax.menu_bar(proc.pid, budget)
     }
 
-    fn post(&self, _e: Posted, _background_to: Option<ProcId>) -> Result<()> {
-        not_yet()
+    fn post(&self, e: Posted, background_to: Option<ProcId>) -> Result<()> {
+        let window = match &e {
+            Posted::Mouse { window, .. } | Posted::Key { window, .. } => *window,
+            _ => None,
+        };
+        let bg = match background_to {
+            Some(p) => {
+                let w = window.or_else(|| windows::cg_windows().into_iter().find(|c| c.pid == p.pid && c.layer == 0).map(|c| WindowId(c.id)));
+                Some((p, w.ok_or(PlatformError::Invalid)?))
+            }
+            None => None,
+        };
+        self.poster.post(&e, bg);
+        Ok(())
     }
 
-    fn release_held(&self) {}
+    fn release_held(&self) {
+        self.poster.release_held();
+    }
 
     fn clipboard(&self) -> Clip {
-        Clip::default()
+        clipboard::read()
     }
 
-    fn set_clipboard(&self, _c: &Clip, _transient: bool) {}
+    fn set_clipboard(&self, c: &Clip, transient: bool) {
+        clipboard::write(c, transient)
+    }
 
-    fn screenshot(&self, _target: ShotTarget, _max: (u32, u32), _mask: &[Rect]) -> Result<Shot> {
-        not_yet()
+    fn screenshot(&self, target: ShotTarget, max: (u32, u32), mask: &[Rect]) -> Result<Shot> {
+        let frame = match target {
+            ShotTarget::Window(w) | ShotTarget::Region(w, _) => {
+                let c = windows::cg_windows().into_iter().find(|c| c.id == w.0).ok_or(PlatformError::Invalid)?;
+                if c.pid == self.own {
+                    return Err(PlatformError::Denied("DeskAuto does not capture its own windows".into()));
+                }
+                Some(c.frame)
+            }
+            ShotTarget::Display(_) => None,
+        };
+        capture::screenshot(target, frame, max, mask)
     }
 
     fn secure_input(&self) -> bool {

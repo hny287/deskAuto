@@ -14,3 +14,13 @@ on macOS 14 or later, Apple silicon. Tick each line; note the app and macOS vers
 - [ ] `./deskauto-ax menu FixtureApp "Fixture › Export › PDF…"` prints `EXPORT PDF` without opening the menu.
 - [ ] `./deskauto-ax recheck <fixture-window-id> '"Row 1"'`, then sort or scroll the table, then Enter: refused (or still ok if the row did not move).
 - [ ] Save dumps: `./deskauto-ax read <id> --json mac/core/tests/fixtures/<app>.tree.json` for Notes, Mail, Safari, Chrome, Finder, System Settings, FixtureApp, and commit them.
+
+## Task 7: acting, screenshots, the input tap (`deskauto-ax`, with FixtureApp running)
+- [ ] `./deskauto-ax click <fixture-id> '"Search"'` with Safari in front: FixtureApp prints `SEARCH`; your pointer and the front app do not move.
+- [ ] `./deskauto-ax click <fixture-id> '"Search"' --drive`: the pointer moves there and clicks.
+- [ ] `./deskauto-ax type <fixture-id> 'search field' 'Grüße 東京 😀'` types it exactly, on a US and on a German layout (System Settings › Keyboard › Input Sources).
+- [ ] `./deskauto-ax type <fixture-id> '"Notes"' "$(printf 'line 1\nline 2')"` pastes; your clipboard afterwards holds what it held before.
+- [ ] `./deskauto-ax type <fixture-id> 'secure field' x` refuses.
+- [ ] `./deskauto-ax shot <fixture-id> /tmp/f.png` (grant Screen Recording): the password field is black, the picture fits 1280×800.
+- [ ] `./deskauto-ax tap` then move the mouse and type: events print `tagged: false`; run `click` from another terminal meanwhile: those print `tagged: true`.
+- [ ] Terminal › Secure Keyboard Entry on: `shot` refuses with the Secure Input message.
