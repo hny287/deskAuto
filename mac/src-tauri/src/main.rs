@@ -7,6 +7,7 @@ mod commands;
 mod hotkeys;
 mod keys;
 mod overlay;
+mod setup;
 mod sounds;
 mod state;
 mod tray;
@@ -76,6 +77,9 @@ fn main() {
             keys::provider_fetch,
             keys::provider_abort,
             sounds::sound_play,
+            setup::check_setup,
+            setup::open_settings_pane,
+            tray::menu_set,
             voice::voice_start,
             voice::voice_stop,
         ])

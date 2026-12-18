@@ -1,0 +1,229 @@
+/**
+ * Settings (spec 4.9): a Raycast-style preferences window with icon tabs. Every row reads and writes one setting in
+ * the store (setting_get / setting_set); keys go only to the Keychain (key_set), never back to this window.
+ */
+import { useEffect, useState, type ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import { SETTINGS_TABS } from '../ui/model';
+import { Row, Seg, Toggle, setSetting, setting } from '../ui/kit';
+import { checkModel, type ModelChoice, type Setup } from '../agent/providers';
+import { tauriIo } from '../agent/io';
+import '../ui/theme.css';
+
+type Tab = (typeof SETTINGS_TABS)[number]['id'];
+
+/** One setting, loaded once and saved on change. */
+function useSetting<T>(k: string, fallback: T): [T, (v: T) => void] {
+  const [v, setV] = useState<T>(fallback);
+  useEffect(() => { void setting<T>(k).then((x) => { if (x !== null && x !== undefined) setV(x); }); }, [k]);
+  return [v, (x: T) => { setV(x); void setSetting(k, x); }];
+}
+
+const Pane = ({ children }: { children: ReactNode }) => <div className="cardbox up m">{children}</div>;
+
+function General() {
+  const [mode, setMode] = useSetting<'do' | 'show' | 'confirm'>('default_mode', 'do');
+  const [drive, setDrive] = useSetting('drive_default', false);
+  const [days, setDays] = useSetting('history_days', 30);
+  return (
+    <Pane>
+      <Row label="How it works by default"><Seg label="Default mode" value={mode} onChange={setMode} options={[['do', 'Do it'], ['show', 'Show me'], ['confirm', 'Ask each step']]} /></Row>
+      <Row label="While it works"><Seg label="While it works" value={drive ? 'drive' : 'bg'} onChange={(v) => setDrive(v === 'drive')} options={[['bg', 'Behind your windows'], ['drive', 'Take over the pointer']]} /><span className="hint">Behind your windows switches to the pointer only when it must, and asks first.</span></Row>
+      <Row label="Progress card"><button onClick={() => void setSetting('card_pos', null)}>Back to the bottom centre</button></Row>
+      <Row label="Keep history for"><select className="text" aria-label="Keep history for" value={days} onChange={(e) => setDays(Number(e.target.value))}>{[7, 14, 30, 90, 365].map((d) => <option key={d} value={d}>{d} days</option>)}</select><span className="hint">Screens stay on this Mac.</span></Row>
+    </Pane>
+  );
+}
+
+function KeyRow({ provider, label }: { provider: string; label: string }) {
+  const [has, setHas] = useState(false);
+  const [key, setKey] = useState('');
+  useEffect(() => { void invoke<boolean>('key_has', { provider }).then(setHas); }, [provider]);
+  return (
+    <Row label={label}>
+      <input className="text" type="password" aria-label={`${label} key`} placeholder={has ? 'Saved in your Keychain' : 'Paste a key'} value={key} onChange={(e) => setKey(e.target.value)} style={{ flex: 1 }} />
+      <button onClick={() => void invoke('key_set', { provider, key }).then(() => { setKey(''); setHas(true); })} disabled={!key}>Save</button>
+      {has && <button onClick={() => void invoke('key_delete', { provider }).then(() => setHas(false))}>Remove</button>}
+    </Row>
+  );
+}
+
+function ModelPicker({ label, value, onChange }: { label: string; value: ModelChoice; onChange: (m: ModelChoice) => void }) {
+  return (
+    <Row label={label}>
+      <select className="text" aria-label={`${label} provider`} value={value.provider} onChange={(e) => onChange({ ...value, provider: e.target.value as ModelChoice['provider'] })}>
+        <option value="anthropic">Anthropic</option><option value="openai">OpenAI</option><option value="google">Google</option><option value="compatible">On this Mac / compatible</option>
+      </select>
+      <input className="text" aria-label={`${label} model`} value={value.model} onChange={(e) => onChange({ ...value, model: e.target.value })} style={{ width: 200 }} />
+      {value.provider === 'compatible' && <input className="text" aria-label="Base URL" value={value.baseUrl ?? ''} placeholder="http://localhost:11434/v1" onChange={(e) => onChange({ ...value, baseUrl: e.target.value, name: value.name ?? 'local' })} style={{ flex: 1 }} />}
+    </Row>
+  );
+}
+
+function AI() {
+  const fallback: ModelChoice = { provider: 'anthropic', model: 'claude-sonnet-5-5' };
+  const [setup, save] = useSetting<Setup>('setup', { kind: 'one', model: fallback });
+  const [stats, setStats] = useState<[number, number]>([0, 0]);
+  const [check, setCheck] = useState('');
+  useEffect(() => { void invoke<[number, number]>('cache_stats').then(setStats); }, []);
+  const main = setup.kind === 'one' ? setup.model : setup.planner;
+  const saveMain = (m: ModelChoice) => {
+    if (m.provider === 'compatible' && m.baseUrl) void setSetting('provider_bases', { [`compatible:${m.name ?? 'local'}`]: m.baseUrl });
+    save(setup.kind === 'one' ? { kind: 'one', model: m } : { ...setup, planner: m });
+  };
+  const test = async () => {
+    setCheck('Checking…');
+    const r = await checkModel(main, await tauriIo({ confirm: async () => false, tell: async () => {} }));
+    setCheck(r.tools ? `✓ Works · tools${r.images ? ', images' : ''} · ${r.ms} ms` : r.warning ?? 'Did not work');
+  };
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div style={{ textAlign: 'center' }}><Seg label="How DeskAuto thinks" value={setup.kind} onChange={(k) => save(k === 'one' ? { kind: 'one', model: main } : { kind: 'decoupled', planner: main, decider: 'rules', grounder: 'ax' })} options={[['one', 'One model'], ['decoupled', 'Decoupled']]} /></div>
+      <Pane>
+        <ModelPicker label={setup.kind === 'one' ? 'Model' : 'Plans the task'} value={main} onChange={saveMain} />
+        {setup.kind === 'decoupled' && (
+          <>
+            <Row label="Checks each step"><select className="text" aria-label="Decider" value={setup.decider} onChange={(e) => save({ ...setup, decider: e.target.value as 'jev' | 'decisions' | 'rules' })}><option value="rules">Rules only (free)</option><option value="jev">Jev</option><option value="decisions">OpenAI Decisions</option></select><span className="hint">fast yes/no on every step</span></Row>
+            <Row label="Finds things on screen"><select className="text" aria-label="Grounder" value={setup.grounder === 'ax' ? 'ax' : 'vision'} onChange={(e) => save({ ...setup, grounder: e.target.value === 'ax' ? 'ax' : main })}><option value="ax">Built in (Accessibility)</option><option value="vision">A vision model (the planner)</option></select></Row>
+          </>
+        )}
+        <Row label="Test"><button onClick={() => void test()}>Test the model</button><span className="hint" role="status">{check}</span></Row>
+        <Row label="Reuse steps that worked"><span className="hint">{stats[0]} steps cached · {stats[1]} reused</span><button onClick={() => void invoke('cache_clear', { bundle: null }).then(() => setStats([0, 0]))}>Clear</button></Row>
+      </Pane>
+      <Pane>
+        <KeyRow provider="anthropic" label="Anthropic" />
+        <KeyRow provider="openai" label="OpenAI" />
+        <KeyRow provider="google" label="Google" />
+        <KeyRow provider="jev" label="Jev (TypeSafe)" />
+      </Pane>
+    </div>
+  );
+}
+
+function Approvals() {
+  type A = { countdown_secs: number; per_kind: Record<string, string>; linked: boolean };
+  const [a, save] = useSetting<A>('approvals', { countdown_secs: 5, per_kind: {}, linked: false });
+  const [blocked, setBlocked] = useSetting<string[]>('blocked_apps', []);
+  const [roots, setRoots] = useSetting<string[]>('files_roots', []);
+  const [shell, setShell] = useSetting<string[]>('shell_allow', []);
+  const [remote, setRemote] = useSetting('allow_scripts_remote', false);
+  const list = (v: string[], set: (x: string[]) => void, label: string, ph: string) => <input className="text" aria-label={label} style={{ flex: 1 }} placeholder={ph} defaultValue={v.join(', ')} onBlur={(e) => set(e.target.value.split(',').map((x) => x.trim()).filter(Boolean))} />;
+  return (
+    <Pane>
+      <Row label="Everyday steps"><span>Pre-approved: opening, clicking, typing, saving, moving files</span></Row>
+      <Row label="Can’t-undo steps"><select className="text" aria-label="How to approve" value={a.per_kind.send ?? 'countdown'} onChange={(e) => save({ ...a, per_kind: Object.fromEntries(['send', 'submit', 'delete', 'pay', 'post', 'credentials', 'shell', 'close-unsaved', 'quit'].map((k) => [k, e.target.value])) })}><option value="countdown">Countdown at the pointer</option><option value="chat">Ask in the chat</option><option value="dialog">A dialog</option></select><span className="hint">sending, deleting, paying, posting</span></Row>
+      <Row label="Countdown length"><input type="range" min={3} max={10} value={a.countdown_secs} aria-label="Countdown seconds" onChange={(e) => save({ ...a, countdown_secs: Number(e.target.value) })} style={{ accentColor: '#ff7a45' }} /><span>{a.countdown_secs} s</span></Row>
+      <Row label="When nobody is at the Mac"><span className="hint">Tasks from your phone or an AI app never use the countdown: they ask, and no answer means no.</span></Row>
+      <Row label="Never touch">{list(blocked, setBlocked, 'Blocked apps', 'Bundle ids, e.g. com.apple.Terminal')}</Row>
+      <Row label="Files DeskAuto may use">{list(roots, setRoots, 'Allowed folders', '~/Desktop, ~/Documents/Work')}</Row>
+      <Row label="Commands without asking">{list(shell, setShell, 'Allowed command prefixes', 'ls , git status')}</Row>
+      <Row label="Scripts for remote tasks"><Toggle label="Allow scripts, shell and files for phone and AI-app tasks" on={remote} onChange={setRemote} /></Row>
+      <Row label="Password fields"><span className="hint">DeskAuto never types into secure fields. It asks you to.</span></Row>
+    </Pane>
+  );
+}
+
+function Voice() {
+  const [p, setP] = useSetting('voice_provider', 'mac');
+  return (
+    <Pane>
+      <Row label="Listen with"><Seg label="Voice provider" value={p} onChange={setP} options={[['mac', 'On this Mac'], ['deepgram', 'Deepgram'], ['openai', 'OpenAI']]} /></Row>
+      {p !== 'mac' && <KeyRow provider={p} label={p === 'deepgram' ? 'Deepgram' : 'OpenAI'} />}
+      <Row label="Spoken replies"><span className="hint">Off. DeskAuto answers on screen unless you ask it to speak.</span></Row>
+    </Pane>
+  );
+}
+
+const ACTIONS: [string, string][] = [['talk', 'Hold to talk'], ['type', 'Type a task'], ['stop', 'Stop'], ['pause', 'Pause / resume'], ['show_me', 'Show me on this screen'], ['chat', 'Open chat'], ['history', 'History']];
+const DEFAULT_KEYS: Record<string, string> = { talk: 'Alt+Space', type: 'Alt+Super+Space', stop: 'Control+Alt+Super+Period', pause: 'Control+Alt+KeyP', show_me: 'Alt+KeyS', chat: 'Alt+KeyD', history: 'Shift+Super+KeyH' };
+const pretty = (k: string) => k.replace(/Super/g, '⌘').replace(/Alt/g, '⌥').replace(/Control/g, '⌃').replace(/Shift/g, '⇧').replace(/Key/g, '').replace(/Period/, '.').replace(/\+/g, ' ');
+
+function Shortcuts() {
+  const [keys, save] = useSetting<Record<string, string>>('shortcuts', DEFAULT_KEYS);
+  const [rec, setRec] = useState<string | null>(null);
+  const [clash, setClash] = useState<Record<string, string>>({});
+  useEffect(() => { const un = listen<{ action: string; why: string }[]>('shortcut-clashes', (e) => setClash(Object.fromEntries(e.payload.map((c) => [c.action, c.why])))); return () => { void un.then((f) => f()); }; }, []);
+  const onKey = (e: React.KeyboardEvent) => {
+    if (!rec || ['Meta', 'Alt', 'Shift', 'Control'].includes(e.key)) return;
+    e.preventDefault();
+    const mods = [e.ctrlKey && 'Control', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Super'].filter(Boolean);
+    save({ ...keys, [rec]: [...mods, e.code].join('+') });
+    setRec(null);
+  };
+  return (
+    <Pane>
+      {ACTIONS.map(([id, name]) => (
+        <Row key={id} label={name}>
+          <button onClick={() => setRec(id)} onKeyDown={onKey} aria-label={`Record a shortcut for ${name}`}>{rec === id ? 'Press the new keys…' : pretty(keys[id] ?? DEFAULT_KEYS[id])}</button>
+          {clash[id] && <span className="hint" role="alert" style={{ color: '#fca5a5' }}>{clash[id]}</span>}
+        </Row>
+      ))}
+      <Row label="Approve now / cancel"><span><kbd>↩</kbd> / <kbd>esc</kbd> on the countdown</span></Row>
+    </Pane>
+  );
+}
+
+function Sounds() {
+  const [muted, setMuted] = useSetting('sounds_muted', false);
+  const [vol, setVol] = useSetting('sounds_volume', 60);
+  const SOUNDS: [string, string][] = [['listen', 'Listening'], ['step', 'Each step'], ['countdown', 'Countdown'], ['done', 'Done'], ['needs', 'Needs you'], ['error', 'Error or stuck']];
+  return (
+    <Pane>
+      <Row label="Sounds"><Toggle label="Sounds on" on={!muted} onChange={(v) => setMuted(!v)} /><span className="hint">Volume</span><input type="range" min={0} max={100} value={vol} aria-label="Volume" onChange={(e) => setVol(Number(e.target.value))} style={{ accentColor: '#ff7a45' }} /></Row>
+      {SOUNDS.map(([id, name]) => <Row key={id} label={name}><button onClick={() => void invoke('sound_play', { name: id })}>▶ Play</button></Row>)}
+      <Row label=""><span className="hint">Sounds follow macOS’s “Play user interface sound effects”.</span></Row>
+    </Pane>
+  );
+}
+
+function Check() {
+  const [items, setItems] = useState<{ id: string; label: string; ok: boolean; detail: string; fix: string | null }[]>([]);
+  const load = () => void invoke<typeof items>('check_setup').then(setItems);
+  useEffect(load, []);
+  const fix = (f: string) => (f.startsWith('settings:') ? location.assign(`settings.html#${f.slice(9)}`) : void invoke('open_settings_pane', { pane: f }));
+  return (
+    <Pane>
+      {items.map((i) => (
+        <div key={i.id} className="row">
+          <span style={{ color: i.ok ? '#34d399' : '#fbbf24', width: 16 }} aria-hidden="true">{i.ok ? '✓' : '!'}</span>
+          <span style={{ flex: 1 }}>{i.label}</span><span className="hint">{i.detail}</span>
+          {i.fix && <button onClick={() => fix(i.fix!)}>Fix for me</button>}
+        </div>
+      ))}
+      <div className="row"><button onClick={load}>Check again</button></div>
+    </Pane>
+  );
+}
+
+const Later = ({ what }: { what: string }) => <Pane><Row label=""><span className="hint">{what}</span></Row></Pane>;
+
+function Settings() {
+  const [tab, setTab] = useState<Tab>((location.hash.slice(1) as Tab) || 'general');
+  return (
+    <div className="win dark">
+      <div style={{ display: 'flex', justifyContent: 'center', gap: 2, padding: '30px 14px 8px', borderBottom: '.5px solid rgba(255,255,255,.08)', background: 'rgba(255,255,255,.025)' }} data-tauri-drag-region role="tablist">
+        {SETTINGS_TABS.map((t) => (
+          <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5, minWidth: 70, padding: '6px 8px', background: tab === t.id ? 'rgba(255,255,255,.1)' : 'transparent' }}>
+            <span style={{ width: 26, height: 26, borderRadius: 7, background: t.grad, display: 'grid', placeItems: 'center', fontWeight: 700 }}>{t.glyph}</span>
+            <span style={{ fontSize: 11, color: tab === t.id ? '#fff' : 'rgba(255,255,255,.6)' }}>{t.name}</span>
+          </button>
+        ))}
+      </div>
+      <div style={{ flex: 1, overflow: 'auto', padding: '22px 60px' }} role="tabpanel">
+        {tab === 'general' && <General />}
+        {tab === 'ai' && <AI />}
+        {tab === 'apps' && <Later what="Let Claude and ChatGPT use this Mac: set up here (MCP and a tunnel)." />}
+        {tab === 'approvals' && <Approvals />}
+        {tab === 'voice' && <Voice />}
+        {tab === 'shortcuts' && <Shortcuts />}
+        {tab === 'sounds' && <Sounds />}
+        {tab === 'server' && <Later what="Link a DeskAuto server to import your configuration and see tasks on the web." />}
+        {tab === 'check' && <Check />}
+      </div>
+    </div>
+  );
+}
+
+createRoot(document.getElementById('root')!).render(<Settings />);

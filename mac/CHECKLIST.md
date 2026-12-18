@@ -49,3 +49,12 @@ on macOS 14 or later, Apple silicon. Tick each line; note the app and macOS vers
 - [ ] Airplane mode: on-device recognition still works (Settings › Voice: On this Mac).
 - [ ] Settings › Voice › Deepgram with a key: works; with OpenAI: works.
 - [ ] Each sound plays from Settings › Sounds (▶); turning off System Settings › Sound › "Play user interface sound effects" silences them; Mute in DeskAuto silences them.
+
+## Task 15: the windows (compare each with the UI canvas side by side)
+- [ ] Command bar: typing shows the run line, "Show me how instead" (⌘↩), recent tasks (↑↓, ↩); the footer names the AI; esc hides it; speech sends after a short pause unless esc.
+- [ ] Chat: a task fills the plan card live (spinners turning into dots, tags), approvals and "Let DeskAuto bring … forward?" appear inline, the answer lands at the end; ⌘N starts a new chat; the mic button records while held.
+- [ ] Menu-bar menu: shows "Working · step N" during a task, the mode ticks, Pause DeskAuto for 1 hour pauses, Stop stops.
+- [ ] History: filters (All, Done, Via AI apps, Show me, Stopped) and search; a task replays its pictures with captions; the strip jumps; Run again, Delete.
+- [ ] Settings: every tab; One model / Decoupled; keys save to the Keychain; Test the model; countdown length; shortcuts re-record and report clashes; sounds preview; Check my setup with Fix for me.
+- [ ] Welcome: the four steps; Test with a key; Ollama models found when it runs; permissions tick by themselves; Start using DeskAuto closes it and it does not come back.
+- [ ] Keyboard only: every window works without the mouse; VoiceOver reads the tabs, switches and the countdown.

@@ -6,6 +6,7 @@
 import { emitTo, listen } from '@tauri-apps/api/event';
 import { createMacRunner, type RunRequest } from '../agent/loop';
 import { tauriIo, type MacIo } from '../agent/io';
+import { menuModel } from '../ui/model';
 
 let asked = 0;
 /** A yes/no question shown in the chat (and the bar); no answer within 2 minutes counts as no. */
@@ -30,16 +31,43 @@ const io: MacIo = {
   stepSave: async (run, event, pic) => {
     await base.stepSave(run, event, pic);
     await emitTo('chat', 'step', { run, event, picture: Boolean(pic) });
+    if (task && event.type === 'tool') { task = { ...task, step: task.step + 1, of: Math.max(task.of, task.step + 1) }; refreshMenu(); }
   },
 };
 const runner = createMacRunner(io);
+const { invoke: call } = await import('@tauri-apps/api/core');
+
+// the menu-bar menu follows the task, the mode and the pause (spec 4.5)
+let task: { title: string; step: number; of: number; seconds: number } | null = null;
+let mode: 'do' | 'show' | 'confirm' = ((await io.setting<string>('default_mode')) as 'do' | 'show' | 'confirm') ?? 'do';
+const refreshMenu = () => void call('menu_set', { items: menuModel({ task, mode, tunnel: null, server: { linked: false } }) }).catch(() => {});
+refreshMenu();
+await listen<string>('menu', async (e) => {
+  const id = e.payload;
+  if (id.startsWith('mode_')) {
+    mode = id.slice(5) as typeof mode;
+    await call('setting_set', { k: 'default_mode', v: mode });
+    refreshMenu();
+  } else if (id === 'pause_hour') {
+    await call('setting_set', { k: 'paused_until', v: Date.now() + 3_600_000 });
+  }
+});
 
 await listen<RunRequest>('ask', async (e) => {
+  const paused = (await io.setting<number>('paused_until')) ?? 0;
+  if (paused > Date.now()) {
+    await emitTo('chat', 'tell', { run: '', message: 'DeskAuto is paused for an hour (from the menu bar).' });
+    return;
+  }
   if (runner.busy) {
     await emitTo('chat', 'tell', { run: '', message: 'DeskAuto is already working on something: stop it first (esc esc).' });
     return;
   }
-  const out = await runner.run({ ...e.payload, source: e.payload.source ?? 'local' });
+  task = { title: e.payload.text, step: 0, of: 0, seconds: 0 };
+  refreshMenu();
+  const out = await runner.run({ ...e.payload, mode: e.payload.mode ?? mode, source: e.payload.source ?? 'local' });
+  task = null;
+  refreshMenu();
   await emitTo('chat', 'run-end', out);
   await emitTo('bar', 'run-end', out);
 });

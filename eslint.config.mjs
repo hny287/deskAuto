@@ -24,6 +24,8 @@ const eslintConfig = [
       "next-env.d.ts",
     ],
   },
+  // DeskAuto for Mac's windows run in the app's web view, not Next.js: plain <img> is right there
+  { files: ["mac/ui/**"], rules: { "@next/next/no-img-element": "off" } },
 ];
 
 export default eslintConfig;
