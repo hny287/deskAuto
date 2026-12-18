@@ -65,6 +65,8 @@ struct State {
     own_pid: Pid,
     shot_hash: u64,
     fail_post: bool,
+    /// Per window: tree indexes the next reads show, one per read (an app still animating).
+    script: HashMap<WindowId, Vec<usize>>,
 }
 
 pub struct FakePlatform {
@@ -90,6 +92,7 @@ impl FakePlatform {
                 own_pid: 1,
                 shot_hash: 0,
                 fail_post: false,
+                script: HashMap::new(),
             }),
             base: Instant::now(),
         }
@@ -131,6 +134,10 @@ impl FakePlatform {
             s.at[i] = tree;
         }
     }
+    /// The next reads of `w` show these trees, one per read; the last one stays.
+    pub fn script_reads(&self, w: WindowId, trees: Vec<usize>) {
+        self.s.lock().unwrap().script.insert(w, trees);
+    }
     /// Change a window's frame (the user moved it).
     pub fn move_window(&self, w: WindowId, frame: Rect) {
         let mut s = self.s.lock().unwrap();
@@ -168,8 +175,14 @@ impl Platform for FakePlatform {
         self.s.lock().unwrap().own_pid
     }
     fn tree(&self, w: WindowId, _budget: Duration) -> Result<(RawNode, bool)> {
-        let s = self.s.lock().unwrap();
+        let mut s = self.s.lock().unwrap();
         let i = s.apps.iter().position(|a| a.window.id == w).ok_or(PlatformError::Invalid)?;
+        if let Some(q) = s.script.get_mut(&w) {
+            if !q.is_empty() {
+                let next = if q.len() > 1 { q.remove(0) } else { q[0] };
+                s.at[i] = next;
+            }
+        }
         let t = Self::current(&s, i).clone();
         if s.hang {
             return Ok((t.with_children(vec![]), true));

@@ -54,7 +54,7 @@ pub struct WindowInfo {
 }
 
 /// What is on top first: open menus, popovers, sheets and dialogs before the window behind (spec 9.2).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Layer {
     Menu,
     Popover,
