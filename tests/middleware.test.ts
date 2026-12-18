@@ -79,3 +79,8 @@ test('the Chrome extension page and its download are public', async () => {
   }
   expect((await middleware(at('http://127.0.0.1:3100/api/ext/tabs', {}, false))).status).toBe(401); // the rest stays private
 });
+
+test("the Mac app's socket is left to its relay, which checks the API key itself", async () => {
+  expect(passed(await middleware(at('http://127.0.0.1:3100/mac/connect', {}, false)))).toBe(true);
+  expect(passed(await middleware(at('http://127.0.0.1:3100/mac/other', {}, false)))).toBe(false);
+});

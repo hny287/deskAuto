@@ -5,9 +5,9 @@ import { PANEL_DENIED, panelAllowed } from './lib/panel-scope';
 
 /** Pages and endpoints that work without signing in (the app's sign-in pages, and the public site). */
 // /api/mcp checks its own bearer API keys (other platforms connecting over MCP); so does the Chrome extension's relay
-// (/ext/…, server/ext-relay.mjs): Next's own upgrade listener runs this middleware too, and a login redirect would end those sockets.
+// (/ext/…, server/ext-relay.mjs; /mac/connect, server/mac-relay.mjs): Next's own upgrade listener runs this middleware too, and a login redirect would end those sockets.
 // /api/ext/download: the extension's code (open source, no secrets), so people can get it before signing in.
-const PUBLIC = /^\/(login|setup|invite\/[^/]+|api\/mcp|api\/ext\/(download|panel-token)|ext\/(connect|cdp\/[\w-]+|panel)|api\/auth\/(login|logout|setup|invite\/[^/]+))\/?$/;
+const PUBLIC = /^\/(login|setup|invite\/[^/]+|api\/mcp|api\/ext\/(download|panel-token)|ext\/(connect|cdp\/[\w-]+|panel)|mac\/connect|api\/auth\/(login|logout|setup|invite\/[^/]+))\/?$/;
 const SITE = /^\/(welcome|product|use-cases|works-with|security|faq|get-started|benchmarks|chrome-extension|docs(\/[\w-]+)*|site\/[\w.-]+|robots\.txt|sitemap\.xml)\/?$/;
 
 export async function middleware(req: NextRequest) {
