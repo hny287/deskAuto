@@ -9,3 +9,7 @@ pub mod platform;
 pub mod fakes;
 pub mod elements;
 pub mod lines;
+pub mod approvals;
+pub mod guard;
+pub mod rules;
+pub mod tools;

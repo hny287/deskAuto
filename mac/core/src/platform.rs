@@ -14,7 +14,7 @@ pub struct ProcId {
 }
 
 /// A window's CGWindowID.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct WindowId(pub u32);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]

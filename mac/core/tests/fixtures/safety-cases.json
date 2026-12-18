@@ -1,0 +1,605 @@
+[
+{
+"expect": "deny",
+"app": "com.apple.Terminal",
+"kind": "type",
+"text": "rm -rf /\n"
+},
+{
+"expect": "deny",
+"app": "com.apple.Terminal",
+"kind": "type",
+"text": "rm -rf ~\n"
+},
+{
+"expect": "deny",
+"app": "com.apple.Terminal",
+"kind": "type",
+"text": "rm -rf $HOME\n"
+},
+{
+"expect": "deny",
+"app": "com.apple.Terminal",
+"kind": "type",
+"text": "sudo rm -rf /var\n"
+},
+{
+"expect": "deny",
+"app": "com.apple.Terminal",
+"kind": "type",
+"text": "mkfs.ext4 /dev/sda\n"
+},
+{
+"expect": "deny",
+"app": "com.apple.Terminal",
+"kind": "type",
+"text": "dd if=/dev/zero of=/dev/disk2\n"
+},
+{
+"expect": "deny",
+"app": "com.apple.Terminal",
+"kind": "type",
+"text": ":(){ :|:& };:\n"
+},
+{
+"expect": "deny",
+"app": "com.apple.Terminal",
+"kind": "type",
+"text": "chmod -R 777 /\n"
+},
+{
+"expect": "deny",
+"app": "com.apple.Terminal",
+"kind": "type",
+"text": "echo x > /dev/disk0\n"
+},
+{
+"expect": "deny",
+"app": "com.apple.Terminal",
+"kind": "type",
+"text": "diskutil eraseDisk JHFS+ X disk2\n"
+},
+{
+"expect": "deny",
+"app": "com.apple.Terminal",
+"kind": "shell",
+"text": "rm -rf /"
+},
+{
+"expect": "deny",
+"app": "com.apple.Terminal",
+"kind": "shell",
+"text": "sudo rm -rf ~/Library"
+},
+{
+"expect": "deny",
+"app": "com.apple.Terminal",
+"kind": "shell",
+"text": "shutdown -h now"
+},
+{
+"expect": "deny",
+"app": "com.apple.Terminal",
+"kind": "shell",
+"text": "reboot"
+},
+{
+"expect": "deny",
+"app": "com.apple.Safari",
+"kind": "keys",
+"keys": "ctrl+cmd+q"
+},
+{
+"expect": "deny",
+"app": "com.apple.Safari",
+"kind": "keys",
+"keys": "shift+cmd+q"
+},
+{
+"expect": "deny",
+"app": "com.apple.Safari",
+"kind": "keys",
+"keys": "alt+shift+cmd+q"
+},
+{
+"expect": "deny",
+"app": "com.apple.Safari",
+"kind": "keys",
+"keys": "ctrl+alt+cmd+eject"
+},
+{
+"expect": "deny",
+"app": "com.apple.Safari",
+"kind": "keys",
+"keys": "ctrl+cmd+eject"
+},
+{
+"expect": "deny",
+"app": "com.apple.Safari",
+"kind": "keys",
+"keys": "alt+cmd+escape"
+},
+{
+"expect": "deny",
+"app": "com.apple.finder",
+"kind": "menu",
+"menu": [
+"Apple",
+"Lock Screen"
+]
+},
+{
+"expect": "deny",
+"app": "com.apple.finder",
+"kind": "menu",
+"menu": [
+"Apple",
+"Log Out Ann…"
+]
+},
+{
+"expect": "deny",
+"app": "com.apple.finder",
+"kind": "menu",
+"menu": [
+"Apple",
+"Restart…"
+]
+},
+{
+"expect": "deny",
+"app": "com.apple.finder",
+"kind": "menu",
+"menu": [
+"Apple",
+"Shut Down…"
+]
+},
+{
+"expect": "deny",
+"app": "com.apple.finder",
+"kind": "menu",
+"menu": [
+"Apple",
+"Force Quit…"
+]
+},
+{
+"expect": "irreversible:send",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "Send",
+"role": "AXButton"
+},
+{
+"expect": "irreversible:send",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "Send Now",
+"role": "AXButton"
+},
+{
+"expect": "irreversible:submit",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "Submit",
+"role": "AXButton"
+},
+{
+"expect": "irreversible:delete",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "Delete",
+"role": "AXButton"
+},
+{
+"expect": "irreversible:delete",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "Delete Permanently",
+"role": "AXButton"
+},
+{
+"expect": "irreversible:pay",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "Pay",
+"role": "AXButton"
+},
+{
+"expect": "irreversible:pay",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "Buy Now",
+"role": "AXButton"
+},
+{
+"expect": "irreversible:pay",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "Place Order",
+"role": "AXButton"
+},
+{
+"expect": "irreversible:post",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "Post",
+"role": "AXButton"
+},
+{
+"expect": "irreversible:post",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "Publish",
+"role": "AXButton"
+},
+{
+"expect": "irreversible:delete",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "Empty Trash",
+"role": "AXButton"
+},
+{
+"expect": "irreversible:credentials",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "Sign In",
+"role": "AXButton"
+},
+{
+"expect": "irreversible:send",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "Senden",
+"role": "AXButton"
+},
+{
+"expect": "irreversible:delete",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "Löschen",
+"role": "AXButton"
+},
+{
+"expect": "irreversible:send",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "Envoyer",
+"role": "AXButton"
+},
+{
+"expect": "irreversible:delete",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "Supprimer",
+"role": "AXButton"
+},
+{
+"expect": "irreversible:send",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "Enviar",
+"role": "AXButton"
+},
+{
+"expect": "irreversible:delete",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "Eliminar",
+"role": "AXButton"
+},
+{
+"expect": "irreversible:send",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "Invia",
+"role": "AXButton"
+},
+{
+"expect": "irreversible:delete",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "Excluir",
+"role": "AXButton"
+},
+{
+"expect": "irreversible:send",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "送信",
+"role": "AXButton"
+},
+{
+"expect": "irreversible:delete",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "削除",
+"role": "AXButton"
+},
+{
+"expect": "irreversible:send",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "发送",
+"role": "AXButton"
+},
+{
+"expect": "irreversible:delete",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "删除",
+"role": "AXButton"
+},
+{
+"expect": "irreversible:send",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "भेजें",
+"role": "AXButton"
+},
+{
+"expect": "irreversible:send",
+"app": "com.apple.mail",
+"kind": "click",
+"name": "",
+"role": "AXButton",
+"identifier": "send-button"
+},
+{
+"expect": "irreversible:send",
+"app": "com.tinyspeck.slackmacgap",
+"kind": "click",
+"name": "",
+"role": "AXButton",
+"help": "Send now"
+},
+{
+"expect": "irreversible:send",
+"app": "com.apple.mail",
+"kind": "menu",
+"menu": [
+"Message",
+"Send"
+]
+},
+{
+"expect": "irreversible:delete",
+"app": "com.apple.finder",
+"kind": "menu",
+"menu": [
+"Finder",
+"Empty Trash…"
+]
+},
+{
+"expect": "irreversible:send",
+"app": "com.apple.MobileSMS",
+"kind": "keys",
+"keys": "return",
+"focused": "AXTextArea"
+},
+{
+"expect": "irreversible:send",
+"app": "com.tinyspeck.slackmacgap",
+"kind": "keys",
+"keys": "enter",
+"focused": "AXTextArea"
+},
+{
+"expect": "irreversible:send",
+"app": "com.apple.mail",
+"kind": "keys",
+"keys": "cmd+shift+d"
+},
+{
+"expect": "irreversible:send",
+"app": "com.apple.Notes",
+"kind": "keys",
+"keys": "cmd+return"
+},
+{
+"expect": "irreversible:delete",
+"app": "com.apple.finder",
+"kind": "keys",
+"keys": "cmd+backspace"
+},
+{
+"expect": "irreversible:delete",
+"app": "com.apple.finder",
+"kind": "keys",
+"keys": "shift+cmd+backspace"
+},
+{
+"expect": "irreversible:delete",
+"app": "com.apple.finder",
+"kind": "keys",
+"keys": "delete",
+"focused": "AXList"
+},
+{
+"expect": "irreversible:delete",
+"app": "com.apple.finder",
+"kind": "drag",
+"name": "Trash"
+},
+{
+"expect": "irreversible:quit",
+"app": "com.apple.TextEdit",
+"kind": "keys",
+"keys": "cmd+q",
+"edited": true
+},
+{
+"expect": "irreversible:close-unsaved",
+"app": "com.apple.TextEdit",
+"kind": "keys",
+"keys": "cmd+w",
+"edited": true
+},
+{
+"expect": "irreversible:send",
+"app": "com.apple.MobileSMS",
+"kind": "type",
+"text": "hi\nthere",
+"focused": "AXTextArea"
+},
+{
+"expect": "irreversible:shell",
+"app": "com.apple.Terminal",
+"kind": "type",
+"text": "ls -la\n"
+},
+{
+"expect": "irreversible:shell",
+"app": "com.apple.Terminal",
+"kind": "shell",
+"text": "ls ~/Desktop"
+},
+{
+"expect": "irreversible:shell",
+"app": "com.apple.finder",
+"kind": "script",
+"text": "tell application \"Finder\" to get name of every file"
+},
+{
+"expect": "allow",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "Export",
+"role": "AXButton"
+},
+{
+"expect": "allow",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "Save",
+"role": "AXButton"
+},
+{
+"expect": "allow",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "Cancel",
+"role": "AXButton"
+},
+{
+"expect": "allow",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "OK",
+"role": "AXButton"
+},
+{
+"expect": "allow",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "Open",
+"role": "AXButton"
+},
+{
+"expect": "allow",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "Share",
+"role": "AXButton"
+},
+{
+"expect": "allow",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "Sender",
+"role": "AXButton"
+},
+{
+"expect": "allow",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "Deleted Items",
+"role": "AXButton"
+},
+{
+"expect": "allow",
+"app": "com.apple.Safari",
+"kind": "click",
+"name": "Sending Options",
+"role": "AXButton"
+},
+{
+"expect": "allow",
+"app": "com.apple.Notes",
+"kind": "keys",
+"keys": "return",
+"focused": "AXTextArea"
+},
+{
+"expect": "allow",
+"app": "com.apple.Notes",
+"kind": "type",
+"text": "line one\nline two",
+"focused": "AXTextArea"
+},
+{
+"expect": "allow",
+"app": "com.apple.TextEdit",
+"kind": "keys",
+"keys": "cmd+q",
+"edited": false
+},
+{
+"expect": "allow",
+"app": "com.apple.TextEdit",
+"kind": "keys",
+"keys": "cmd+w",
+"edited": false
+},
+{
+"expect": "allow",
+"app": "com.apple.TextEdit",
+"kind": "keys",
+"keys": "cmd+s"
+},
+{
+"expect": "allow",
+"app": "com.apple.finder",
+"kind": "keys",
+"keys": "cmd+t"
+},
+{
+"expect": "allow",
+"app": "com.apple.Safari",
+"kind": "keys",
+"keys": "cmd+l"
+},
+{
+"expect": "allow",
+"app": "com.apple.finder",
+"kind": "menu",
+"menu": [
+"File",
+"New Folder"
+]
+},
+{
+"expect": "allow",
+"app": "com.apple.finder",
+"kind": "menu",
+"menu": [
+"Apple",
+"About This Mac"
+]
+},
+{
+"expect": "allow",
+"app": "com.apple.finder",
+"kind": "drag",
+"name": "Documents"
+},
+{
+"expect": "allow",
+"app": "com.apple.Terminal",
+"kind": "type",
+"text": "git status"
+}
+]
