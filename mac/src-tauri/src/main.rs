@@ -7,8 +7,10 @@ mod commands;
 mod hotkeys;
 mod keys;
 mod overlay;
+mod sounds;
 mod state;
 mod tray;
+mod voice;
 mod windows;
 
 use state::AppState;
@@ -73,6 +75,9 @@ fn main() {
             keys::key_delete,
             keys::provider_fetch,
             keys::provider_abort,
+            sounds::sound_play,
+            voice::voice_start,
+            voice::voice_stop,
         ])
         .run(tauri::generate_context!())
         .expect("DeskAuto could not start");

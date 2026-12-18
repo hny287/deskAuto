@@ -42,3 +42,10 @@ on macOS 14 or later, Apple silicon. Tick each line; note the app and macOS vers
 - [ ] A screenshot taken during a run (`deskauto-ax shot`, or ⇧⌘4) does not show the overlay.
 - [ ] Show me: marks draw themselves (circle, arrow, numbered badges, callout).
 - [ ] System Settings › Accessibility › Display › Reduce motion: nothing animates; everything still shows.
+
+## Task 14: voice and sounds
+- [ ] First ⌥Space: macOS asks for the microphone and speech recognition once.
+- [ ] Hold ⌥Space, say "open Calculator", release: the text appears in the bar and Calculator opens.
+- [ ] Airplane mode: on-device recognition still works (Settings › Voice: On this Mac).
+- [ ] Settings › Voice › Deepgram with a key: works; with OpenAI: works.
+- [ ] Each sound plays from Settings › Sounds (▶); turning off System Settings › Sound › "Play user interface sound effects" silences them; Mute in DeskAuto silences them.

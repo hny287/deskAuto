@@ -50,3 +50,17 @@ await listen<{ run: string; signal: 'pause' | 'stop' }>('run-input', async (e) =
   if (e.payload.signal === 'stop') runner.stop();
   else await emitTo('chat', 'tell', { run: e.payload.run, message: 'Paused: you took over. Say “continue” when you’re ready.' });
 });
+
+// hold to talk (spec 4.1): press records, release turns it into text for the bar, which sends it after a short cancel window
+const { invoke } = await import('@tauri-apps/api/core');
+await listen<{ down: boolean }>('talk', async (e) => {
+  try {
+    if (e.payload.down) await invoke('voice_start');
+    else {
+      const t = await invoke<{ text: string }>('voice_stop');
+      await emitTo('bar', 'transcript', { text: t.text, final: true });
+    }
+  } catch (err) {
+    await emitTo('bar', 'transcript', { text: '', final: true, error: String(err) });
+  }
+});
