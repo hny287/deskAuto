@@ -6,7 +6,7 @@ import type { OverlayEvent } from '../ui/overlay-state';
 
 export type Timing = { act_ms: number; settle_ms: number; look_ms: number };
 export type ApprovalReq = { need: 'approval'; id: number; element: number | null; summary: string; detail: string; kind: string; via: unknown };
-export type Need = ApprovalReq | { need: 'escalate'; app: string } | { need: 'user'; message: string };
+export type Need = ApprovalReq | { need: 'escalate'; app: string } | { need: 'user'; message: string } | { need: 'confirm'; what: string };
 export type ToolResult = {
   ok: boolean; text: string; timing: Timing; pointer: [number, number] | null; change: string | null;
   screenshot: { id: string; media_type: string; data_b64: string; w: number; h: number } | null; needs: Need | null; data: Record<string, unknown> | null;

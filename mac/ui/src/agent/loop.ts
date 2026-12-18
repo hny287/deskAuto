@@ -70,6 +70,15 @@ export function createMacRunner(io: MacIo, opts: { model?: (m?: ModelChoice) => 
           } else args = { ...args, _approval: need.id };
           continue;
         }
+        if (need.need === 'confirm') {
+          if (!(await io.confirm(run, `${need.what}?`))) return fail(`You said no to: ${need.what}. Not done.`);
+          if (name === 'mac_do' && r.data && typeof r.data.stopped_at === 'number') {
+            const steps = (args.steps as PlanStep[]).slice(r.data.stopped_at);
+            steps[0] = { ...steps[0], args: { ...(steps[0].args ?? {}), _confirmed: true } };
+            args = { ...args, steps };
+          } else args = { ...args, _confirmed: true };
+          continue;
+        }
         if (need.need === 'escalate') {
           const yes = escalated.has(need.app) || (await io.confirm(run, `Let DeskAuto bring ${need.app} forward?`));
           if (!yes) return fail(`${r.text} You chose to keep ${need.app} in the background, so this step was not done.`);

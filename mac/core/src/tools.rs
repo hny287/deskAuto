@@ -71,6 +71,8 @@ mod dispatch_impl {
         Escalate { app: String },
         /// Something only the user can do (a password, a system dialog).
         User { message: String },
+        /// "Ask before each step": the person OKs this action (shown on screen), then call again with `_confirmed: true`.
+        Confirm { what: String },
     }
 
     #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -283,13 +285,30 @@ mod dispatch_impl {
         }
     }
 
+    const DEFAULT_PROFILES: &str = include_str!("../profiles/defaults.json");
+
+    /// What works in an app (spec 9.4): the shipped defaults, with what DeskAuto learned on this Mac on top.
+    pub fn profile(store: Option<&Store>, bundle: &str) -> Value {
+        let defaults: Value = serde_json::from_str(DEFAULT_PROFILES).unwrap_or_else(|_| json!({}));
+        let mut v = defaults.get(bundle).cloned().unwrap_or_else(|| json!({}));
+        if let Some(learned) = store.and_then(|s| s.profile(bundle).ok().flatten()) {
+            if let (Some(base), Some(over)) = (v.as_object_mut(), learned.as_object()) {
+                for (k, x) in over {
+                    base.insert(k.clone(), x.clone());
+                }
+            }
+        }
+        v
+    }
+
     fn profile_needs_drive(store: &Store, bundle: &str) -> bool {
-        store.profile(bundle).ok().flatten().and_then(|v| v.get("needs_drive").and_then(|b| b.as_bool())).unwrap_or(false)
+        profile(Some(store), bundle).get("needs_drive").and_then(|b| b.as_bool()).unwrap_or(false)
     }
 
     fn remember_drive(store: &Store, bundle: &str) {
         let mut v = store.profile(bundle).ok().flatten().unwrap_or_else(|| json!({}));
         v["needs_drive"] = json!(true);
+        v["background_clicks"] = json!(false);
         let _ = store.set_profile(bundle, &v);
     }
 
@@ -395,6 +414,9 @@ mod dispatch_impl {
             return Ok(run_do(p, store, s, a));
         }
         let t = target(p, s, a).map_err(fail)?;
+        if s.ctx.mode == Mode::ConfirmEach && ACTING.contains(&call.name.as_str()) && call.name != "mac_do" && !arg_bool(a, "_confirmed") {
+            return Err(confirm_first(p, s, &call.name, a));
+        }
         let act = Instant::now();
         match call.name.as_str() {
             "mac_read" => {
@@ -442,6 +464,27 @@ mod dispatch_impl {
             "mac_mark" | "mac_point" => mark(p, s, &t, a, &call.name),
             other => Err(fail(format!("There is no tool {other}."))),
         }
+    }
+
+    /// "Ask before each step": show what will happen (pointer and ring on the target) and wait for the OK.
+    fn confirm_first(p: &dyn Platform, s: &mut Session, tool: &str, a: &Value) -> ToolResult {
+        let target = arg_u64(a, "id").and_then(|i| match recheck(p, &s.map, ElementId(i)) {
+            Recheck::Ok(n) => Some(n),
+            Recheck::Refused { .. } => None,
+        });
+        if let Some(f) = target.as_ref().and_then(|n| n.frame) {
+            overlay_at(s, f.center(), Some(f));
+        }
+        let on = target.as_ref().map(|n| format!(" {}", label(n))).unwrap_or_default();
+        let what = match tool {
+            "mac_click" => format!("Click{on}"),
+            "mac_type" | "mac_fill" | "mac_paste" => format!("Type \"{}\" into{on}", arg_str(a, "text").unwrap_or("").chars().take(60).collect::<String>()),
+            "mac_keys" => format!("Press {}", arg_str(a, "keys").unwrap_or("")),
+            "mac_menu" => format!("Choose {}", arg_str(a, "path").unwrap_or("")),
+            "mac_open" => format!("Open {}", arg_str(a, "app").or(arg_str(a, "file")).or(arg_str(a, "url")).unwrap_or("")),
+            other => format!("{}{on}", other.trim_start_matches("mac_")),
+        };
+        needs(Need::Confirm { what: what.clone() }, format!("Waiting for your OK: {what}."))
     }
 
     fn apps(p: &dyn Platform, s: &Session) -> ToolResult {

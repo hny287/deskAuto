@@ -1,0 +1,13 @@
+{
+  "com.apple.finder": { "background_clicks": true, "value_setting": true, "tree_useful": true },
+  "com.apple.Notes": { "background_clicks": true, "value_setting": true, "tree_useful": true },
+  "com.apple.mail": { "background_clicks": true, "value_setting": true, "tree_useful": true },
+  "com.apple.Safari": { "background_clicks": true, "value_setting": true, "tree_useful": true },
+  "com.apple.iCal": { "background_clicks": true, "value_setting": false, "tree_useful": true },
+  "com.apple.MobileSMS": { "background_clicks": false, "needs_drive": true, "tree_useful": true },
+  "com.apple.systempreferences": { "background_clicks": true, "value_setting": true, "tree_useful": true },
+  "com.google.Chrome": { "background_clicks": true, "value_setting": false, "tree_useful": true },
+  "com.tinyspeck.slackmacgap": { "background_clicks": false, "needs_drive": true, "tree_useful": true },
+  "com.microsoft.VSCode": { "background_clicks": false, "needs_drive": true, "tree_useful": true },
+  "com.figma.Desktop": { "background_clicks": false, "needs_drive": true, "tree_useful": false }
+}

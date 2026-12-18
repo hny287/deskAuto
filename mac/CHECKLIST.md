@@ -58,3 +58,10 @@ on macOS 14 or later, Apple silicon. Tick each line; note the app and macOS vers
 - [ ] Settings: every tab; One model / Decoupled; keys save to the Keychain; Test the model; countdown length; shortcuts re-record and report clashes; sounds preview; Check my setup with Fix for me.
 - [ ] Welcome: the four steps; Test with a key; Ollama models found when it runs; permissions tick by themselves; Start using DeskAuto closes it and it does not come back.
 - [ ] Keyboard only: every window works without the mouse; VoiceOver reads the tabs, switches and the countdown.
+
+## Task 16: modes end to end
+- [ ] Show me: "where is Night Shift" draws marks in System Settings and clicks nothing; "Do it for me" then does it.
+- [ ] Ask before each step: every action shows the pointer and ring on its target and waits for your OK in the chat; "No" skips it.
+- [ ] Background: a click in an app that ignores background events asks "Let DeskAuto bring <app> forward?" once; the next task in that app goes straight to Drive.
+- [ ] Slack and VS Code start in Drive with no question (shipped defaults).
+- [ ] Touching the mouse during a Drive task pauses it; esc esc stops it; Terminal › Secure Keyboard Entry pauses with a message.
