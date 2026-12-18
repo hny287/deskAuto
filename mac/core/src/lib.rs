@@ -17,3 +17,6 @@ pub mod input;
 pub mod settle;
 pub mod clipboard;
 pub mod typing;
+pub mod cache;
+#[cfg(feature = "store")]
+pub mod store;
