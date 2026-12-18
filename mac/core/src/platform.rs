@@ -239,6 +239,21 @@ pub enum PlatformError {
 
 pub type Result<T> = std::result::Result<T, PlatformError>;
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OpenWhat {
+    App(String),
+    File(String),
+    Url(String),
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct RunOutput {
+    pub code: i32,
+    pub stdout: String,
+    pub stderr: String,
+}
+
 pub trait Platform: Send + Sync {
     fn apps(&self) -> Result<Vec<AppInfo>>;
     fn windows(&self) -> Result<Vec<WindowInfo>>;
@@ -263,5 +278,9 @@ pub trait Platform: Send + Sync {
     fn screenshot(&self, target: ShotTarget, max: (u32, u32), mask: &[Rect]) -> Result<Shot>;
     fn secure_input(&self) -> bool;
     fn set_manual_accessibility(&self, proc: &ProcId) -> Result<()>;
+    /// Open or switch to an app, open a file or a URL (LaunchServices).
+    fn open(&self, what: &OpenWhat) -> Result<()>;
+    /// Run a program with a time limit (osascript, shortcuts, the shell).
+    fn run(&self, program: &str, args: &[String], timeout: Duration) -> Result<RunOutput>;
     fn now(&self) -> Instant;
 }

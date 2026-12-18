@@ -155,9 +155,61 @@ impl Platform for MacPlatform {
         self.ax.set_app_bool(proc.pid, "AXManualAccessibility", true)
     }
 
+    fn open(&self, what: &OpenWhat) -> Result<()> {
+        let mut c = std::process::Command::new("/usr/bin/open");
+        match what {
+            OpenWhat::App(a) => c.args(["-a", a]),
+            OpenWhat::File(f) => c.arg(f),
+            OpenWhat::Url(u) => c.arg(u),
+        };
+        let out = c.output().map_err(|e| PlatformError::Other(e.to_string()))?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(PlatformError::Other(String::from_utf8_lossy(&out.stderr).trim().to_string()))
+        }
+    }
+
+    fn run(&self, program: &str, args: &[String], timeout: Duration) -> Result<RunOutput> {
+        run_with_timeout(program, args, timeout)
+    }
+
     fn now(&self) -> Instant {
         Instant::now()
     }
 }
 
 use core_foundation::base::TCFType;
+
+/// Run a program, killing it at the time limit; output capped at 64 KB each.
+pub fn run_with_timeout(program: &str, args: &[String], timeout: Duration) -> Result<RunOutput> {
+    use std::io::Read;
+    let mut child = std::process::Command::new(program)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| PlatformError::Other(e.to_string()))?;
+    let t0 = Instant::now();
+    loop {
+        match child.try_wait().map_err(|e| PlatformError::Other(e.to_string()))? {
+            Some(status) => {
+                let mut out = String::new();
+                let mut err = String::new();
+                if let Some(mut o) = child.stdout.take() {
+                    let _ = o.by_ref().take(65536).read_to_string(&mut out);
+                }
+                if let Some(mut e) = child.stderr.take() {
+                    let _ = e.by_ref().take(65536).read_to_string(&mut err);
+                }
+                return Ok(RunOutput { code: status.code().unwrap_or(-1), stdout: out, stderr: err });
+            }
+            None if t0.elapsed() >= timeout => {
+                let _ = child.kill();
+                return Err(PlatformError::Timeout);
+            }
+            None => std::thread::sleep(Duration::from_millis(20)),
+        }
+    }
+}

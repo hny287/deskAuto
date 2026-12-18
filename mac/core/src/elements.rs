@@ -91,6 +91,10 @@ impl ElementMap {
         self.by_handle.insert(n.handle, id);
         id
     }
+    /// The id an element got in a read, if any.
+    pub fn id_of(&self, h: Handle) -> Option<ElementId> {
+        self.by_handle.get(&h).copied().filter(|id| self.by_id.contains_key(id))
+    }
     pub fn get(&self, id: ElementId) -> Option<&Entry> {
         self.by_id.get(&id)
     }

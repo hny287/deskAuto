@@ -15,6 +15,8 @@ pub enum Logged {
     Clipboard { transient: bool },
     ReleaseHeld,
     ManualAx(ProcId),
+    Open(OpenWhat),
+    Run(String, Vec<String>),
 }
 
 #[derive(Clone, Debug)]
@@ -67,6 +69,8 @@ struct State {
     fail_post: bool,
     /// Per window: tree indexes the next reads show, one per read (an app still animating).
     script: HashMap<WindowId, Vec<usize>>,
+    run_out: RunOutput,
+    on_open: Option<(OpenWhat, usize)>,
 }
 
 pub struct FakePlatform {
@@ -93,6 +97,8 @@ impl FakePlatform {
                 shot_hash: 0,
                 fail_post: false,
                 script: HashMap::new(),
+                run_out: RunOutput::default(),
+                on_open: None,
             }),
             base: Instant::now(),
         }
@@ -137,6 +143,13 @@ impl FakePlatform {
     /// The next reads of `w` show these trees, one per read; the last one stays.
     pub fn script_reads(&self, w: WindowId, trees: Vec<usize>) {
         self.s.lock().unwrap().script.insert(w, trees);
+    }
+    pub fn set_run_output(&self, o: RunOutput) {
+        self.s.lock().unwrap().run_out = o;
+    }
+    /// Opening `what` brings app number `app` to the front.
+    pub fn on_open(&self, what: OpenWhat, app: usize) {
+        self.s.lock().unwrap().on_open = Some((what, app));
     }
     /// Change a window's frame (the user moved it).
     pub fn move_window(&self, w: WindowId, frame: Rect) {
@@ -293,6 +306,23 @@ impl Platform for FakePlatform {
     fn set_manual_accessibility(&self, proc: &ProcId) -> Result<()> {
         self.s.lock().unwrap().log.push(Logged::ManualAx(*proc));
         Ok(())
+    }
+    fn open(&self, what: &OpenWhat) -> Result<()> {
+        let mut s = self.s.lock().unwrap();
+        s.log.push(Logged::Open(what.clone()));
+        if let Some((w, i)) = s.on_open.clone() {
+            if &w == what {
+                for (j, a) in s.apps.iter_mut().enumerate() {
+                    a.info.front = j == i;
+                }
+            }
+        }
+        Ok(())
+    }
+    fn run(&self, program: &str, args: &[String], _timeout: Duration) -> Result<RunOutput> {
+        let mut s = self.s.lock().unwrap();
+        s.log.push(Logged::Run(program.into(), args.to_vec()));
+        Ok(s.run_out.clone())
     }
     fn now(&self) -> Instant {
         self.base + self.s.lock().unwrap().offset
