@@ -76,7 +76,7 @@ pub fn run_begin(app: AppHandle, state: State<'_, AppState>, meta: RunMeta) -> R
     let unattended = c.unattended;
     let emitter = app.clone();
     let mut session = Session::new(c, Box::new(move |e: OverlayEvent| {
-        let _ = emitter.emit_to("overlay", "overlay", &e);
+        crate::overlay::emit(&emitter, &e);
     }));
     session.blocked = blocked(&store);
     session.shell_allow = store.setting("shell_allow").ok().flatten().unwrap_or_default();
@@ -115,7 +115,7 @@ pub fn run_begin(app: AppHandle, state: State<'_, AppState>, meta: RunMeta) -> R
     run.lock().unwrap().tap = tap;
     state.runs.lock().unwrap().insert(id.clone(), run);
     crate::windows::overlay_show(&app);
-    let _ = app.emit_to("overlay", "overlay", &OverlayEvent::Glow { on: true });
+    crate::overlay::emit(&app, &OverlayEvent::Glow { on: true });
     Ok(RunInfo { run: id, target_window: target.0, app: app_name, unattended })
 }
 
@@ -138,7 +138,7 @@ pub fn run_end(app: AppHandle, state: State<'_, AppState>, run: String, outcome:
     }
     state.platform.release_held();
     state.store.session_end(&run, &outcome, now_ms()).map_err(|e| e.to_string())?;
-    let _ = app.emit_to("overlay", "overlay", &OverlayEvent::Hide);
+    crate::overlay::emit(&app, &OverlayEvent::Hide);
     crate::windows::overlay_hide(&app);
     Ok(())
 }
@@ -162,7 +162,7 @@ pub async fn approval_wait(app: AppHandle, state: State<'_, AppState>, run: Stri
     match req.via {
         Via::Countdown { secs } => {
             let at = req.element.and_then(|e| r.lock().unwrap().session.map.get(e).map(|x| x.handle)).and_then(|h| state.platform.refresh(&h).ok().flatten()).and_then(|n| n.frame).unwrap_or_default();
-            let _ = app.emit_to("overlay", "overlay", &OverlayEvent::Countdown { id, secs, summary: req.summary.clone(), detail: req.detail.clone(), at });
+            crate::overlay::emit(&app, &OverlayEvent::Countdown { run: run.clone(), id, secs, summary: req.summary.clone(), detail: req.detail.clone(), at });
         }
         Via::Chat | Via::Dialog => {
             crate::windows::open(&app, "chat");
@@ -178,7 +178,7 @@ pub async fn approval_wait(app: AppHandle, state: State<'_, AppState>, run: Stri
             if o != Outcome::Approved {
                 r.lock().unwrap().session.approvals.finish(id);
             }
-            let _ = app.emit_to("overlay", "overlay", &OverlayEvent::Clear);
+            crate::overlay::emit(&app, &OverlayEvent::Clear);
             return Ok(o);
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -277,7 +277,7 @@ pub fn window_hide(app: AppHandle, which: String) {
 }
 #[tauri::command]
 pub fn overlay(app: AppHandle, event: OverlayEvent) {
-    let _ = app.emit_to("overlay", "overlay", &event);
+    crate::overlay::emit(&app, &event);
 }
 #[tauri::command]
 pub fn set_manual_accessibility(state: State<'_, AppState>, pid: i32) -> Result<(), String> {

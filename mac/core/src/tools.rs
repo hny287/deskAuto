@@ -93,7 +93,7 @@ mod dispatch_impl {
         Pointer { to: (f64, f64), click: bool },
         Ring { rect: Rect },
         Card { text: String, n: u32, t0_ms: i64 },
-        Countdown { id: u64, secs: u8, summary: String, detail: String, at: Rect },
+        Countdown { run: String, id: u64, secs: u8, summary: String, detail: String, at: Rect },
         Mark { id: String, style: String, rects: Vec<Rect>, text: Option<String>, n: Option<u32> },
         Clear,
         Hide,

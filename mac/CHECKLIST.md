@@ -32,3 +32,13 @@ on macOS 14 or later, Apple silicon. Tick each line; note the app and macOS vers
 - [ ] Choosing ⌃Space as a shortcut in Settings reports that macOS uses it.
 - [ ] A key saved in Settings › AI appears in Keychain Access under `app.deskauto.mac` (account = the provider); the web inspector (right-click › Inspect in a debug build) cannot find it in any request it makes.
 - [ ] With every DeskAuto window closed for 10 minutes, a task started from the phone or MCP still runs at full speed (no App Nap).
+
+## Task 11: the overlay (run a task in FixtureApp from the command bar)
+- [ ] The glow breathes at the edges of the screen being worked on; the pointer glides to each target with a ripple; the ring follows it; clicks pass through everything but the card.
+- [ ] Two displays: the glow and pointer appear on the right one.
+- [ ] Full-screen Safari: the overlay still shows on top.
+- [ ] The card sits at the bottom centre, says each step, can be dragged and stays where you put it next time; Stop stops.
+- [ ] Clicking FixtureApp's Send: the countdown HUD appears beside it, counts 5…1 with a beep each second; esc cancels, ↩ sends at once.
+- [ ] A screenshot taken during a run (`deskauto-ax shot`, or ⇧⌘4) does not show the overlay.
+- [ ] Show me: marks draw themselves (circle, arrow, numbered badges, callout).
+- [ ] System Settings › Accessibility › Display › Reduce motion: nothing animates; everything still shows.
