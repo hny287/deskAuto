@@ -225,7 +225,7 @@ function AIApps() {
           <Row label="Its token (shown once)">
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: 1 }}>
               <code style={{ fontSize: 12, wordBreak: 'break-all' }}>{token}</code>
-              <span className="hint">Claude Code: claude mcp add --transport http deskauto {address} --header "Authorization: Bearer {token}"</span>
+              <span className="hint">{`Claude Code: claude mcp add --transport http deskauto ${address} --header "Authorization: Bearer ${token}"`}</span>
             </div>
           </Row>
         )}
