@@ -146,7 +146,11 @@ pub fn run_end(app: AppHandle, state: State<'_, AppState>, run: String, outcome:
 #[tauri::command]
 pub fn step_save(state: State<'_, AppState>, run: String, event: Value, picture_b64: Option<String>) -> Result<u64, String> {
     let png = picture_b64.map(|b| crate::b64::decode(&b)).transpose()?;
-    state.store.step_save(&run, &event, png.as_deref())
+    let seq = state.store.step_save(&run, &event, png.as_deref())?;
+    if state.store.setting::<String>("link_url").ok().flatten().is_some() {
+        state.store.upload_push(&serde_json::json!({"type": "session-event", "session": run, "event": event}))?;
+    }
+    Ok(seq)
 }
 
 /// The only way the loop waits: in Rust, so WebKit's timer throttling cannot slow a run.
@@ -169,7 +173,7 @@ pub async fn approval_wait(app: AppHandle, state: State<'_, AppState>, run: Stri
             let _ = app.emit_to("chat", "approval", &req);
         }
         Via::Phone => {
-            let _ = app.emit_to("main", "approval-remote", &req);
+            crate::link::send(&app, serde_json::json!({"type": "approval", "id": id, "summary": req.summary, "detail": req.detail}));
         }
     }
     loop {
@@ -177,6 +181,9 @@ pub async fn approval_wait(app: AppHandle, state: State<'_, AppState>, run: Stri
         if let Some(o) = out {
             if o != Outcome::Approved {
                 r.lock().unwrap().session.approvals.finish(id);
+            }
+            if req.via == Via::Phone {
+                crate::link::send(&app, serde_json::json!({"type": "approval-done", "id": id}));
             }
             crate::overlay::emit(&app, &OverlayEvent::Clear);
             return Ok(o);

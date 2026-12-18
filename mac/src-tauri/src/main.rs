@@ -6,6 +6,7 @@ mod b64;
 mod commands;
 mod hotkeys;
 mod keys;
+mod link;
 mod overlay;
 mod setup;
 mod sounds;
@@ -35,7 +36,9 @@ fn main() {
                 next_fetch: Mutex::new(0),
                 http: reqwest::Client::builder().user_agent(concat!("DeskAuto-Mac/", env!("CARGO_PKG_VERSION"))).build()?,
             });
+            app.manage(link::Link::default());
             windows::main_view(app.handle())?;
+            link::start(app.handle());
             tray::build(app.handle())?;
             hotkeys::register(app.handle());
             let welcomed: bool = app.state::<AppState>().store.setting("welcomed").ok().flatten().unwrap_or(false);
@@ -80,6 +83,10 @@ fn main() {
             setup::check_setup,
             setup::open_settings_pane,
             tray::menu_set,
+            link::link_connect,
+            link::link_status,
+            link::link_import,
+            link::link_unlink,
             voice::voice_start,
             voice::voice_stop,
         ])

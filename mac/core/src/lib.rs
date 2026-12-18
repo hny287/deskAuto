@@ -22,3 +22,4 @@ pub mod cache;
 pub mod store;
 pub mod keys;
 pub mod voice;
+pub mod link;

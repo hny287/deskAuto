@@ -197,6 +197,33 @@ function Check() {
   );
 }
 
+function Server() {
+  const [st, setSt] = useState<{ linked: boolean; url: string | null; connected: boolean }>({ linked: false, url: null, connected: false });
+  const [url, setUrl] = useState('');
+  const [key, setKey] = useState('');
+  const [msg, setMsg] = useState('');
+  const load = () => void invoke<typeof st>('link_status').then(setSt);
+  useEffect(() => { load(); const un = listen('link', load); return () => { void un.then((f) => f()); }; }, []);
+  const act = (p: Promise<unknown>, ok: string) => p.then(() => { setMsg(ok); load(); }).catch((e) => setMsg(String(e)));
+  if (!st.linked) {
+    return (
+      <Pane>
+        <Row label="Your DeskAuto server"><input className="text" aria-label="Server address" placeholder="https://desk.example.com" value={url} onChange={(e) => setUrl(e.target.value)} style={{ flex: 1 }} /></Row>
+        <Row label="Key"><input className="text" type="password" aria-label="Server key" placeholder="From Account › Mac app on your server" value={key} onChange={(e) => setKey(e.target.value)} style={{ flex: 1 }} /><button className="primary" disabled={!url || !key} onClick={() => act(invoke('link_connect', { url, key }), 'Linked.')}>Link</button></Row>
+        <Row label=""><span className="hint" role="status">{msg || 'Optional. DeskAuto for Mac works fully without it.'}</span></Row>
+      </Pane>
+    );
+  }
+  return (
+    <Pane>
+      <Row label="Linked to"><i className="dot" style={{ background: st.connected ? '#34d399' : '#fbbf24' }} /><span>{st.url}</span><span className="hint">{st.connected ? 'online' : 'reconnecting…'}</span><button style={{ marginLeft: 'auto', color: '#fca5a5', background: 'transparent' }} onClick={() => act(invoke('link_unlink'), 'Unlinked.')}>Unlink</button></Row>
+      <Row label="Import configuration"><span>Models, notes and the keys you allowed on this Mac</span><button className="primary" onClick={() => act(invoke<{ models: number; keys: number }>('link_import').then((r) => setMsg(`Imported ${r.models} models and ${r.keys} keys.`)), msg)}>Import now</button></Row>
+      <Row label="Tasks"><span className="hint">Every task is sent to the server for replay on the web; tasks from your phone run here, never while the Mac is locked.</span></Row>
+      <Row label=""><span className="hint" role="status">{msg}</span></Row>
+    </Pane>
+  );
+}
+
 const Later = ({ what }: { what: string }) => <Pane><Row label=""><span className="hint">{what}</span></Row></Pane>;
 
 function Settings() {
@@ -219,7 +246,7 @@ function Settings() {
         {tab === 'voice' && <Voice />}
         {tab === 'shortcuts' && <Shortcuts />}
         {tab === 'sounds' && <Sounds />}
-        {tab === 'server' && <Later what="Link a DeskAuto server to import your configuration and see tasks on the web." />}
+        {tab === 'server' && <Server />}
         {tab === 'check' && <Check />}
       </div>
     </div>

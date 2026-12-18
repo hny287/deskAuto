@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
-pub const SCHEMA: i32 = 1;
+pub const SCHEMA: i32 = 2;
 pub const DAY_MS: i64 = 24 * 3600 * 1000;
 pub const HISTORY_DAYS: i64 = 30;
 pub const PICTURES_PER_SESSION: usize = 300;
@@ -135,6 +135,10 @@ CREATE TABLE IF NOT EXISTS cache (bundle TEXT NOT NULL, version TEXT NOT NULL, w
   PRIMARY KEY (bundle, version, window_kind, wording));
 ";
 
+const MIGRATION_2: &str = "
+CREATE TABLE IF NOT EXISTS uploads (id INTEGER PRIMARY KEY AUTOINCREMENT, json TEXT NOT NULL, at INTEGER NOT NULL);
+";
+
 fn row(r: &rusqlite::Row) -> rusqlite::Result<SessionRow> {
     Ok(SessionRow {
         id: r.get(0)?,
@@ -159,6 +163,11 @@ impl Store {
         let v: i32 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(e)?;
         if v < 1 {
             conn.execute_batch(MIGRATION_1).map_err(e)?;
+        }
+        if v < 2 {
+            conn.execute_batch(MIGRATION_2).map_err(e)?;
+        }
+        if v < SCHEMA {
             conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA}")).map_err(e)?;
         }
         Ok(Store { conn: Mutex::new(conn), dir: dir.to_path_buf(), seq: AtomicU64::new(0) })
@@ -428,6 +437,23 @@ impl Store {
             None => c.execute("DELETE FROM cache", []),
         }
         .map_err(e)?;
+        Ok(())
+    }
+
+    /// Queue a message for the DeskAuto server (sent in order when linked; kept across restarts).
+    pub fn upload_push(&self, m: &Value) -> Result<()> {
+        self.conn.lock().unwrap().execute("INSERT INTO uploads (json, at) VALUES (?1, ?2)", params![m.to_string(), now_ms()]).map_err(e)?;
+        Ok(())
+    }
+    /// The oldest queued messages: (id, message).
+    pub fn upload_peek(&self, n: usize) -> Result<Vec<(i64, Value)>> {
+        let c = self.conn.lock().unwrap();
+        let mut st = c.prepare("SELECT id, json FROM uploads ORDER BY id LIMIT ?1").map_err(e)?;
+        let rows = st.query_map(params![n as i64], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))).map_err(e)?;
+        Ok(rows.filter_map(|x| x.ok()).filter_map(|(i, j)| serde_json::from_str(&j).ok().map(|v| (i, v))).collect())
+    }
+    pub fn upload_done(&self, id: i64) -> Result<()> {
+        self.conn.lock().unwrap().execute("DELETE FROM uploads WHERE id = ?1", params![id]).map_err(e)?;
         Ok(())
     }
 

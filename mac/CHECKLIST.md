@@ -65,3 +65,9 @@ on macOS 14 or later, Apple silicon. Tick each line; note the app and macOS vers
 - [ ] Background: a click in an app that ignores background events asks "Let DeskAuto bring <app> forward?" once; the next task in that app goes straight to Drive.
 - [ ] Slack and VS Code start in Drive with no question (shipped defaults).
 - [ ] Touching the mouse during a Drive task pauses it; esc esc stops it; Terminal › Secure Keyboard Entry pauses with a message.
+
+## Task 18: the server link (needs the server deployed with /mac/connect)
+- [ ] Settings › Server: link with an API key; the dot turns green; Import now brings models (keys only for models marked "Allow on my Mac").
+- [ ] A task's steps appear on the server after it runs; offline tasks upload after reconnecting.
+- [ ] A task started from the phone runs with the overlay; an irreversible step asks on the phone; no answer means no.
+- [ ] With the Mac locked, a phone task is refused with "Your Mac is locked".
