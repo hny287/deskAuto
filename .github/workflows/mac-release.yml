@@ -26,11 +26,14 @@ jobs:
         run: |
           v="${GITHUB_REF_NAME#mac-v}"
           grep -q "\"version\": \"$v\"" mac/src-tauri/tauri.conf.json || { echo "tauri.conf.json is not $v"; exit 1; }
-      - name: Import the signing certificate
+      - name: Import the signing certificate (ad-hoc signing when the secrets are not set yet)
+        id: sign
         env:
           P12: ${{ secrets.MAC_CERT_P12 }}
           PASS: ${{ secrets.MAC_CERT_PASSWORD }}
         run: |
+          if [ -z "$P12" ]; then echo "identity=-" >> "$GITHUB_OUTPUT"; echo "No certificate secrets: ad-hoc signing."; exit 0; fi
+          echo "identity=DeskAuto Self-Signed" >> "$GITHUB_OUTPUT"
           kc="$RUNNER_TEMP/sign.keychain-db"; kpass=$(openssl rand -hex 12)
           security create-keychain -p "$kpass" "$kc"
           security set-keychain-settings -lut 3600 "$kc"
@@ -43,7 +46,7 @@ jobs:
       - run: pnpm exec tauri build --bundles app,dmg
         working-directory: mac/src-tauri
         env:
-          APPLE_SIGNING_IDENTITY: DeskAuto Self-Signed
+          APPLE_SIGNING_IDENTITY: ${{ steps.sign.outputs.identity }}
       - name: Package
         run: |
           cd mac/target/release/bundle
@@ -56,4 +59,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd mac/target/release/bundle
-          gh release create "$GITHUB_REF_NAME" DeskAuto.zip DeskAuto.dmg SHA256SUMS --title "DeskAuto for Mac ${GITHUB_REF_NAME#mac-v}" --notes "Download DeskAuto.dmg, drag DeskAuto to Applications. The first time: open it, then System Settings › Privacy & Security › Open Anyway. Later updates install from inside the app."
+          cat > notes.md <<'NOTES'
+          ## Install
+          1. Download **DeskAuto.dmg** (or DeskAuto.zip) below, open it and drag **DeskAuto** into **Applications**.
+          2. Open DeskAuto. macOS says it can't check it (it is open source and not notarised): open **System Settings › Privacy & Security**, scroll down and click **Open Anyway**. Or, in Terminal, once: `xattr -dr com.apple.quarantine /Applications/DeskAuto.app`
+          3. DeskAuto lives in the menu bar (no Dock icon). The welcome window asks which AI to use and for two permissions: Accessibility and Screen Recording.
+          4. Hold **⌥Space** and say what you need.
+
+          Apple silicon, macOS 14 or later.
+          NOTES
+          gh release create "$GITHUB_REF_NAME" DeskAuto.zip DeskAuto.dmg SHA256SUMS --title "DeskAuto for Mac ${GITHUB_REF_NAME#mac-v}" --notes-file notes.md

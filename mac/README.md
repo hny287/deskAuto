@@ -6,8 +6,9 @@ Mac through Ollama or LM Studio); a DeskAuto server is optional.
 
 ## Install
 
-Download `DeskAuto.dmg` from the latest `mac-v…` release, drag DeskAuto to Applications and open it. The first time
-macOS blocks it (it is signed, not notarised): open System Settings › Privacy & Security and click **Open Anyway**.
+Download `DeskAuto.dmg` from the [latest release](https://github.com/hny287/deskAuto/releases?q=mac-v), drag DeskAuto to
+Applications and open it. The first time macOS blocks it (open source, not notarised): open System Settings › Privacy &
+Security and click **Open Anyway**, or run `xattr -dr com.apple.quarantine /Applications/DeskAuto.app` once.
 DeskAuto then asks for two permissions, Accessibility and Screen Recording; the rest (Microphone, Speech) only when first
 needed. Later versions install from inside the app (Settings › Check), keeping your permissions.
 
