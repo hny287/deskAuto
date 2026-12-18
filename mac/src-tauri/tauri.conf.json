@@ -4,8 +4,7 @@
   "version": "0.1.0",
   "identifier": "app.deskauto.mac",
   "build": {
-    "frontendDist": "../ui/dist",
-    "beforeBuildCommand": "pnpm --dir ../.. build:mac-ui"
+    "frontendDist": "../ui/dist"
   },
   "app": {
     "withGlobalTauri": false,
@@ -17,9 +16,20 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["app", "dmg"],
+    "targets": [
+      "app",
+      "dmg"
+    ],
     "category": "Productivity",
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.png"],
-    "macOS": { "minimumSystemVersion": "14.0" }
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.png"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "14.0"
+    }
   }
 }
