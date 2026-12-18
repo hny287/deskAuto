@@ -38,3 +38,8 @@ __pycache__/
 # Specs, plans and design docs stay on this machine: never pushed to GitHub
 /docs/superpowers/
 /docs/visual-spec.html
+
+# DeskAuto for Mac: Rust build output and the bundled windows
+/mac/target/
+/mac/ui/dist/
+/mac/src-tauri/gen/

@@ -1,0 +1,5 @@
+//! DeskAuto for Mac, the platform-free core: element ids and the re-check, the line format, safety rules, the guard,
+//! approvals, settle, typing, the store and the step cache. macOS lives behind `platform::Platform`
+//! (implemented in `deskauto-macos`); tests run on any OS against `fakes::FakePlatform`.
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -1,0 +1,65 @@
+# DeskAuto for Mac: the platform-free core is tested on Linux; the app, the macOS crate and the probe are built on a
+# macOS runner (ad-hoc signed, uploaded as a 7-day artifact the owner can try). Releases: mac-release.yml.
+name: Mac
+
+on:
+  push:
+    branches: [feat/mac-app, feat/mac-build]
+    paths: ['mac/**', 'lib/decide/**', '.github/workflows/mac.yml', 'package.json', 'pnpm-lock.yaml']
+  pull_request:
+    paths: ['mac/**', 'lib/decide/**', '.github/workflows/mac.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: mac } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { components: clippy }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: mac }
+      - run: cargo test -p deskauto-core
+      - run: cargo clippy -p deskauto-core --all-targets -- -D warnings
+
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 11 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { components: clippy }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: mac }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:mac-ui
+      - run: cargo clippy -p deskauto-macos -p deskauto-ax --all-targets -- -D warnings
+        working-directory: mac
+      - run: cargo build --release -p deskauto-ax
+        working-directory: mac
+      - run: pnpm exec tauri build --bundles app
+        working-directory: mac/src-tauri
+        env:
+          APPLE_SIGNING_IDENTITY: '-'
+      - name: Size (under 20 MB on disk)
+        run: |
+          size=$(du -sk mac/target/release/bundle/macos/DeskAuto.app | cut -f1)
+          echo "DeskAuto.app: ${size} KB"
+          test "$size" -lt 20480
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeskAuto-app
+          path: |
+            mac/target/release/bundle/macos/DeskAuto.app
+            mac/target/release/deskauto-ax
+          retention-days: 7

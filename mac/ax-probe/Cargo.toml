@@ -1,0 +1,15 @@
+[package]
+name = "deskauto-ax"
+description = "Dump a Mac app's accessibility tree, act on ids and show re-checks; dumps become test fixtures."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "deskauto-ax"
+path = "src/main.rs"
+
+[dependencies]
+deskauto-core.workspace = true
+deskauto-macos.workspace = true
+serde_json.workspace = true

@@ -31,7 +31,9 @@
     "test": "node scripts/build-extension.mjs && vitest run",
     "image": "docker build -t cua-desktop:latest docker/desktop",
     "eval": "NEXT_TELEMETRY_DISABLED=1 MASTRA_TELEMETRY_DISABLED=1 tsx --env-file-if-exists=.env scripts/eval.mts",
-    "build:extension": "node scripts/build-extension.mjs"
+    "build:extension": "node scripts/build-extension.mjs",
+    "build:mac-ui": "node mac/ui/build.mjs",
+    "test:mac": "cd mac && cargo test -p deskauto-core"
   },
   "dependencies": {
     "@ai-sdk/amazon-bedrock": "^5.0.151",
@@ -47,6 +49,8 @@
     "@mastra/observability": "1.24.3",
     "@mastra/pg": "^1.38.0",
     "@shadcn/react": "^0.3.1",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "ai": "^7.0.185",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
@@ -78,6 +82,7 @@
   "devDependencies": {
     "@eslint/eslintrc": "^3",
     "@tailwindcss/postcss": "^4",
+    "@tauri-apps/cli": "^2.13.1",
     "@types/dockerode": "^4.0.2",
     "@types/node": "^20",
     "@types/pg": "^8.23.1",

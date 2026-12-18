@@ -1,0 +1,20 @@
+[package]
+name = "deskauto-mac"
+description = "DeskAuto for Mac"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "DeskAuto"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+deskauto-core.workspace = true
+deskauto-macos.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = ["macos-private-api", "tray-icon"] }

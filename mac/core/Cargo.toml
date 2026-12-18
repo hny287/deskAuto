@@ -1,0 +1,18 @@
+[package]
+name = "deskauto-core"
+description = "DeskAuto for Mac: every decision that does not need macOS, behind one seam, with fakes."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+fakes = []
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+rusqlite.workspace = true
+
+[dev-dependencies]
+deskauto-core = { path = ".", features = ["fakes"] }
