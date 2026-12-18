@@ -107,6 +107,7 @@ function Hud() {
       return Math.max(0, n - 1);
     }), 1000); // the on-screen number only; the countdown itself is timed in Rust
     return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- restart only for a new countdown, not on every event
   }, [c?.id]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {

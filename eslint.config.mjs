@@ -17,6 +17,8 @@ const eslintConfig = [
       ".next/**",
       ".next-site/**", // the GitHub Pages build
       "extension/panel/**", // the Chrome extension's built side panel (scripts/build-extension.mjs)
+      "mac/ui/dist/**", // DeskAuto for Mac's built windows (mac/ui/build.mjs)
+      "mac/target/**", // Rust build output
       "out/**",
       "build/**",
       "next-env.d.ts",
