@@ -92,3 +92,24 @@ await listen<{ down: boolean }>('talk', async (e) => {
     await emitTo('bar', 'transcript', { text: '', final: true, error: String(err) });
   }
 });
+
+// the task suite (spec 12; eval/mac-tasks.json): run on the owner's Mac before a release, results in the chat
+await listen<{ ownerAllowsIrreversible: boolean }>('suite', async (e) => {
+  const { runSuite } = await import('../agent/suite');
+  const tasks = (await import('../../../../eval/mac-tasks.json')).default as import('../agent/suite').SuiteTask[];
+  const out = await runSuite(tasks, {
+    ownerAllowsIrreversible: e.payload.ownerAllowsIrreversible,
+    run: async (t) => {
+      const events: { type: string; ok?: boolean; summary?: string }[] = [];
+      const local: MacIo = { ...io, stepSave: async (run, ev, pic) => { events.push(ev as never); await io.stepSave(run, ev, pic); } };
+      const r = await createMacRunner(local).run({ text: t.text, mode: t.id.startsWith('show-me') ? 'show' : 'do', source: 'local' });
+      let checked = false;
+      if (t.check.kind === 'ax' && r.run) {
+        const found = await io.tool(r.run, { name: 'mac_find', args: { query: t.check.query } }).catch(() => null);
+        checked = Boolean(found?.ok && !found.text.startsWith('Nothing matches'));
+      }
+      return { status: r.status, events, checked };
+    },
+  });
+  await emitTo('chat', 'tell', { run: '', message: `Suite: ${out.summary.passed}/${out.summary.ran} passed, ${out.summary.wrongTarget} wrong-target actions. ${JSON.stringify(out.summary.byApp)} (file and script checks are manual: CHECKLIST.md)` });
+});

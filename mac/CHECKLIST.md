@@ -83,3 +83,6 @@ on macOS 14 or later, Apple silicon. Tick each line; note the app and macOS vers
 - [ ] Settings › Check finds a newer release; installing it keeps Accessibility and Screen Recording on.
 - [ ] A release signed with another certificate is refused.
 - [ ] The spec's full checklist (section 12): each AI door, permissions when needed, MCP locally and through a tunnel, import, a task in Notes, Show me, Ask before each step, escalation, esc esc, Secure Input, pause on input, a remote start while locked, offline then reconnect.
+
+## Task 21: the task suite (before every release)
+- [ ] Run the suite (the main view's `suite` event; the chat shows the table): record passed/ran per app and wrong-target actions (must be 0) in the release notes. Irreversible tasks run only with the owner flag, against test accounts.

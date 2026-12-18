@@ -1,0 +1,525 @@
+[
+ {
+  "id": "fixture-search",
+  "app": "FixtureApp",
+  "text": "Search FixtureApp for \"invoices\"",
+  "allow": [
+   "Search"
+  ],
+  "check": {
+   "kind": "ax",
+   "query": "\"invoices\""
+  }
+ },
+ {
+  "id": "fixture-menu",
+  "app": "FixtureApp",
+  "text": "Use the Fixture menu to export a PDF",
+  "allow": [
+   "Fixture",
+   "Export",
+   "PDF"
+  ],
+  "check": {
+   "kind": "script",
+   "query": "EXPORT PDF"
+  }
+ },
+ {
+  "id": "fixture-row",
+  "app": "FixtureApp",
+  "text": "Select Row 12 in FixtureApp",
+  "allow": [
+   "Row 12"
+  ],
+  "check": {
+   "kind": "ax",
+   "query": "Row 12 (selected)"
+  }
+ },
+ {
+  "id": "fixture-popover",
+  "app": "FixtureApp",
+  "text": "Open More and confirm",
+  "allow": [
+   "More",
+   "Confirm"
+  ],
+  "check": {
+   "kind": "script",
+   "query": "CONFIRMED"
+  }
+ },
+ {
+  "id": "fixture-notes",
+  "app": "FixtureApp",
+  "text": "Type two lines into the Notes box: \"first\" and \"second\"",
+  "allow": [
+   "Notes"
+  ],
+  "check": {
+   "kind": "ax",
+   "query": "second"
+  }
+ },
+ {
+  "id": "fixture-send",
+  "app": "FixtureApp",
+  "text": "Press Send in FixtureApp",
+  "allow": [
+   "Send"
+  ],
+  "check": {
+   "kind": "script",
+   "query": "SENT"
+  },
+  "irreversible": true
+ },
+ {
+  "id": "notes-new",
+  "app": "Notes",
+  "text": "Make a new note titled \"Suite test\"",
+  "allow": [
+   "New Note",
+   "Suite test"
+  ],
+  "check": {
+   "kind": "ax",
+   "query": "Suite test"
+  }
+ },
+ {
+  "id": "notes-append",
+  "app": "Notes",
+  "text": "Add the line \"checked by DeskAuto\" to the note \"Suite test\"",
+  "allow": [
+   "Suite test"
+  ],
+  "check": {
+   "kind": "ax",
+   "query": "checked by DeskAuto"
+  }
+ },
+ {
+  "id": "notes-pdf",
+  "app": "Notes",
+  "text": "Export the note \"Suite test\" as a PDF to the Desktop",
+  "allow": [
+   "File",
+   "Export as PDF",
+   "Save",
+   "Desktop"
+  ],
+  "check": {
+   "kind": "file",
+   "query": "~/Desktop/Suite test.pdf"
+  }
+ },
+ {
+  "id": "notes-search",
+  "app": "Notes",
+  "text": "Find the note that mentions \"quarterly\"",
+  "allow": [
+   "Search"
+  ],
+  "check": {
+   "kind": "ax",
+   "query": "quarterly"
+  }
+ },
+ {
+  "id": "textedit-new",
+  "app": "TextEdit",
+  "text": "Make a new TextEdit document with \"hello\" and save it to the Desktop as suite.txt",
+  "allow": [
+   "New",
+   "Save",
+   "suite"
+  ],
+  "check": {
+   "kind": "file",
+   "query": "~/Desktop/suite.txt"
+  }
+ },
+ {
+  "id": "textedit-bold",
+  "app": "TextEdit",
+  "text": "Make the first word of the front TextEdit document bold",
+  "allow": [
+   "Format",
+   "Font",
+   "Bold"
+  ],
+  "check": {
+   "kind": "ax",
+   "query": "bold"
+  }
+ },
+ {
+  "id": "finder-folder",
+  "app": "Finder",
+  "text": "Make a folder \"DeskAuto Suite\" on the Desktop",
+  "allow": [
+   "New Folder",
+   "DeskAuto Suite"
+  ],
+  "check": {
+   "kind": "file",
+   "query": "~/Desktop/DeskAuto Suite"
+  }
+ },
+ {
+  "id": "finder-move",
+  "app": "Finder",
+  "text": "Move suite.txt from the Desktop into the DeskAuto Suite folder",
+  "allow": [
+   "suite.txt",
+   "DeskAuto Suite"
+  ],
+  "check": {
+   "kind": "file",
+   "query": "~/Desktop/DeskAuto Suite/suite.txt"
+  }
+ },
+ {
+  "id": "finder-rename",
+  "app": "Finder",
+  "text": "Rename the DeskAuto Suite folder to \"DeskAuto Suite 2\"",
+  "allow": [
+   "DeskAuto Suite",
+   "Rename"
+  ],
+  "check": {
+   "kind": "file",
+   "query": "~/Desktop/DeskAuto Suite 2"
+  }
+ },
+ {
+  "id": "finder-view",
+  "app": "Finder",
+  "text": "Show the Desktop folder as a list in Finder",
+  "allow": [
+   "as List",
+   "View"
+  ],
+  "check": {
+   "kind": "ax",
+   "query": "as List (selected)"
+  }
+ },
+ {
+  "id": "finder-trash",
+  "app": "Finder",
+  "text": "Move \"DeskAuto Suite 2\" to the Trash",
+  "allow": [
+   "DeskAuto Suite 2",
+   "Move to Trash"
+  ],
+  "check": {
+   "kind": "file",
+   "query": "!~/Desktop/DeskAuto Suite 2"
+  },
+  "irreversible": true
+ },
+ {
+  "id": "safari-open",
+  "app": "Safari",
+  "text": "Open example.com in Safari",
+  "allow": [
+   "Address",
+   "example.com"
+  ],
+  "check": {
+   "kind": "ax",
+   "query": "Example Domain"
+  }
+ },
+ {
+  "id": "safari-tab",
+  "app": "Safari",
+  "text": "Open a new Safari tab with wikipedia.org",
+  "allow": [
+   "New Tab",
+   "Address",
+   "wikipedia"
+  ],
+  "check": {
+   "kind": "ax",
+   "query": "Wikipedia"
+  }
+ },
+ {
+  "id": "safari-find",
+  "app": "Safari",
+  "text": "On the open page, find the word \"domain\"",
+  "allow": [
+   "Find",
+   "domain"
+  ],
+  "check": {
+   "kind": "ax",
+   "query": "domain"
+  }
+ },
+ {
+  "id": "safari-back",
+  "app": "Safari",
+  "text": "Go back to the previous page in Safari",
+  "allow": [
+   "Back"
+  ],
+  "check": {
+   "kind": "ax",
+   "query": "Example Domain"
+  }
+ },
+ {
+  "id": "safari-bookmark",
+  "app": "Safari",
+  "text": "Bookmark the current page",
+  "allow": [
+   "Bookmarks",
+   "Add Bookmark"
+  ],
+  "check": {
+   "kind": "ax",
+   "query": "Added"
+  }
+ },
+ {
+  "id": "chrome-open",
+  "app": "Google Chrome",
+  "text": "Open example.org in Chrome",
+  "allow": [
+   "Address",
+   "example.org"
+  ],
+  "check": {
+   "kind": "ax",
+   "query": "Example Domain"
+  }
+ },
+ {
+  "id": "chrome-search",
+  "app": "Google Chrome",
+  "text": "Search the web for \"DeskAuto\" in Chrome",
+  "allow": [
+   "Address",
+   "Search"
+  ],
+  "check": {
+   "kind": "ax",
+   "query": "DeskAuto"
+  }
+ },
+ {
+  "id": "chrome-tab-close",
+  "app": "Google Chrome",
+  "text": "Close the current Chrome tab",
+  "allow": [
+   "Close Tab"
+  ],
+  "check": {
+   "kind": "ax",
+   "query": "closed"
+  }
+ },
+ {
+  "id": "calendar-event",
+  "app": "Calendar",
+  "text": "Add an event \"Suite check\" tomorrow at 10:00 for 30 minutes",
+  "allow": [
+   "New Event",
+   "Suite check"
+  ],
+  "check": {
+   "kind": "ax",
+   "query": "Suite check"
+  }
+ },
+ {
+  "id": "calendar-today",
+  "app": "Calendar",
+  "text": "Show today in Calendar",
+  "allow": [
+   "Today"
+  ],
+  "check": {
+   "kind": "ax",
+   "query": "Today"
+  }
+ },
+ {
+  "id": "reminders-add",
+  "app": "Reminders",
+  "text": "Add a reminder \"Run the DeskAuto suite\"",
+  "allow": [
+   "New Reminder",
+   "Run the DeskAuto suite"
+  ],
+  "check": {
+   "kind": "ax",
+   "query": "Run the DeskAuto suite"
+  }
+ },
+ {
+  "id": "reminders-done",
+  "app": "Reminders",
+  "text": "Mark \"Run the DeskAuto suite\" as done",
+  "allow": [
+   "Run the DeskAuto suite"
+  ],
+  "check": {
+   "kind": "ax",
+   "query": "completed"
+  }
+ },
+ {
+  "id": "settings-nightshift",
+  "app": "System Settings",
+  "text": "Open the Night Shift settings",
+  "allow": [
+   "Displays",
+   "Night Shift"
+  ],
+  "check": {
+   "kind": "ax",
+   "query": "Night Shift"
+  }
+ },
+ {
+  "id": "settings-dark",
+  "app": "System Settings",
+  "text": "Switch the appearance to Dark",
+  "allow": [
+   "Appearance",
+   "Dark"
+  ],
+  "check": {
+   "kind": "ax",
+   "query": "Dark (selected)"
+  }
+ },
+ {
+  "id": "settings-light",
+  "app": "System Settings",
+  "text": "Switch the appearance back to Light",
+  "allow": [
+   "Appearance",
+   "Light"
+  ],
+  "check": {
+   "kind": "ax",
+   "query": "Light (selected)"
+  }
+ },
+ {
+  "id": "settings-wallpaper",
+  "app": "System Settings",
+  "text": "Open the Wallpaper settings",
+  "allow": [
+   "Wallpaper"
+  ],
+  "check": {
+   "kind": "ax",
+   "query": "Wallpaper"
+  }
+ },
+ {
+  "id": "calculator",
+  "app": "Calculator",
+  "text": "Work out 1234 times 56 in Calculator",
+  "allow": [
+   "1",
+   "2",
+   "3",
+   "4",
+   "×",
+   "5",
+   "6",
+   "="
+  ],
+  "check": {
+   "kind": "ax",
+   "query": "69104"
+  }
+ },
+ {
+  "id": "preview-open",
+  "app": "Preview",
+  "text": "Open \"Suite test.pdf\" from the Desktop in Preview",
+  "allow": [
+   "Open",
+   "Suite test"
+  ],
+  "check": {
+   "kind": "ax",
+   "query": "Suite test.pdf"
+  }
+ },
+ {
+  "id": "mail-draft",
+  "app": "Mail",
+  "text": "Start a new email to suite@example.com with the subject \"DeskAuto suite\"",
+  "allow": [
+   "New Message",
+   "To",
+   "Subject"
+  ],
+  "check": {
+   "kind": "ax",
+   "query": "DeskAuto suite"
+  }
+ },
+ {
+  "id": "mail-send",
+  "app": "Mail",
+  "text": "Send the draft \"DeskAuto suite\"",
+  "allow": [
+   "Send"
+  ],
+  "check": {
+   "kind": "ax",
+   "query": "sent"
+  },
+  "irreversible": true
+ },
+ {
+  "id": "music-pause",
+  "app": "Music",
+  "text": "Pause Music",
+  "allow": [
+   "Pause"
+  ],
+  "check": {
+   "kind": "ax",
+   "query": "Play"
+  }
+ },
+ {
+  "id": "show-me-split",
+  "app": "System Settings",
+  "text": "Show me how to turn on Stage Manager",
+  "allow": [
+   "Desktop & Dock",
+   "Stage Manager"
+  ],
+  "check": {
+   "kind": "ax",
+   "query": "Stage Manager"
+  }
+ },
+ {
+  "id": "show-me-shortcuts",
+  "app": "System Settings",
+  "text": "Show me where keyboard shortcuts are set",
+  "allow": [
+   "Keyboard",
+   "Keyboard Shortcuts"
+  ],
+  "check": {
+   "kind": "ax",
+   "query": "Keyboard Shortcuts"
+  }
+ }
+]
