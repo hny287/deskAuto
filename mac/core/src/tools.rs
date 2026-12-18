@@ -63,7 +63,7 @@ mod dispatch_impl {
     }
 
     #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-    #[serde(tag = "kind", rename_all = "snake_case")]
+    #[serde(tag = "need", rename_all = "snake_case")]
     pub enum Need {
         /// An irreversible action: approve it (countdown, chat, dialog or phone), then call again with `_approval`.
         Approval(ApprovalReq),

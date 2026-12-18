@@ -276,3 +276,15 @@ fn specs_cover_every_tool() {
     }
     assert_eq!(specs.as_object().unwrap().len(), 27);
 }
+
+#[test]
+fn needs_serialize_without_clashing_keys() {
+    let mut t = setup(Mode::Background);
+    let id = t.id("\"Send\"");
+    let r = t.call("mac_click", json!({"id": id}));
+    let j = serde_json::to_value(&r).unwrap();
+    assert_eq!(j["needs"]["need"], "approval");
+    assert_eq!(j["needs"]["kind"], "send");
+    let back: ToolResult = serde_json::from_value(j).expect("round trip");
+    assert!(matches!(back.needs, Some(Need::Approval(_))));
+}
