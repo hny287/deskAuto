@@ -71,3 +71,9 @@ on macOS 14 or later, Apple silicon. Tick each line; note the app and macOS vers
 - [ ] A task's steps appear on the server after it runs; offline tasks upload after reconnecting.
 - [ ] A task started from the phone runs with the overlay; an irreversible step asks on the phone; no answer means no.
 - [ ] With the Mac locked, a phone task is refused with "Your Mac is locked".
+
+## Task 19: MCP and tunnels
+- [ ] Settings › AI apps: turn on, make a token for "Claude Code", run the shown `claude mcp add …`; in Claude Code, "use deskauto to open Calculator" works and shows in History as via Claude Code.
+- [ ] Cloudflare (after `brew install cloudflared`): an https://…trycloudflare.com/mcp address appears; Claude on the web connects as a custom connector with the token.
+- [ ] A wrong token gets 401; Revoke cuts the client off.
+- [ ] An MCP task that would send an email asks (task_status shows it waiting; answer yes/no), never counts down.

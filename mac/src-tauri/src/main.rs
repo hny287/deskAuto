@@ -7,11 +7,13 @@ mod commands;
 mod hotkeys;
 mod keys;
 mod link;
+mod mcp;
 mod overlay;
 mod setup;
 mod sounds;
 mod state;
 mod tray;
+mod tunnel;
 mod voice;
 mod windows;
 
@@ -37,8 +39,13 @@ fn main() {
                 http: reqwest::Client::builder().user_agent(concat!("DeskAuto-Mac/", env!("CARGO_PKG_VERSION"))).build()?,
             });
             app.manage(link::Link::default());
+            app.manage(mcp::Mcp::default());
+            app.manage(tunnel::Tunnel::default());
             windows::main_view(app.handle())?;
             link::start(app.handle());
+            if app.state::<AppState>().store.setting::<bool>("mcp_on").ok().flatten().unwrap_or(false) {
+                let _ = mcp::start(app.handle());
+            }
             tray::build(app.handle())?;
             hotkeys::register(app.handle());
             let welcomed: bool = app.state::<AppState>().store.setting("welcomed").ok().flatten().unwrap_or(false);
@@ -87,6 +94,10 @@ fn main() {
             link::link_status,
             link::link_import,
             link::link_unlink,
+            mcp::mcp_status,
+            mcp::mcp_set,
+            mcp::mcp_token_new,
+            mcp::mcp_token_revoke,
             voice::voice_start,
             voice::voice_stop,
         ])

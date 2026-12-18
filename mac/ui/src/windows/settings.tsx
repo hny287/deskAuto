@@ -197,6 +197,43 @@ function Check() {
   );
 }
 
+function AIApps() {
+  type St = { on: boolean; local: string; tunnel: string | null; clients: { name: string; created: number; last_used: number | null }[]; screenshot: boolean };
+  const [st, setSt] = useState<St | null>(null);
+  const [tunnel, setTunnel] = useSetting<'local' | 'cloudflare' | 'ngrok' | 'tailscale'>('mcp_tunnel', 'local');
+  const [name, setName] = useState('Claude');
+  const [token, setToken] = useState('');
+  const [msg, setMsg] = useState('');
+  const load = () => void invoke<St>('mcp_status').then(setSt);
+  useEffect(() => { load(); const un = listen('tunnel', load); return () => { void un.then((f) => f()); }; }, []);
+  const apply = (on: boolean, t = tunnel, screenshot?: boolean) => void invoke<St>('mcp_set', { on, tunnel: t, screenshot: screenshot ?? null }).then((x) => { setSt(x); setMsg(''); }).catch((e) => setMsg(String(e)));
+  if (!st) return null;
+  const address = st.tunnel ?? st.local;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <Pane>
+        <Row label="Let AI apps use this Mac"><Toggle label="MCP on" on={st.on} onChange={(v) => apply(v)} /><span className="hint">Claude, ChatGPT and other MCP clients can start tasks here. Every task is in History; anything irreversible asks you.</span></Row>
+        <Row label="Reach"><Seg label="Tunnel" value={tunnel} onChange={(t) => { setTunnel(t); if (st.on) apply(true, t); }} options={[['local', 'This Mac only'], ['cloudflare', 'Cloudflare'], ['ngrok', 'ngrok'], ['tailscale', 'Tailscale']]} /></Row>
+        {st.on && <Row label="Address"><code style={{ fontSize: 12, background: 'rgba(255,255,255,.06)', borderRadius: 6, padding: '5px 9px' }}>{address}</code><button onClick={() => void navigator.clipboard.writeText(address)}>Copy</button></Row>}
+        <Row label="Screenshots"><Toggle label="Let AI apps see the screen" on={st.screenshot} onChange={(v) => apply(st.on, tunnel, v)} /><span className="hint">off by default</span></Row>
+        {msg && <Row label=""><span className="hint" role="alert" style={{ color: '#fca5a5' }}>{msg}</span></Row>}
+      </Pane>
+      <Pane>
+        {st.clients.map((c) => <Row key={c.name} label={c.name}><span className="hint">{c.last_used ? `last used ${new Date(c.last_used).toLocaleString()}` : 'not used yet'}</span><button style={{ marginLeft: 'auto', color: '#fca5a5', background: 'transparent' }} onClick={() => void invoke('mcp_token_revoke', { name: c.name }).then(load)}>Revoke</button></Row>)}
+        <Row label="New client"><input className="text" aria-label="Client name" value={name} onChange={(e) => setName(e.target.value)} /><button onClick={() => void invoke<string>('mcp_token_new', { name }).then((t) => { setToken(t); load(); })}>Make a token</button></Row>
+        {token && (
+          <Row label="Its token (shown once)">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: 1 }}>
+              <code style={{ fontSize: 12, wordBreak: 'break-all' }}>{token}</code>
+              <span className="hint">Claude Code: claude mcp add --transport http deskauto {address} --header "Authorization: Bearer {token}"</span>
+            </div>
+          </Row>
+        )}
+      </Pane>
+    </div>
+  );
+}
+
 function Server() {
   const [st, setSt] = useState<{ linked: boolean; url: string | null; connected: boolean }>({ linked: false, url: null, connected: false });
   const [url, setUrl] = useState('');
@@ -224,7 +261,6 @@ function Server() {
   );
 }
 
-const Later = ({ what }: { what: string }) => <Pane><Row label=""><span className="hint">{what}</span></Row></Pane>;
 
 function Settings() {
   const [tab, setTab] = useState<Tab>((location.hash.slice(1) as Tab) || 'general');
@@ -241,7 +277,7 @@ function Settings() {
       <div style={{ flex: 1, overflow: 'auto', padding: '22px 60px' }} role="tabpanel">
         {tab === 'general' && <General />}
         {tab === 'ai' && <AI />}
-        {tab === 'apps' && <Later what="Let Claude and ChatGPT use this Mac: set up here (MCP and a tunnel)." />}
+        {tab === 'apps' && <AIApps />}
         {tab === 'approvals' && <Approvals />}
         {tab === 'voice' && <Voice />}
         {tab === 'shortcuts' && <Shortcuts />}
