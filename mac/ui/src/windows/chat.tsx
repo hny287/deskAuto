@@ -61,7 +61,10 @@ function Chat() {
   }
   async function answer(a: Turn['asks'][number], yes: boolean) {
     if (a.kind === 'confirm') await emitTo('main', 'confirm-answer', { id: a.id, yes });
-    else await invoke('approval_answer', { run: a.run, id: a.id, yes }).catch(() => {});
+    else {
+      const err = await invoke('approval_answer', { run: a.run, id: a.id, yes }).then(() => null, (e: unknown) => String(e));
+      if (err) { patch((t) => ({ ...t, notes: [...t.notes, err] })); return; } // keep the card: it can be answered again
+    }
     patch((t) => ({ ...t, asks: t.asks.map((x) => (x === a ? { ...x, done: true } : x)) }));
   }
   const newChat = () => { history.current = []; setTurns([]); };

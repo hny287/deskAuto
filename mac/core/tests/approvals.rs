@@ -8,7 +8,7 @@ use deskauto_core::rules::IrrevKind;
 use std::time::{Duration, Instant};
 
 fn req(via: Via) -> ApprovalReq {
-    ApprovalReq { id: 0, element: None, summary: "Sending this email".into(), detail: "to Team".into(), kind: IrrevKind::Send, via }
+    ApprovalReq { id: 0, element: None, summary: "Sending this email".into(), detail: "to Team".into(), kind: IrrevKind::Send, via, bound: String::new() }
 }
 
 #[test]

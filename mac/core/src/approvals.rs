@@ -32,6 +32,9 @@ pub struct ApprovalReq {
     pub detail: String,
     pub kind: IrrevKind,
     pub via: Via,
+    /// The exact action and the window it was asked on: a later "yes" applies only if these are unchanged.
+    #[serde(default)]
+    pub bound: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

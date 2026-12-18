@@ -35,6 +35,10 @@ export interface MacIo {
   notesSet(md: string): Promise<void>;
   setting<T>(k: string): Promise<T | null>;
   overlay(e: OverlayEvent): Promise<void>;
+  /** Stop the running tool in Rust too (between steps, and any wait). */
+  stop?(run: string): Promise<void>;
+  /** Resume after the person took over. */
+  resume?(run: string): Promise<void>;
 }
 
 /** A fetch whose response body streams from Rust over a Channel (raw chunks, then {end} or {error}). */
@@ -83,5 +87,7 @@ export async function tauriIo(ui: { confirm: MacIo['confirm']; tell: MacIo['tell
     notesSet: (md) => invoke('notes_set', { md }),
     setting: (k) => invoke('setting_get', { k }),
     overlay: (event) => invoke('overlay', { event }),
+    stop: (run) => invoke('run_stop', { run }),
+    resume: (run) => invoke('run_input', { run, resume: true }),
   };
 }

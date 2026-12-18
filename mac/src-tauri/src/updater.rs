@@ -26,11 +26,33 @@ pub async fn update_check(state: State<'_, AppState>) -> Result<Value, String> {
     Ok(json!({ "current": env!("CARGO_PKG_VERSION"), "latest": tag.trim_start_matches("mac-v"), "newer": newer(tag, env!("CARGO_PKG_VERSION")), "notes": r["body"] }))
 }
 
-/// The signing authority of an app bundle ("Authority=…" lines from codesign).
-fn authority(path: &std::path::Path) -> Option<String> {
-    let out = Command::new("/usr/bin/codesign").args(["-dvv"]).arg(path).output().ok()?;
-    let text = String::from_utf8_lossy(&out.stderr).to_string();
-    text.lines().find(|l| l.starts_with("Authority=")).map(String::from)
+/// The SHA-1 of the leaf certificate this app is signed with (codesign --extract-certificates), to pin updates to it.
+fn leaf_hash(app: &std::path::Path) -> Option<String> {
+    let dir = std::env::temp_dir().join(format!("deskauto-certs-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).ok()?;
+    let prefix = dir.join("c");
+    Command::new("/usr/bin/codesign").arg("-d").arg(format!("--extract-certificates={}", prefix.display())).arg(app).output().ok()?;
+    let der = std::fs::read(dir.join("c0")).ok()?;
+    let _ = std::fs::remove_dir_all(&dir);
+    let out = Command::new("/usr/bin/openssl").args(["dgst", "-sha1", "-hex"]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().ok().and_then(|mut c| {
+        use std::io::Write;
+        c.stdin.take()?.write_all(&der).ok()?;
+        c.wait_with_output().ok()
+    })?;
+    String::from_utf8_lossy(&out.stdout).split('=').nth(1).map(|h| h.trim().to_uppercase()).filter(|h| h.len() == 40)
+}
+
+/// The new bundle's signature is valid, intact, and made with exactly this app's certificate (not just its name).
+fn same_signer(current: &std::path::Path, new_app: &std::path::Path) -> Result<(), String> {
+    let pin = leaf_hash(current).ok_or("This copy of DeskAuto is not signed, so it cannot check updates: download the new version instead.")?;
+    let ok = Command::new("/usr/bin/codesign")
+        .args(["--verify", "--deep", "--strict"])
+        .arg(format!("-R=certificate leaf = H\"{pin}\""))
+        .arg(new_app)
+        .status()
+        .map_err(|e| e.to_string())?
+        .success();
+    if ok { Ok(()) } else { Err("The update is not signed with DeskAuto's certificate: not installed.".into()) }
 }
 
 #[tauri::command]
@@ -54,10 +76,7 @@ pub async fn update_install(app: AppHandle, state: State<'_, AppState>) -> Resul
         return Err("Could not unpack the update.".into());
     }
     let current = std::env::current_exe().map_err(|e| e.to_string())?.ancestors().nth(3).ok_or("Cannot find DeskAuto.app")?.to_path_buf();
-    let (mine, theirs) = (authority(&current), authority(&new_app));
-    if mine.is_none() || mine != theirs {
-        return Err("The update is not signed with DeskAuto's certificate: not installed.".into());
-    }
+    same_signer(&current, &new_app)?;
     let _ = Command::new("/usr/bin/xattr").args(["-dr", "com.apple.quarantine"]).arg(&new_app).status();
     let old = dir.join("DeskAuto-old.app");
     std::fs::rename(&current, &old).map_err(|e| format!("Could not replace the app: {e}"))?;

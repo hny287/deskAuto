@@ -59,6 +59,10 @@ await listen<RunRequest>('ask', async (e) => {
     await emitTo('chat', 'tell', { run: '', message: 'DeskAuto is paused for an hour (from the menu bar).' });
     return;
   }
+  if (runner.busy && runner.current && /^(continue|go on|resume|carry on)\.?$/i.test(e.payload.text.trim())) {
+    await io.resume?.(runner.current);
+    return;
+  }
   if (runner.busy) {
     await emitTo('chat', 'tell', { run: '', message: 'DeskAuto is already working on something: stop it first (esc esc).' });
     return;

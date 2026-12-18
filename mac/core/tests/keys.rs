@@ -28,3 +28,9 @@ fn no_getter_in_command_list() {
     assert!(COMMANDS.contains(&"key_set") && COMMANDS.contains(&"key_has"));
     assert!(!COMMANDS.iter().any(|c| c.contains("key_get") || c.contains("get_key")), "the web view can never read a key");
 }
+#[test]
+fn userinfo_and_backslash_tricks_refused() {
+    assert!(inject("anthropic", "https://evil.com\\@api.anthropic.com/v1/messages", None).is_err());
+    assert!(inject("anthropic", "https://user@api.anthropic.com/v1/messages", None).is_err());
+    assert!(inject("anthropic", "https://evil.com@api.anthropic.com/v1/messages", None).is_err());
+}

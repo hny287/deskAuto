@@ -10,6 +10,7 @@ use deskauto_core::store::{now_ms, HistoryQuery, NewSession, SessionFull, Sessio
 use deskauto_core::tools::{cache_find as core_cache_find, cache_learn as core_cache_learn, dispatch, tool_specs as specs, OverlayEvent, Session, ToolCall, ToolResult};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State, Window};
@@ -22,17 +23,24 @@ pub fn tool_specs() -> Value {
 #[tauri::command]
 pub async fn tool(state: State<'_, AppState>, run: String, call: ToolCall) -> Result<ToolResult, String> {
     let r = state.run(&run)?;
-    if r.lock().unwrap().paused {
+    let (input, paused, reread) = {
+        let g = r.lock().unwrap();
+        (g.input.clone(), g.paused.clone(), g.reread.clone())
+    };
+    if paused.load(Ordering::SeqCst) {
         return Err("Paused: you took over. Say continue when you're ready.".into());
     }
     let (p, store) = (state.platform.clone(), state.store.clone());
     tauri::async_runtime::spawn_blocking(move || {
         let mut g = r.lock().unwrap();
+        if reread.swap(false, Ordering::SeqCst) {
+            g.session.invalidate(); // the person changed the screen: read it again
+        }
         let mode = g.session.ctx.mode;
-        g.input.set_mode(mode);
-        g.input.posting(std::time::Instant::now() + Duration::from_secs(10));
+        input.lock().unwrap().set_mode(mode);
+        input.lock().unwrap().posting(std::time::Instant::now() + Duration::from_secs(60));
         let out = dispatch(p.as_ref(), &store, &mut g.session, &call, Duration::from_secs(10));
-        g.input.posting(std::time::Instant::now());
+        input.lock().unwrap().posting(std::time::Instant::now());
         out
     })
     .await
@@ -88,26 +96,35 @@ pub fn run_begin(app: AppHandle, state: State<'_, AppState>, meta: RunMeta) -> R
     let id = store
         .session_new(&NewSession { text: meta.text.clone(), app: app_name.clone(), source: meta.source.clone(), client: meta.client.clone(), mode: meta.mode.clone(), started: now_ms() })
         .map_err(|e| e.to_string())?;
+    let input = Arc::new(Mutex::new(InputGuard::new(mode, win.proc.pid)));
+    let (stop, last_input) = (session.stop.clone(), session.last_input.clone());
+    state.stops.lock().unwrap().insert(id.clone(), stop.clone());
+    let paused = Arc::new(AtomicBool::new(false));
+    let reread = Arc::new(AtomicBool::new(false));
     let run = Arc::new(Mutex::new(Run {
         session,
-        input: InputGuard::new(mode, win.proc.pid),
+        input: input.clone(),
+        paused: paused.clone(),
+        reread: reread.clone(),
         tap: None,
         activity: Some(crate::activity::Activity::begin("DeskAuto is working on a task")),
-        paused: false,
     }));
-    // the user can always take over: their input pauses (or with esc esc stops) the run
-    let (weak, rid, handle) = (Arc::downgrade(&run), id.clone(), app.clone());
+    // the person can always take over: their input pauses (or with esc esc stops) the run, without waiting for a tool
+    let (rid, handle) = (id.clone(), app.clone());
     let tap = deskauto_macos::tap::start(move |ev| {
-        let Some(r) = weak.upgrade() else { return };
-        let signal = {
-            let mut g = r.lock().unwrap();
-            let s = g.input.feed(ev, std::time::Instant::now());
-            if s == InputSignal::Pause && !g.paused {
-                g.paused = true;
-                g.session.invalidate();
+        let mine = matches!(ev, deskauto_core::input::UserInput::Move { tagged: true, .. } | deskauto_core::input::UserInput::Key { tagged: true, .. } | deskauto_core::input::UserInput::Click { tagged: true, .. });
+        if !mine {
+            *last_input.lock().unwrap() = std::time::Instant::now();
+        }
+        let signal = input.lock().unwrap().feed(ev, std::time::Instant::now());
+        match signal {
+            InputSignal::Pause if !paused.swap(true, Ordering::SeqCst) => {
+                stop.store(true, Ordering::SeqCst);
+                reread.store(true, Ordering::SeqCst);
             }
-            s
-        };
+            InputSignal::Stop => stop.store(true, Ordering::SeqCst),
+            _ => {}
+        }
         if signal != InputSignal::None {
             let _ = handle.emit_to("main", "run-input", serde_json::json!({"run": rid, "signal": if signal == InputSignal::Stop { "stop" } else { "pause" }}));
         }
@@ -123,12 +140,28 @@ pub fn run_begin(app: AppHandle, state: State<'_, AppState>, meta: RunMeta) -> R
 #[tauri::command]
 pub fn run_input(state: State<'_, AppState>, run: String, resume: bool) -> Result<(), String> {
     let r = state.run(&run)?;
-    r.lock().unwrap().paused = !resume;
+    let (paused, stop) = {
+        let g = r.try_lock().map_err(|_| "Busy; try again.".to_string())?;
+        (g.paused.clone(), g.session.stop.clone())
+    };
+    paused.store(!resume, Ordering::SeqCst);
+    if resume {
+        stop.store(false, Ordering::SeqCst);
+    }
     Ok(())
 }
 
+/// Stop the run now: the running tool stops between steps, waits end, and the loop is told.
 #[tauri::command]
-pub fn run_end(app: AppHandle, state: State<'_, AppState>, run: String, outcome: String) -> Result<(), String> {
+pub fn run_stop(state: State<'_, AppState>, run: String) {
+    if let Some(s) = state.stops.lock().unwrap().get(&run) {
+        s.store(true, Ordering::SeqCst);
+    }
+}
+
+#[tauri::command]
+pub async fn run_end(app: AppHandle, state: State<'_, AppState>, run: String, outcome: String) -> Result<(), String> {
+    state.stops.lock().unwrap().remove(&run);
     if let Some(r) = state.runs.lock().unwrap().remove(&run) {
         let mut g = r.lock().unwrap();
         if let Some(t) = g.tap.take() {
@@ -156,7 +189,7 @@ pub fn step_save(state: State<'_, AppState>, run: String, event: Value, picture_
 /// The only way the loop waits: in Rust, so WebKit's timer throttling cannot slow a run.
 #[tauri::command]
 pub async fn wait_ms(ms: u64) {
-    tokio::time::sleep(Duration::from_millis(ms.min(60_000))).await;
+    tokio::time::sleep(Duration::from_millis(ms.min(3_600_000))).await;
 }
 
 #[tauri::command]
@@ -176,7 +209,13 @@ pub async fn approval_wait(app: AppHandle, state: State<'_, AppState>, run: Stri
             crate::link::send(&app, serde_json::json!({"type": "approval", "id": id, "summary": req.summary, "detail": req.detail}));
         }
     }
+    let stop = r.lock().unwrap().session.stop.clone();
     loop {
+        if stop.load(Ordering::SeqCst) || state.run(&run).is_err() {
+            r.lock().unwrap().session.approvals.finish(id);
+            crate::overlay::emit(&app, &OverlayEvent::Clear);
+            return Ok(Outcome::Cancelled);
+        }
         let out = r.lock().unwrap().session.approvals.poll(id, state.platform.now());
         if let Some(o) = out {
             if o != Outcome::Approved {
@@ -193,7 +232,7 @@ pub async fn approval_wait(app: AppHandle, state: State<'_, AppState>, run: Stri
 }
 
 #[tauri::command]
-pub fn approval_answer(window: Window, state: State<'_, AppState>, run: String, id: u64, yes: bool) -> Result<(), String> {
+pub async fn approval_answer(window: Window, state: State<'_, AppState>, run: String, id: u64, yes: bool) -> Result<(), String> {
     let label = window.label();
     let source = if label == "chat" {
         Source::Chat
@@ -203,11 +242,12 @@ pub fn approval_answer(window: Window, state: State<'_, AppState>, run: String, 
         return Err("Only you can approve this, on screen or in the chat.".into());
     };
     let r = state.run(&run)?;
-    let mut g = r.lock().unwrap();
-    if yes && g.input.approvals_blocked(std::time::Instant::now()) {
+    let input = r.lock().unwrap().input.clone();
+    if yes && input.lock().unwrap().approvals_blocked(std::time::Instant::now()) {
         return Err("DeskAuto is acting right now; approve again in a moment.".into());
     }
-    g.session.approvals.answer(id, yes, source)
+    let res = r.lock().unwrap().session.approvals.answer(id, yes, source);
+    res
 }
 
 #[tauri::command]
@@ -240,13 +280,13 @@ pub fn memory_search(state: State<'_, AppState>, q: String) -> Result<Vec<deskau
     state.store.memory_search(&q, 12)
 }
 #[tauri::command]
-pub fn cache_find(state: State<'_, AppState>, run: String, wording: String) -> Result<Option<u64>, String> {
+pub async fn cache_find(state: State<'_, AppState>, run: String, wording: String) -> Result<Option<u64>, String> {
     let r = state.run(&run)?;
     let mut g = r.lock().unwrap();
     Ok(core_cache_find(state.platform.as_ref(), &state.store, &mut g.session, &wording)?.map(|i| i.0))
 }
 #[tauri::command]
-pub fn cache_learn(state: State<'_, AppState>, run: String, wording: String, id: u64) -> Result<(), String> {
+pub async fn cache_learn(state: State<'_, AppState>, run: String, wording: String, id: u64) -> Result<(), String> {
     let r = state.run(&run)?;
     let mut g = r.lock().unwrap();
     core_cache_learn(state.platform.as_ref(), &state.store, &mut g.session, &wording, ElementId(id))

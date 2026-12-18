@@ -163,3 +163,53 @@ describe('the Mac agent loop', () => {
     expect(JSON.stringify(m.prompts)).not.toMatch(/sk-ant|added-by-deskauto|api[_-]?key/i);
   });
 });
+
+describe('review fixes in the loop', () => {
+  it('escalation inside a plan resumes at the step that needed it (earlier steps are not repeated)', async () => {
+    const m = scripted([[call('c1', 'mac_do', { steps: [{ tool: 'mac_type', args: { id: 5, text: 'hi' } }, { tool: 'mac_click', args: { id: 3 } }] }), finish('tool-calls')], [...say('ok'), finish('stop')]]);
+    const { io, log } = fakeIo((c) => read(c) ?? (c.name === 'mac_do' && !(c.args.steps as { args: Record<string, unknown> }[])[0].args._drive
+      ? { ...ok('1. Typed\nStopped at step 2.'), ok: false, needs: { need: 'escalate', app: 'Notes' }, data: { done: 1, stopped_at: 1 } }
+      : ok('1. Clicked', { change: '1 item changed' })));
+    await createMacRunner(io, { model: () => m.model }).run({ ...base, text: 'x' });
+    const dos = log.tools.filter((t) => t.name === 'mac_do');
+    expect(dos).toHaveLength(2);
+    const again = dos[1].args.steps as { tool: string; args: Record<string, unknown> }[];
+    expect(again.map((s) => s.tool)).toEqual(['mac_click']);
+    expect(again[0].args._drive).toBe(true);
+  });
+  it('a paused Mac makes the step wait, then carry on', async () => {
+    const m = scripted([[call('c1', 'mac_click', { id: 3 }), finish('tool-calls')], [...say('ok'), finish('stop')]]);
+    let first = true;
+    const { io } = fakeIo((c) => read(c) ?? ok('Clicked', { change: '1 item changed' }), { waitMs: (ms) => (ms > 1000 ? new Promise(() => {}) : Promise.resolve()) });
+    const tool = io.tool;
+    io.tool = async (r, c) => { if (c.name === 'mac_click' && first) { first = false; throw new Error('Paused: you took over.'); } return tool(r, c); };
+    const r = await createMacRunner(io, { model: () => m.model }).run({ ...base, text: 'x' });
+    expect(r.status).toBe('done');
+    expect(JSON.stringify(m.prompts[1])).toContain('Clicked');
+  });
+  it('stop ends a run that is waiting for an approval', async () => {
+    const m = scripted([[call('c1', 'mac_click', { id: 4 }), finish('tool-calls')]]);
+    const stopped: string[] = [];
+    const { io, log } = fakeIo((c) => read(c) ?? { ...ok('needs approval'), ok: false, needs: { need: 'approval', id: 9, element: 4, summary: 's', detail: 'd', kind: 'send', via: {} } }, { approvalWait: () => new Promise(() => {}), stop: async (r) => { stopped.push(r); } });
+    const runner = createMacRunner(io, { model: () => m.model });
+    const p = runner.run({ ...base, text: 'send' });
+    await new Promise((r) => setTimeout(r, 30));
+    runner.stop();
+    const r = await p;
+    expect(r.status).toBe('stopped');
+    expect(log.ended).toBe('stopped');
+    expect(stopped).toEqual(['r1']);
+  });
+  it('more than three OKs in a row are fine (ask before each step)', async () => {
+    const m = scripted([[call('c1', 'mac_do', { steps: [1, 2, 3, 4, 5].map((i) => ({ tool: 'mac_click', args: { id: i } })) }), finish('tool-calls')], [...say('ok'), finish('stop')]]);
+    const { io, log } = fakeIo((c) => {
+      if (c.name !== 'mac_do') return read(c) ?? ok('x');
+      const steps = c.args.steps as { args: Record<string, unknown> }[];
+      const done = 5 - steps.length;
+      return steps[0].args._confirmed && steps.length === 1 ? ok('5. Clicked', { change: '1 item changed' }) : { ...ok('wait'), ok: false, needs: { need: 'confirm', what: `Click ${done + 1}` }, data: { done, stopped_at: steps[0].args._confirmed ? 1 : 0 } };
+    });
+    const r = await createMacRunner(io, { model: () => m.model }).run({ ...base, text: 'x', mode: 'confirm' });
+    expect(log.confirms.length).toBeGreaterThanOrEqual(5);
+    expect(r.status).toBe('done');
+  });
+});

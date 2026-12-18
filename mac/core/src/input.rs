@@ -82,9 +82,9 @@ impl InputGuard {
         }
     }
 
-    /// We are posting events until `until`.
+    /// We are posting events until `until` (set again with the real end when the tool finishes).
     pub fn posting(&mut self, until: Instant) {
-        self.posting_until = Some(self.posting_until.map_or(until, |u| u.max(until)));
+        self.posting_until = Some(until);
     }
 
     pub fn approvals_blocked(&self, at: Instant) -> bool {

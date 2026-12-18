@@ -288,3 +288,45 @@ fn needs_serialize_without_clashing_keys() {
     let back: ToolResult = serde_json::from_value(j).expect("round trip");
     assert!(matches!(back.needs, Some(Need::Approval(_))));
 }
+
+#[test]
+fn stop_flag_stops_a_plan_between_steps() {
+    let mut t = setup(Mode::Background);
+    let export = t.id("\"Export\"");
+    t.s.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    let r = t.call("mac_do", json!({"steps": [{"tool": "mac_click", "args": {"id": export}}]}));
+    assert!(!r.ok && r.text.contains("Stopped"), "{}", r.text);
+    assert!(!t.p.log().iter().any(|l| matches!(l, Logged::Perform(..))));
+}
+
+#[test]
+fn window_arg_cannot_reach_a_blocked_app() {
+    let mut t = setup(Mode::Background);
+    t.s.blocked = deskauto_core::guard::BlockedApps::with(&["com.apple.Notes"]);
+    t.s.ctx.target_window = WindowId(99); // working elsewhere; Notes (window 7) is blocked
+    let r = t.call("mac_read", json!({"window": 7}));
+    assert!(!r.ok && r.text.contains("blocked"), "{}", r.text);
+}
+
+#[test]
+fn idle_local_task_gets_no_countdown() {
+    let mut t = setup(Mode::Background);
+    *t.s.last_input.lock().unwrap() = std::time::Instant::now() - Duration::from_secs(180);
+    let id = t.id("\"Send\"");
+    let r = t.call("mac_click", json!({"id": id}));
+    let Some(Need::Approval(req)) = r.needs else { panic!("{r:?}") };
+    assert!(!matches!(req.via, deskauto_core::approvals::Via::Countdown { .. }), "nobody at the Mac: {:?}", req.via);
+}
+
+#[test]
+fn late_keys_approval_refused_after_the_window_changed() {
+    let mut t = setup(Mode::Drive);
+    t.call("mac_read", json!({"full": true}));
+    let mut send = |t: &mut T, a: Option<u64>| t.call("mac_keys", match a { Some(i) => json!({"keys": "cmd+return", "_approval": i}), None => json!({"keys": "cmd+return"}) });
+    let r = send(&mut t, None);
+    let Some(Need::Approval(req)) = r.needs else { panic!("{r:?}") };
+    t.s.approvals.answer(req.id, true, Source::Chat).unwrap();
+    t.p.show(W, 1); // the window changed before the answer was used (a sheet opened)
+    let r = send(&mut t, Some(req.id));
+    assert!(matches!(r.needs, Some(Need::Approval(_))), "asked again, not sent: {r:?}");
+}

@@ -79,9 +79,11 @@ pub fn is_system_shortcut(keys: &str) -> bool {
     SYSTEM_SHORTCUTS.iter().any(|s| parse_keys(s) == k)
 }
 
-fn target(p: &dyn Platform, ctx: &RunCtx) -> Result<(WindowInfo, Option<AppInfo>), String> {
+fn target(p: &dyn Platform, ctx: &RunCtx, call: &ToolCall) -> Result<(WindowInfo, Option<AppInfo>), String> {
     let ws = p.windows().map_err(|e| e.to_string())?;
-    let w = ws.into_iter().find(|w| w.id == ctx.target_window).ok_or("the window DeskAuto was working in is gone")?;
+    // the window the call actually uses: its `window` argument, else the one DeskAuto is working in
+    let id = call.args.get("window").and_then(|w| w.as_u64()).map(|w| WindowId(w as u32)).unwrap_or(ctx.target_window);
+    let w = ws.into_iter().find(|w| w.id == id).ok_or("the window DeskAuto was working in is gone")?;
     let app = p.apps().map_err(|e| e.to_string())?.into_iter().find(|a| a.proc.pid == w.proc.pid);
     Ok((w, app))
 }
@@ -108,7 +110,7 @@ pub fn guard(p: &dyn Platform, ctx: &RunCtx, call: &ToolCall, blocked: &BlockedA
     if matches!(name, "mac_apps" | "mac_clear" | "mac_open") {
         return Ok(());
     }
-    let (w, app) = target(p, ctx)?;
+    let (w, app) = target(p, ctx, call)?;
     if w.proc.pid == p.own_pid() {
         return Err("DeskAuto never reads or acts on its own windows.".into());
     }

@@ -35,9 +35,10 @@ fn main() {
                 platform: Arc::new(deskauto_macos::MacPlatform::new()),
                 store: Arc::new(store),
                 runs: Mutex::new(HashMap::new()),
+                stops: Mutex::new(HashMap::new()),
                 fetches: Arc::new(Mutex::new(HashMap::new())),
                 next_fetch: Mutex::new(0),
-                http: reqwest::Client::builder().user_agent(concat!("DeskAuto-Mac/", env!("CARGO_PKG_VERSION"))).build()?,
+                http: reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).user_agent(concat!("DeskAuto-Mac/", env!("CARGO_PKG_VERSION"))).build()?,
             });
             app.manage(link::Link::default());
             app.manage(mcp::Mcp::default());
@@ -61,6 +62,7 @@ fn main() {
             commands::run_begin,
             commands::run_end,
             commands::run_input,
+            commands::run_stop,
             commands::step_save,
             commands::wait_ms,
             commands::approval_wait,

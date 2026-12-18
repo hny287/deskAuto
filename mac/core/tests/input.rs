@@ -87,3 +87,11 @@ fn approvals_blocked_during_posting_plus_300ms() {
     assert!(g.approvals_blocked(ms(t, 399)));
     assert!(!g.approvals_blocked(ms(t, 400)));
 }
+#[test]
+fn posting_window_can_shorten_when_the_tool_ends() {
+    let mut g = InputGuard::new(Mode::Drive, TARGET);
+    let t = Instant::now();
+    g.posting(ms(t, 10_000));
+    g.posting(t);
+    assert!(!g.approvals_blocked(ms(t, 400)), "the person can approve right after the tool ends");
+}

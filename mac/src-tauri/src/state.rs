@@ -10,16 +10,21 @@ use std::sync::{Arc, Mutex};
 
 pub struct Run {
     pub session: Session,
-    pub input: InputGuard,
+    /// The person's input, the pause flag and the stop flag live outside the session's lock: the input tap, Stop and
+    /// approvals never wait for a tool that is running.
+    pub input: Arc<Mutex<InputGuard>>,
+    pub paused: Arc<std::sync::atomic::AtomicBool>,
+    pub reread: Arc<std::sync::atomic::AtomicBool>,
     pub tap: Option<deskauto_macos::tap::TapHandle>,
     pub activity: Option<crate::activity::Activity>,
-    pub paused: bool,
 }
 
 pub struct AppState {
     pub platform: Arc<MacPlatform>,
     pub store: Arc<Store>,
     pub runs: Mutex<HashMap<String, Arc<Mutex<Run>>>>,
+    /// Each run's stop flag, reachable without the run's lock (Stop while a tool is running).
+    pub stops: Mutex<HashMap<String, Arc<std::sync::atomic::AtomicBool>>>,
     pub fetches: Arc<Mutex<HashMap<u64, tokio::sync::oneshot::Sender<()>>>>,
     pub next_fetch: Mutex<u64>,
     pub http: reqwest::Client,

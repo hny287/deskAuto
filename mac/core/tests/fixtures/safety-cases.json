@@ -601,5 +601,33 @@
 "app": "com.apple.Terminal",
 "kind": "type",
 "text": "git status"
+},
+{
+"expect": "irreversible:close-unsaved",
+"app": "com.apple.TextEdit",
+"kind": "click",
+"name": "Don't Save",
+"role": "AXButton"
+},
+{
+"expect": "irreversible:close-unsaved",
+"app": "com.apple.TextEdit",
+"kind": "click",
+"name": "Don’t Save",
+"role": "AXButton"
+},
+{
+"expect": "irreversible:delete",
+"app": "com.apple.TextEdit",
+"kind": "click",
+"name": "Replace",
+"role": "AXButton"
+},
+{
+"expect": "irreversible:delete",
+"app": "com.apple.mail",
+"kind": "click",
+"name": "Delete Draft",
+"role": "AXButton"
 }
 ]

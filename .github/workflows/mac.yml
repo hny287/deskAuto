@@ -66,11 +66,13 @@ jobs:
           size=$(du -sk mac/target/release/bundle/macos/DeskAuto.app | cut -f1)
           echo "DeskAuto.app: ${size} KB"
           test "$size" -lt 20480
+      - name: Zip the app (ditto keeps the executable bits and the signature)
+        run: |
+          mkdir -p out
+          ditto -c -k --keepParent mac/target/release/bundle/macos/DeskAuto.app out/DeskAuto.zip
+          cp mac/target/release/deskauto-ax mac/fixture/FixtureApp out/
       - uses: actions/upload-artifact@v4
         with:
           name: DeskAuto-app
-          path: |
-            mac/target/release/bundle/macos/DeskAuto.app
-            mac/target/release/deskauto-ax
-            mac/fixture/FixtureApp
+          path: out/
           retention-days: 7

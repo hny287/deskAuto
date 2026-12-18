@@ -20,6 +20,7 @@
     "allow-run-begin",
     "allow-run-end",
     "allow-run-input",
+    "allow-run-stop",
     "allow-step-save",
     "allow-wait-ms",
     "allow-provider-fetch",

@@ -34,12 +34,14 @@ function deciderFor(setup: Setup | null, io: MacIo): Decider {
 
 export function createMacRunner(io: MacIo, opts: { model?: (m?: ModelChoice) => LanguageModel; decider?: () => Decider } = {}) {
   let ac: AbortController | null = null;
+  let current: string | null = null;
   let lastInstant: Call[] | undefined;
   const escalated = new Set<string>();
 
   async function run(req: RunRequest): Promise<RunOutcome> {
     const info = await io.runBegin({ text: req.text, mode: req.mode, source: req.source, client: req.client ?? null });
     const run = info.run;
+    current = run;
     const t0 = Date.now();
     let n = 0;
     let status: RunStatus = 'done';
@@ -52,38 +54,53 @@ export function createMacRunner(io: MacIo, opts: { model?: (m?: ModelChoice) => 
     const save = (e: Record<string, unknown>, pic?: string) => io.stepSave(run, e, pic).catch(() => {});
     const card = (text: string) => io.overlay({ type: 'card', text, n: ++n, t0_ms: t0 }).catch(() => {});
 
-    /** One tool call, resolving what it needs: an approval, escalation to Drive, or something only the person can do. */
+    const aborted = new Promise<'cancelled'>((res) => controller.signal.addEventListener('abort', () => res('cancelled'), { once: true }));
+    const halt = () => { if (controller.signal.aborted) throw new DOMException('Stopped.', 'AbortError'); };
+
+    /**
+     * One tool call, resolving what it needs: an approval, an OK (ask before each step), escalation to Drive, or
+     * something only the person can do. A plan that stopped part-way resumes at that step, never repeating earlier ones.
+     */
     async function callTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
-      for (let i = 0; i < 4; i++) {
-        if (controller.signal.aborted) throw new DOMException('Stopped.', 'AbortError');
-        const r = await io.tool(run, { name, args });
-        if (controller.signal.aborted) throw new DOMException('Stopped.', 'AbortError');
+      let escalations = 0;
+      for (let round = 0; round < 200; round++) {
+        halt();
+        let r: ToolResult;
+        try {
+          r = await io.tool(run, { name, args });
+        } catch (e) {
+          // the person took over: wait (in Rust) until they say continue, then carry on with the same step
+          if (/^Paused/.test(e instanceof Error ? e.message : String(e))) { await Promise.race([io.waitMs(500), aborted]); continue; }
+          throw e;
+        }
+        halt();
         const need = r.needs;
         if (!need) return r;
-        if (need.need === 'approval') {
-          const o = await io.approvalWait(run, need.id);
-          if (o !== 'approved') return fail(`Not done: ${o === 'cancelled' ? 'you cancelled it' : 'no answer came, so it was not done'}. (${need.summary})`);
+        const resume = (key: '_approval' | '_drive' | '_confirmed', value: unknown) => {
           if (name === 'mac_do' && r.data && typeof r.data.stopped_at === 'number') {
             const steps = (args.steps as PlanStep[]).slice(r.data.stopped_at);
-            steps[0] = { ...steps[0], args: { ...(steps[0].args ?? {}), _approval: need.id } };
+            steps[0] = { ...steps[0], args: { ...(steps[0].args ?? {}), [key]: value } };
             args = { ...args, steps };
-          } else args = { ...args, _approval: need.id };
+          } else args = { ...args, [key]: value };
+        };
+        if (need.need === 'approval') {
+          const o = await Promise.race([io.approvalWait(run, need.id), aborted]);
+          halt();
+          if (o !== 'approved') return fail(`Not done: ${o === 'cancelled' ? 'you cancelled it' : 'no answer came, so it was not done'}. (${need.summary})`);
+          resume('_approval', need.id);
           continue;
         }
         if (need.need === 'confirm') {
-          if (!(await io.confirm(run, `${need.what}?`))) return fail(`You said no to: ${need.what}. Not done.`);
-          if (name === 'mac_do' && r.data && typeof r.data.stopped_at === 'number') {
-            const steps = (args.steps as PlanStep[]).slice(r.data.stopped_at);
-            steps[0] = { ...steps[0], args: { ...(steps[0].args ?? {}), _confirmed: true } };
-            args = { ...args, steps };
-          } else args = { ...args, _confirmed: true };
+          if (!(await Promise.race([io.confirm(run, `${need.what}?`), aborted.then(() => false)]))) { halt(); return fail(`You said no to: ${need.what}. Not done.`); }
+          resume('_confirmed', true);
           continue;
         }
         if (need.need === 'escalate') {
+          if (++escalations > 2) return fail(`${r.text} It still did nothing after taking over; stopped this step.`);
           const yes = escalated.has(need.app) || (await io.confirm(run, `Let DeskAuto bring ${need.app} forward?`));
           if (!yes) return fail(`${r.text} You chose to keep ${need.app} in the background, so this step was not done.`);
-          escalated.add(need.app);
-          args = { ...args, _drive: true };
+          if (req.source === 'local') escalated.add(need.app);
+          resume('_drive', true);
           continue;
         }
         await io.tell(run, need.message);
@@ -215,7 +232,7 @@ export function createMacRunner(io: MacIo, opts: { model?: (m?: ModelChoice) => 
       summary = status === 'error' ? (e instanceof Error ? e.message : String(e)) : summary;
       if (status === 'error') await save({ type: 'error', message: summary });
     } finally {
-      if (ac === controller) ac = null;
+      if (ac === controller) { ac = null; current = null; }
       await io.runEnd(run, status).catch(() => {});
     }
     return { status, summary, messages, run };
@@ -224,7 +241,12 @@ export function createMacRunner(io: MacIo, opts: { model?: (m?: ModelChoice) => 
   return {
     run,
     /** Stop the run in progress (esc esc, Stop, or a remote stop). */
-    stop() { ac?.abort(); },
+    stop() {
+      ac?.abort();
+      if (current) void io.stop?.(current).catch(() => {});
+    },
+    /** The run in progress (to resume it after the person took over). */
+    get current() { return current; },
     get busy() { return ac !== null; },
   };
 }

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 /// Every command the app offers the web view. There is deliberately no key getter. (build.rs makes a permission
 /// per command from this list; capabilities grant them per window.)
 pub const COMMANDS: &[&str] = &[
-    "tool", "tool_specs", "run_begin", "run_end", "run_input", "step_save", "wait_ms", "provider_fetch", "provider_abort", "key_set", "key_has", "key_delete", "approval_wait", "approval_answer", "session_list",
+    "tool", "tool_specs", "run_begin", "run_end", "run_input", "run_stop", "step_save", "wait_ms", "provider_fetch", "provider_abort", "key_set", "key_has", "key_delete", "approval_wait", "approval_answer", "session_list",
     "session_get", "session_delete", "picture", "notes_get", "notes_set", "memory_search", "cache_find", "cache_learn", "cache_clear", "cache_stats", "setting_get", "setting_set", "window_open",
     "window_hide", "overlay", "menu_set", "check_setup", "voice_start", "voice_stop", "sound_play", "link_connect", "link_status", "link_import", "link_unlink", "mcp_status", "mcp_set",
     "mcp_token_new", "mcp_token_revoke", "update_check", "update_install", "gif_export", "open_settings_pane", "set_manual_accessibility",
@@ -32,7 +32,10 @@ pub const HOSTS: &[(&str, &str, &str, &str)] = &[
 fn origin(url: &str) -> Option<(String, String, Option<u16>)> {
     let (scheme, rest) = url.split_once("://")?;
     let authority = rest.split(['/', '?', '#']).next()?;
-    let authority = authority.rsplit('@').next()?;
+    // userinfo and backslashes are parsed differently by different URL parsers: never send a key to such a URL
+    if authority.contains(['@', '\\']) || rest.starts_with('\\') {
+        return None;
+    }
     let (host, port) = match authority.rsplit_once(':') {
         Some((h, p)) if !h.ends_with(']') || p.chars().all(|c| c.is_ascii_digit()) => (h, p.parse().ok()),
         _ => (authority, None),

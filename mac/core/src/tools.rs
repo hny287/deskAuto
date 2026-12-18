@@ -129,6 +129,10 @@ mod dispatch_impl {
         manual_ax: HashSet<i32>,
         marks: u32,
         pub read_budget: Duration,
+        /// Set from outside (esc esc, Stop, the person taking over) without the session's lock: checked between steps.
+        pub stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        /// The person's last own input (from the input tap): idle for 2 minutes means nobody is at the Mac.
+        pub last_input: std::sync::Arc<std::sync::Mutex<Instant>>,
     }
 
     impl Session {
@@ -150,6 +154,8 @@ mod dispatch_impl {
                 manual_ax: HashSet::new(),
                 marks: 0,
                 read_budget: Duration::from_millis(1500),
+                stop: Default::default(),
+                last_input: std::sync::Arc::new(std::sync::Mutex::new(Instant::now())),
             }
         }
         /// The user took over and came back: every id is dropped and the screen is read again (spec 9.5).
@@ -269,15 +275,18 @@ mod dispatch_impl {
                 if d.kind == ActKind::Shell && d.text.as_deref().is_some_and(|c| s.shell_allow.iter().any(|a| c.trim_start().starts_with(a.as_str()))) {
                     return Ok(());
                 }
+                let bound = binding(p, t, args);
                 if let Some(aid) = arg_u64(args, "_approval") {
-                    let matches = s.approvals.get(aid).is_some_and(|r| r.element == element && r.kind == kind);
+                    let matches = s.approvals.get(aid).is_some_and(|r| r.element == element && r.kind == kind && r.bound == bound);
                     if matches && s.approvals.poll(aid, p.now()) == Some(Outcome::Approved) {
                         s.approvals.finish(aid);
                         return Ok(());
                     }
                 }
-                let via = Approvals::via_for(kind, &s.approval_settings, &s.ctx);
-                let req = ApprovalReq { id: 0, element, summary, detail: format!("in {}", t.app.name), kind, via };
+                let mut ctx = s.ctx.clone();
+                ctx.unattended |= crate::link::unattended(*s.last_input.lock().unwrap(), Instant::now(), "local");
+                let via = Approvals::via_for(kind, &s.approval_settings, &ctx);
+                let req = ApprovalReq { id: 0, element, summary, detail: format!("in {}", t.app.name), kind, via, bound };
                 let id = s.approvals.request(req, p.now());
                 let req = s.approvals.get(id).cloned().expect("just made");
                 Err(needs(Need::Approval(req), "This can't be undone, so it needs your approval first."))
@@ -299,6 +308,23 @@ mod dispatch_impl {
             }
         }
         v
+    }
+
+    /// What an approval is bound to besides the element: the exact action (its args) and the window as it was
+    /// (title and on-top layers), so a late "yes" never applies to a changed screen.
+    fn binding(p: &dyn Platform, t: &Target, args: &Value) -> String {
+        let mut a = args.clone();
+        if let Some(o) = a.as_object_mut() {
+            o.remove("_approval");
+            o.remove("_drive");
+            o.remove("_confirmed");
+        }
+        let layers = p.tree(t.window.id, Duration::from_millis(800)).map(|(n, _)| {
+            let mut v = vec![];
+            n.walk(&mut |x, _| if x.layer != Layer::Window { v.push(format!("{:?}:{}", x.layer, x.name)) });
+            v.join("|")
+        }).unwrap_or_default();
+        format!("{a}#{}#{layers}", t.window.title)
     }
 
     fn profile_needs_drive(store: &Store, bundle: &str) -> bool {
@@ -602,6 +628,9 @@ mod dispatch_impl {
             if found != gone {
                 return Ok(ok(format!("\"{q}\" {}.", if gone { "is gone" } else { "is there" })));
             }
+            if s.stop.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(fail("Stopped."));
+            }
             if Instant::now() >= until {
                 return Err(fail(format!("Waited {secs} s: \"{q}\" {}.", if gone { "is still there" } else { "did not appear" })));
             }
@@ -632,6 +661,10 @@ mod dispatch_impl {
             post(p, s, t, Posted::Mouse { at, button, clicks, window: Some(t.window.id) }, drive).map_err(fail)?;
         }
         let mut st = settle(p, t.window.id, &pre, s.settle);
+        if !st.changed && !drive && s.ctx.mode == Mode::Background {
+            // a slow app may still be reacting: look once more before asking to take over (and clicking again)
+            st = settle(p, t.window.id, &pre, SettleOpts { quiet_samples: 6, ..s.settle });
+        }
         if !st.changed && !drive && s.ctx.mode == Mode::Background {
             return Err(needs(Need::Escalate { app: t.app.name.clone() }, format!("Clicking {} in the background changed nothing.", label(&n))));
         }
@@ -692,7 +725,11 @@ mod dispatch_impl {
                     g.put(&ClipGuard::text(text));
                     let (code, flags) = s.layout.shortcut("cmd+v").expect("known key");
                     let r = post(p, s, t, Posted::Key { code, flags, window: Some(t.window.id) }, drive);
-                    std::thread::sleep(s.settle.interval.max(Duration::from_millis(1)) * 2);
+                    // the clipboard goes back only once the paste landed (or after 1.5 s), so a slow app never pastes the person's own clipboard
+                    let until = Instant::now() + if s.settle.interval.is_zero() { Duration::ZERO } else { Duration::from_millis(1500) };
+                    while Instant::now() < until && !p.refresh(&n.handle).ok().flatten().and_then(|x| x.value).is_some_and(|v| v.contains(text)) {
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
                     r
                 }
                 TypePlan::Keystrokes { chunks } => chunks.iter().try_for_each(|c| post(p, s, t, Posted::Unicode { text: c.clone() }, drive)),
@@ -728,6 +765,9 @@ mod dispatch_impl {
         let id = id_arg(a, "id")?;
         let value = arg_str(a, "value").ok_or_else(|| fail("Give `value`: the item's name."))?;
         let n = element(p, s, t, id)?;
+        let mut d = desc(t, ActKind::Select, Some(&n));
+        d.target_name = Some(value.to_string());
+        gate(p, s, t, &d, Some(id), a)?;
         let pre = before(p, t).map_err(fail)?;
         if n.role == "AXComboBox" {
             p.set_value(&n.handle, value).map_err(|e| fail(platform_err(&t.app.name, e)))?;
@@ -1031,6 +1071,9 @@ mod dispatch_impl {
         let mut lines = vec![];
         let mut done = 0;
         for (i, st) in steps.iter().enumerate() {
+            if s.stop.load(std::sync::atomic::Ordering::SeqCst) {
+                return ToolResult { ok: false, text: format!("{}\nStopped before step {}.", lines.join("\n"), i + 1).trim().to_string(), data: Some(json!({"done": done, "stopped_at": i})), ..Default::default() };
+            }
             let tool = st.get("tool").and_then(|x| x.as_str()).unwrap_or("");
             if tool == "mac_do" || !tool.starts_with("mac_") {
                 lines.push(format!("{}. not a step: {tool}", i + 1));
