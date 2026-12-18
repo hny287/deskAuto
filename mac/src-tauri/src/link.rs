@@ -19,7 +19,7 @@ const KEY: &str = "deskauto-link";
 #[derive(Default)]
 pub struct Link {
     out: Mutex<Option<mpsc::UnboundedSender<Value>>>,
-    import: Mutex<Option<oneshot::Sender<Value>>>,
+    import: Mutex<Option<oneshot::Sender<Result<Value, String>>>>,
     connected: Mutex<bool>,
     stop: Mutex<Option<oneshot::Sender<()>>>,
 }
@@ -70,8 +70,15 @@ async fn handle(app: &AppHandle, m: Value) {
         }
         Some("import") => {
             if let Some(tx) = app.state::<Link>().import.lock().unwrap().take() {
-                let _ = tx.send(m["data"].clone());
+                let _ = tx.send(Ok(m["data"].clone()));
             }
+        }
+        Some("error") => {
+            let msg = m["message"].as_str().unwrap_or("The server refused.").to_string();
+            if let Some(tx) = app.state::<Link>().import.lock().unwrap().take() {
+                let _ = tx.send(Err(msg.clone()));
+            }
+            let _ = app.emit("link", json!({"connected": *app.state::<Link>().connected.lock().unwrap(), "error": msg}));
         }
         _ => {}
     }
@@ -91,8 +98,8 @@ pub fn start(app: &AppHandle) {
         let mut wait = Duration::from_secs(2);
         loop {
             let (tx, mut rx) = mpsc::unbounded_channel::<Value>();
-            *app.state::<Link>().out.lock().unwrap() = Some(tx);
             if let Ok((mut ws, _)) = tokio_tungstenite::connect_async(ws_url(&url)).await {
+                *app.state::<Link>().out.lock().unwrap() = Some(tx);
                 let device = std::process::Command::new("/usr/sbin/scutil").args(["--get", "ComputerName"]).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_else(|_| "Mac".into());
                 let _ = ws.send(Message::text(json!({"type": "hello", "key": key, "device": device, "version": env!("CARGO_PKG_VERSION")}).to_string())).await;
                 *app.state::<Link>().connected.lock().unwrap() = true;
@@ -125,12 +132,13 @@ pub fn start(app: &AppHandle) {
                 }
             }
             *app.state::<Link>().connected.lock().unwrap() = false;
+            *app.state::<Link>().out.lock().unwrap() = None;
             let _ = app.emit("link", json!({"connected": false}));
             tokio::select! {
                 _ = &mut stop_rx => return,
                 _ = tokio::time::sleep(wait) => {}
             }
-            wait = (wait * 2).min(Duration::from_secs(300));
+            wait = (wait * 2).min(Duration::from_secs(30));
         }
     });
 }
@@ -154,10 +162,23 @@ pub fn link_status(app: AppHandle, state: State<'_, AppState>) -> Value {
 
 #[tauri::command]
 pub async fn link_import(app: AppHandle, state: State<'_, AppState>) -> Result<deskauto_core::link::ImportSummary, String> {
+    if !*app.state::<Link>().connected.lock().unwrap() {
+        start(&app); // try again now instead of waiting for the next attempt
+        for _ in 0..30 {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            if *app.state::<Link>().connected.lock().unwrap() {
+                break;
+            }
+        }
+        if !*app.state::<Link>().connected.lock().unwrap() {
+            return Err("Not connected to your DeskAuto server: check the address and key in Settings › Server.".into());
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await; // the server answers hello first
+    }
     let (tx, rx) = oneshot::channel();
     *app.state::<Link>().import.lock().unwrap() = Some(tx);
     send(&app, json!({"type": "import-request"}));
-    let data = tokio::time::timeout(Duration::from_secs(20), rx).await.map_err(|_| "The server did not answer: is this Mac linked and online?".to_string())?.map_err(|e| e.to_string())?;
+    let data = tokio::time::timeout(Duration::from_secs(20), rx).await.map_err(|_| "The server did not answer in 20 s. Try again.".to_string())?.map_err(|e| e.to_string())??;
     if data.is_null() {
         return Err("The server has nothing to import.".into());
     }

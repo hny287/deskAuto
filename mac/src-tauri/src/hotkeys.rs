@@ -74,3 +74,13 @@ pub fn register(app: &AppHandle) {
     }
     let _ = app.emit("shortcut-clashes", clashes);
 }
+
+/// While Settings records a new shortcut, DeskAuto's own shortcuts are off, so the keys reach the recorder.
+#[tauri::command]
+pub fn hotkeys_pause(app: AppHandle, paused: bool) {
+    if paused {
+        let _ = app.global_shortcut().unregister_all();
+    } else {
+        register(&app);
+    }
+}

@@ -62,6 +62,7 @@
     "allow-update-install",
     "allow-gif-export",
     "allow-open-settings-pane",
-    "allow-set-manual-accessibility"
+    "allow-set-manual-accessibility",
+    "allow-hotkeys-pause"
   ]
 }

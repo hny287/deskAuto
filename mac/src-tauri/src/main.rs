@@ -93,6 +93,7 @@ fn main() {
             setup::check_setup,
             setup::open_settings_pane,
             tray::menu_set,
+            hotkeys::hotkeys_pause,
             link::link_connect,
             link::link_status,
             link::link_import,

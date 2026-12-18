@@ -50,3 +50,13 @@ describe('the windows’ view models', () => {
     expect(SETTINGS_TABS.map((t) => t.id)).toEqual(['general', 'ai', 'apps', 'approvals', 'voice', 'shortcuts', 'sounds', 'server', 'check']);
   });
 });
+
+describe('welcome: set up later', () => {
+  it('the AI step can be skipped and done later in Settings', () => {
+    let s = welcomeNext(initialWelcome, { type: 'next' });
+    expect(s.canContinue).toBe(false);
+    s = welcomeNext(s, { type: 'later' });
+    expect(s.canContinue).toBe(true);
+    expect(welcomeNext(s, { type: 'next' }).step).toBe(3);
+  });
+});

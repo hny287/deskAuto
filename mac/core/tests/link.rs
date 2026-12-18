@@ -57,3 +57,20 @@ fn import_writes_keys_to_keychain_only() {
     let db = std::fs::read(d.join("deskauto.db")).unwrap();
     assert!(!String::from_utf8_lossy(&db).contains("sk-ant-secret"), "keys never in the store");
 }
+
+#[test]
+fn import_without_a_key_keeps_the_ai_you_have() {
+    let (_d, s) = store();
+    s.set_setting("setup", &json!({"kind": "one", "model": {"provider": "openai", "model": "mine"}})).unwrap();
+    let sum = apply_import(&s, &json!({"models": [{"name": "Shared", "provider": "anthropic", "model": "claude-sonnet-5-5"}]}), &mut |_: &str, _: &str| {}).unwrap();
+    assert!(!sum.ai_set);
+    let setup: serde_json::Value = s.setting("setup").unwrap().unwrap();
+    assert_eq!(setup["model"]["model"], "mine");
+}
+
+#[test]
+fn import_without_a_key_sets_the_ai_when_there_is_none() {
+    let (_d, s) = store();
+    let sum = apply_import(&s, &json!({"models": [{"name": "Local", "provider": "openai", "model": "gpt-x"}]}), &mut |_: &str, _: &str| {}).unwrap();
+    assert!(sum.ai_set);
+}

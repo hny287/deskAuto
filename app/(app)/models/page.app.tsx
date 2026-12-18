@@ -22,6 +22,7 @@ const mark = (label: string) => label.split(/\s+/).map((w) => w[0]).join('').sli
 function Editor({ provider, config, onDone }: { provider: ProviderMeta; config?: ConfigView; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [vision, setVision] = useState(config?.vision ?? provider.capabilities.includes('vision'));
+  const [allowMac, setAllowMac] = useState(config?.params?.allowMac === true);
   const [enabled, setEnabled] = useState(config?.enabled ?? true);
   const [model, setModel] = useState(config?.model ?? provider.chatModels[0] ?? '');
   const list = priceFor(`${provider.id}:${model}`);
@@ -33,7 +34,7 @@ function Editor({ provider, config, onDone }: { provider: ProviderMeta; config?:
     try {
       const saved = await api<{ id: string }>(config ? `/api/configs/${config.id}` : '/api/configs', { method: config ? 'PATCH' : 'POST', json: {
         provider: provider.id, model: String(f.get('model') ?? ''), name: String(f.get('name') ?? ''), priority: Number(f.get('priority') ?? 0), vision, enabled,
-        params: { ...own, inputPrice: price(f.get('inputPrice')), outputPrice: price(f.get('outputPrice')), cachedPrice: price(f.get('cachedPrice')) },
+        params: { ...own, allowMac, inputPrice: price(f.get('inputPrice')), outputPrice: price(f.get('outputPrice')), cachedPrice: price(f.get('cachedPrice')) },
         credentials: Object.fromEntries(provider.fields.map((fl) => [fl.key, String(f.get(`cred-${fl.key}`) ?? '')])),
       } });
       const t = await api<Test>(`/api/configs/${saved.id}/test`, { method: 'POST' });
@@ -64,6 +65,7 @@ function Editor({ provider, config, onDone }: { provider: ProviderMeta; config?:
       <div className="flex flex-wrap items-center gap-5 text-sm">
         <label className="flex items-center gap-2"><Switch checked={vision} onCheckedChange={setVision} />Can see images</label>
         <label className="flex items-center gap-2"><Switch checked={enabled} onCheckedChange={setEnabled} />Enabled</label>
+        <label className="flex items-center gap-2" title="DeskAuto for Mac may import this model's key into the Mac's Keychain (owners and admins only)"><Switch checked={allowMac} onCheckedChange={setAllowMac} />Allow on my Mac</label>
         <label className="flex items-center gap-2">Priority<Input name="priority" type="number" defaultValue={config?.priority ?? 0} className="w-20" /></label>
       </div>
       <Field>

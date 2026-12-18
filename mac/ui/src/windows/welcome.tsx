@@ -23,6 +23,8 @@ function Welcome() {
   const [model, setModel] = useState(DEFAULTS.anthropic);
   const [checking, setChecking] = useState('');
   const [local, setLocal] = useState<string[]>([]);
+  const [server, setServer] = useState('https://');
+  const [link, setLink] = useState('');
 
   useEffect(() => {
     if (s.step !== 3) return;
@@ -34,10 +36,23 @@ function Welcome() {
     return () => clearInterval(t);
   }, [s.step]);
 
+  async function importFromServer() {
+    try {
+      setChecking('Linking…');
+      await invoke('link_connect', { url: server.trim().replace(/\/$/, ''), key: link.trim() });
+      setChecking('Importing…');
+      const r = await invoke<{ models: number; keys: number; ai_set: boolean }>('link_import');
+      setChecking(`Imported ${r.models} models${r.keys ? ` and ${r.keys} keys` : ''}.${r.ai_set ? '' : ' No key came with them: add one in Settings › AI, or set up later.'}`);
+      dispatch({ type: 'checked', ok: r.ai_set });
+    } catch (e) {
+      setChecking(String(e));
+    }
+  }
+
   async function check(choice: ModelChoice) {
     setChecking('Checking…');
     const io = await tauriIo({ confirm: async () => false, tell: async () => {} });
-    const r = await checkModel(choice, io);
+    const r = await checkModel(choice, io).catch((e: unknown) => ({ tools: false, images: false, ms: 0, warning: String(e) }));
     setChecking(r.tools ? `✓ Works · tools${r.images ? ' and images' : ''} OK` : r.warning ?? 'It did not work.');
     if (r.tools) await setSetting('setup', { kind: 'one', model: choice });
     dispatch({ type: 'checked', ok: r.tools });
@@ -88,10 +103,18 @@ function Welcome() {
               <b>Use a model on this Mac</b><div className="hint">{local.length ? `Found: ${local.join(', ')}. Nothing leaves your Mac.` : 'Ollama or LM Studio. Nothing leaves your Mac.'}</div>
               {local.map((m) => <button key={m} style={{ marginTop: 6, marginRight: 6 }} onClick={() => void check({ provider: 'compatible', name: 'ollama', model: m, baseUrl: 'http://localhost:11434/v1' })}>{m}</button>)}
             </div>
-            <div className="cardbox" style={{ padding: 14, boxShadow: s.door === 'import' ? '0 0 0 2px #ff8a4c' : undefined }} onClick={() => { dispatch({ type: 'door', door: 'import' }); void invoke('window_open', { which: 'settings' }); }}>
-              <b>Import from DeskAuto</b><div className="hint">Models, skills, recipes and settings from your server (Settings › Server).</div>
+            <div className="cardbox" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 8, boxShadow: s.door === 'import' ? '0 0 0 2px #ff8a4c' : undefined }} onClick={() => dispatch({ type: 'door', door: 'import' })}>
+              <b>Import from DeskAuto</b><div className="hint">Your server’s models (and the keys an admin allowed on Macs). Make the key in Account › Mac app.</div>
+              {s.door === 'import' && (
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input className="text" aria-label="Server address" value={server} onChange={(e) => setServer(e.target.value)} style={{ flex: 1 }} />
+                  <input className="text" aria-label="Server key" type="password" placeholder="dka_…" value={link} onChange={(e) => setLink(e.target.value)} style={{ width: 170 }} />
+                  <button onClick={() => void importFromServer()} disabled={!link.trim()}>Import</button>
+                </div>
+              )}
             </div>
-            {checking && <span className="hint" role="status">{checking}</span>}
+            {checking && <span className="hint" role="status" style={{ color: /error|not|refused|fail|did not|invalid|no key/i.test(checking) ? '#fca5a5' : undefined }}>{checking}</span>}
+            <button style={{ alignSelf: 'flex-start', background: 'transparent', color: 'rgba(255,255,255,.6)' }} onClick={() => { dispatch({ type: 'later' }); dispatch({ type: 'next' }); }}>Set up later (Settings › AI)</button>
           </div>
         )}
         {s.step === 3 && (

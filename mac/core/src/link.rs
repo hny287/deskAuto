@@ -39,6 +39,8 @@ pub struct ImportSummary {
     pub models: usize,
     pub keys: usize,
     pub notes: bool,
+    /// The imported model became this Mac's AI (it came with a key, or the Mac had none set).
+    pub ai_set: bool,
 }
 
 /// Apply an import from the server: the first model with a key (else the first) becomes the AI; keys go to
@@ -53,7 +55,9 @@ pub fn apply_import(store: &Store, data: &serde_json::Value, keychain: &mut dyn 
             keys += 1;
         }
     }
-    let pick = models.iter().find(|m| m.get("key").is_some()).or(models.first());
+    let has_setup = store.setting::<serde_json::Value>("setup")?.is_some_and(|v| !v.is_null());
+    let pick = models.iter().find(|m| m.get("key").is_some()).or(if has_setup { None } else { models.first() });
+    let ai_set = pick.is_some();
     if let Some(m) = pick {
         let provider = match m.get("provider").and_then(|x| x.as_str()).unwrap_or("") {
             p @ ("anthropic" | "openai" | "google") => p.to_string(),
@@ -66,5 +70,5 @@ pub fn apply_import(store: &Store, data: &serde_json::Value, keychain: &mut dyn 
     if let Some(n) = notes {
         store.notes_set(n)?;
     }
-    Ok(ImportSummary { models: models.len(), keys, notes: notes.is_some() })
+    Ok(ImportSummary { models: models.len(), keys, notes: notes.is_some(), ai_set })
 }

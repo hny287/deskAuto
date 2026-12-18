@@ -595,7 +595,7 @@ dependencies = [
 
 [[package]]
 name = "deskauto-ax"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "deskauto-core",
  "deskauto-macos",
@@ -604,7 +604,7 @@ dependencies = [
 
 [[package]]
 name = "deskauto-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "deskauto-core",
  "rusqlite",
@@ -616,7 +616,7 @@ dependencies = [
 
 [[package]]
 name = "deskauto-mac"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "block2",
  "deskauto-core",
@@ -640,7 +640,7 @@ dependencies = [
 
 [[package]]
 name = "deskauto-macos"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "core-foundation",
  "core-foundation-sys",

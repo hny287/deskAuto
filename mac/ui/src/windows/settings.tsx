@@ -145,18 +145,29 @@ function Shortcuts() {
   const [rec, setRec] = useState<string | null>(null);
   const [clash, setClash] = useState<Record<string, string>>({});
   useEffect(() => { const un = listen<{ action: string; why: string }[]>('shortcut-clashes', (e) => setClash(Object.fromEntries(e.payload.map((c) => [c.action, c.why])))); return () => { void un.then((f) => f()); }; }, []);
-  const onKey = (e: React.KeyboardEvent) => {
-    if (!rec || ['Meta', 'Alt', 'Shift', 'Control'].includes(e.key)) return;
-    e.preventDefault();
-    const mods = [e.ctrlKey && 'Control', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Super'].filter(Boolean);
-    save({ ...keys, [rec]: [...mods, e.code].join('+') });
-    setRec(null);
-  };
+  // On the Mac a clicked button does not take keyboard focus, so the whole window listens while recording, and
+  // DeskAuto's own shortcuts are paused so they cannot swallow the keys.
+  useEffect(() => {
+    if (!rec) return;
+    void invoke('hotkeys_pause', { paused: true });
+    const onKey = (e: KeyboardEvent) => {
+      if (['Meta', 'Alt', 'Shift', 'Control'].includes(e.key)) return;
+      e.preventDefault();
+      if (e.key === 'Escape' && !e.metaKey && !e.altKey && !e.ctrlKey) { setRec(null); return; }
+      const mods = [e.ctrlKey && 'Control', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Super'].filter(Boolean);
+      if (!mods.length && rec !== 'stop') return; // a shortcut needs a modifier
+      save({ ...keys, [rec]: [...mods, e.code].join('+') });
+      setRec(null);
+    };
+    addEventListener('keydown', onKey, true);
+    return () => { removeEventListener('keydown', onKey, true); void invoke('hotkeys_pause', { paused: false }); };
+  }, [rec]);
   return (
     <Pane>
       {ACTIONS.map(([id, name]) => (
         <Row key={id} label={name}>
-          <button onClick={() => setRec(id)} onKeyDown={onKey} aria-label={`Record a shortcut for ${name}`}>{rec === id ? 'Press the new keys…' : pretty(keys[id] ?? DEFAULT_KEYS[id])}</button>
+          <button onClick={() => setRec(rec === id ? null : id)} aria-label={`Record a shortcut for ${name}`} style={rec === id ? { boxShadow: '0 0 0 2px #ff8a4c' } : undefined}>{rec === id ? 'Press the new keys… (esc to cancel)' : pretty(keys[id] ?? DEFAULT_KEYS[id])}</button>
+          {keys[id] && keys[id] !== DEFAULT_KEYS[id] && <button style={{ background: 'transparent' }} onClick={() => save({ ...keys, [id]: DEFAULT_KEYS[id] })}>Reset</button>}
           {clash[id] && <span className="hint" role="alert" style={{ color: '#fca5a5' }}>{clash[id]}</span>}
         </Row>
       ))}

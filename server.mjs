@@ -50,7 +50,7 @@ const mac = createMacRelay({
     if (!globalThis.__extUserForKey) throw new Error('Not ready yet.');
     return globalThis.__extUserForKey(key);
   },
-  onImport: () => (globalThis.__macImport ? globalThis.__macImport() : Promise.resolve(null)),
+  onImport: (userId) => (globalThis.__macImport ? globalThis.__macImport(userId) : Promise.resolve(null)),
 });
 globalThis.__mac = mac;
 

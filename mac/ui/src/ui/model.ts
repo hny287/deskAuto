@@ -44,7 +44,7 @@ export function menuModel(s: {
 }
 
 export type WelcomeState = { step: 1 | 2 | 3 | 4; door: 'key' | 'local' | 'import'; modelOk: boolean; perms: { accessibility: boolean; screen: boolean }; canContinue: boolean };
-export type WelcomeAction = { type: 'next' } | { type: 'back' } | { type: 'door'; door: WelcomeState['door'] } | { type: 'checked'; ok: boolean } | { type: 'permission'; which: 'accessibility' | 'screen'; granted: boolean };
+export type WelcomeAction = { type: 'next' } | { type: 'back' } | { type: 'door'; door: WelcomeState['door'] } | { type: 'checked'; ok: boolean } | { type: 'later' } | { type: 'permission'; which: 'accessibility' | 'screen'; granted: boolean };
 
 function can(s: Omit<WelcomeState, 'canContinue'>): boolean {
   if (s.step === 2) return s.modelOk;
@@ -59,6 +59,7 @@ export function welcomeNext(s: WelcomeState, a: WelcomeAction): WelcomeState {
     case 'back': if (s.step > 1) n = { ...s, step: (s.step - 1) as WelcomeState['step'] }; break;
     case 'door': n = { ...s, door: a.door, modelOk: false }; break;
     case 'checked': n = { ...s, modelOk: a.ok }; break;
+    case 'later': n = { ...s, modelOk: true }; break; // choose the AI later in Settings › AI
     case 'permission': n = { ...s, perms: { ...s.perms, [a.which]: a.granted } }; break;
   }
   return { ...n, canContinue: can(n) };
