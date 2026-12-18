@@ -7,3 +7,5 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub mod platform;
 #[cfg(any(test, feature = "fakes"))]
 pub mod fakes;
+pub mod elements;
+pub mod lines;

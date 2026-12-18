@@ -1,0 +1,10 @@
+{"handle":1,"role":"AXWindow","name":"FixtureApp","frame":{"x":0,"y":0,"w":900,"h":600},"children":[
+ {"handle":2,"role":"AXTextField","subrole":"AXSearchField","name":"Search","editable":true,"value":"","frame":{"x":20,"y":20,"w":300,"h":24}},
+ {"handle":3,"role":"AXButton","name":"Search","frame":{"x":330,"y":20,"w":80,"h":24}},
+ {"handle":4,"role":"AXButton","name":"Send","identifier":"fixture.send","frame":{"x":420,"y":20,"w":80,"h":24}},
+ {"handle":5,"role":"AXTextField","name":"Password","secure":true,"frame":{"x":20,"y":60,"w":300,"h":24}},
+ {"handle":6,"role":"AXTable","name":"Items","children":[
+  {"handle":7,"role":"AXRow","name":"","children":[{"handle":8,"role":"AXCell","name":"","children":[{"handle":9,"role":"AXStaticText","name":"","value":"Row 1"}]}]},
+  {"handle":10,"role":"AXRow","name":"","children":[{"handle":11,"role":"AXCell","name":"","children":[{"handle":12,"role":"AXStaticText","name":"","value":"Row 2"}]}]}
+ ]}
+]}
