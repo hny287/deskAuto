@@ -3,3 +3,7 @@
 //! (implemented in `deskauto-macos`); tests run on any OS against `fakes::FakePlatform`.
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub mod platform;
+#[cfg(any(test, feature = "fakes"))]
+pub mod fakes;
