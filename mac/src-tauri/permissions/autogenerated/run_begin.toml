@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-run-begin"
+description = "Enables the run_begin command without any pre-configured scope."
+commands.allow = ["run_begin"]
+
+[[permission]]
+identifier = "deny-run-begin"
+description = "Denies the run_begin command without any pre-configured scope."
+commands.deny = ["run_begin"]

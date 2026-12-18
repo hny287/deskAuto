@@ -4,7 +4,7 @@
 //! to escalate that one action to Drive; the answer is remembered per app.
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ToolCall {
@@ -30,6 +30,7 @@ pub use dispatch_impl::*;
 #[allow(clippy::result_large_err, clippy::too_many_arguments)]
 mod dispatch_impl {
     use super::*;
+    use serde_json::json;
     use crate::approvals::{ApprovalReq, ApprovalSettings, Approvals, Outcome};
     use crate::cache::{fingerprint, window_kind, CacheEntry, CacheKey, FindBy};
     use crate::clipboard::ClipGuard;

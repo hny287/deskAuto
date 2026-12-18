@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "approvals",
+  "description": "Only the chat window and the overlay (the countdown HUD) may answer an approval; the main web view, where the agent loop runs, may not.",
+  "windows": [
+    "chat",
+    "overlay-*"
+  ],
+  "permissions": [
+    "allow-approval-answer"
+  ]
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-cache-learn"
+description = "Enables the cache_learn command without any pre-configured scope."
+commands.allow = ["cache_learn"]
+
+[[permission]]
+identifier = "deny-cache-learn"
+description = "Denies the cache_learn command without any pre-configured scope."
+commands.deny = ["cache_learn"]

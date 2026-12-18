@@ -1,14 +1,79 @@
 // DeskAuto for Mac: the app (commands, windows, overlay, hotkeys, Keychain, provider fetch, voice, link, MCP).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod activity;
+mod b64;
+mod commands;
+mod hotkeys;
+mod keys;
+mod overlay;
+mod state;
+mod tray;
+mod windows;
+
+use state::AppState;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use tauri::Manager;
+
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
-            #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory); // no Dock icon by default
-            let _ = app;
+            let dir = app.path().app_data_dir()?;
+            let store = deskauto_core::store::Store::open(&dir).map_err(|e| format!("DeskAuto could not open its data in {}: {e}", dir.display()))?;
+            let _ = store.prune(deskauto_core::store::now_ms());
+            app.manage(AppState {
+                platform: Arc::new(deskauto_macos::MacPlatform::new()),
+                store: Arc::new(store),
+                runs: Mutex::new(HashMap::new()),
+                fetches: Arc::new(Mutex::new(HashMap::new())),
+                next_fetch: Mutex::new(0),
+                http: reqwest::Client::builder().user_agent(concat!("DeskAuto-Mac/", env!("CARGO_PKG_VERSION"))).build()?,
+            });
+            windows::main_view(app.handle())?;
+            tray::build(app.handle())?;
+            hotkeys::register(app.handle());
+            let welcomed: bool = app.state::<AppState>().store.setting("welcomed").ok().flatten().unwrap_or(false);
+            if !welcomed {
+                windows::open(app.handle(), "welcome");
+            }
             Ok(())
         })
+        .invoke_handler(tauri::generate_handler![
+            commands::tool,
+            commands::tool_specs,
+            commands::run_begin,
+            commands::run_end,
+            commands::run_input,
+            commands::step_save,
+            commands::wait_ms,
+            commands::approval_wait,
+            commands::approval_answer,
+            commands::session_list,
+            commands::session_get,
+            commands::session_delete,
+            commands::picture,
+            commands::notes_get,
+            commands::notes_set,
+            commands::memory_search,
+            commands::cache_find,
+            commands::cache_learn,
+            commands::cache_clear,
+            commands::cache_stats,
+            commands::setting_get,
+            commands::setting_set,
+            commands::window_open,
+            commands::window_hide,
+            commands::overlay,
+            commands::set_manual_accessibility,
+            keys::key_set,
+            keys::key_has,
+            keys::key_delete,
+            keys::provider_fetch,
+            keys::provider_abort,
+        ])
         .run(tauri::generate_context!())
         .expect("DeskAuto could not start");
 }

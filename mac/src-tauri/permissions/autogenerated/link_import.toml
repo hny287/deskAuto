@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-link-import"
+description = "Enables the link_import command without any pre-configured scope."
+commands.allow = ["link_import"]
+
+[[permission]]
+identifier = "deny-link-import"
+description = "Denies the link_import command without any pre-configured scope."
+commands.deny = ["link_import"]

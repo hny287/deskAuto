@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-cache-find"
+description = "Enables the cache_find command without any pre-configured scope."
+commands.allow = ["cache_find"]
+
+[[permission]]
+identifier = "deny-cache-find"
+description = "Denies the cache_find command without any pre-configured scope."
+commands.deny = ["cache_find"]

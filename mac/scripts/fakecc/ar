@@ -1,0 +1,4 @@
+#!/bin/sh
+# Type-check only: an empty archive.
+[ -n "$2" ] && : > "$2"
+exit 0

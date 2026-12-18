@@ -24,3 +24,11 @@ on macOS 14 or later, Apple silicon. Tick each line; note the app and macOS vers
 - [ ] `./deskauto-ax shot <fixture-id> /tmp/f.png` (grant Screen Recording): the password field is black, the picture fits 1280×800.
 - [ ] `./deskauto-ax tap` then move the mouse and type: events print `tagged: false`; run `click` from another terminal meanwhile: those print `tagged: true`.
 - [ ] Terminal › Secure Keyboard Entry on: `shot` refuses with the Secure Input message.
+
+## Task 10: the app shell (the `DeskAuto-app` artifact)
+- [ ] DeskAuto opens with no Dock icon; the menu-bar glyph shows and follows light/dark menu bars; its menu opens.
+- [ ] The welcome window opens on first launch.
+- [ ] ⌥Space shows the command bar on the active display and hides it when you click elsewhere; ⌥⌘Space too; ⌥D opens chat; ⇧⌘H History.
+- [ ] Choosing ⌃Space as a shortcut in Settings reports that macOS uses it.
+- [ ] A key saved in Settings › AI appears in Keychain Access under `app.deskauto.mac` (account = the provider); the web inspector (right-click › Inspect in a debug build) cannot find it in any request it makes.
+- [ ] With every DeskAuto window closed for 10 minutes, a task started from the phone or MCP still runs at full speed (no App Nap).

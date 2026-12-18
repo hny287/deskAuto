@@ -28,8 +28,14 @@ jobs:
         with: { workspaces: mac }
       - run: cargo test -p deskauto-core
       - run: cargo clippy -p deskauto-core --all-targets -- -D warnings
-      # the macOS crates type-check on Linux too (no C to compile without the store feature)
-      - run: cargo clippy -p deskauto-macos -p deskauto-ax --target aarch64-apple-darwin -- -D warnings
+      - uses: pnpm/action-setup@v4
+        with: { version: 11 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
+      # every Mac crate type-checks and lints on Linux too (scripts/check-apple.sh)
+      - run: ./scripts/check-apple.sh
 
   macos:
     runs-on: macos-15

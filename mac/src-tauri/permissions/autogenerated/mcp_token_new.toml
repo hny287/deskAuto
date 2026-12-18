@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mcp-token-new"
+description = "Enables the mcp_token_new command without any pre-configured scope."
+commands.allow = ["mcp_token_new"]
+
+[[permission]]
+identifier = "deny-mcp-token-new"
+description = "Denies the mcp_token_new command without any pre-configured scope."
+commands.deny = ["mcp_token_new"]
