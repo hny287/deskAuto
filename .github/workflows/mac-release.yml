@@ -1,0 +1,59 @@
+# DeskAuto for Mac releases: on a tag mac-v<version>, build DeskAuto.app for Apple silicon, sign it with the project's
+# stable self-signed certificate (secrets MAC_CERT_P12, base64, and MAC_CERT_PASSWORD; identity "DeskAuto Self-Signed")
+# so permissions survive updates, and publish DeskAuto.zip, DeskAuto.dmg and SHA256SUMS. Not notarised: the first
+# open needs System Settings › Privacy & Security › Open Anyway (the release notes say so).
+name: Mac release
+
+on:
+  push:
+    tags: ['mac-v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 11 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - uses: dtolnay/rust-toolchain@stable
+      - run: pnpm install --frozen-lockfile
+      - name: The version in the tag matches the app
+        run: |
+          v="${GITHUB_REF_NAME#mac-v}"
+          grep -q "\"version\": \"$v\"" mac/src-tauri/tauri.conf.json || { echo "tauri.conf.json is not $v"; exit 1; }
+      - name: Import the signing certificate
+        env:
+          P12: ${{ secrets.MAC_CERT_P12 }}
+          PASS: ${{ secrets.MAC_CERT_PASSWORD }}
+        run: |
+          kc="$RUNNER_TEMP/sign.keychain-db"; kpass=$(openssl rand -hex 12)
+          security create-keychain -p "$kpass" "$kc"
+          security set-keychain-settings -lut 3600 "$kc"
+          security unlock-keychain -p "$kpass" "$kc"
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/id.p12"
+          security import "$RUNNER_TEMP/id.p12" -k "$kc" -P "$PASS" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$kpass" "$kc"
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+      - run: pnpm build:mac-ui
+      - run: pnpm exec tauri build --bundles app,dmg
+        working-directory: mac/src-tauri
+        env:
+          APPLE_SIGNING_IDENTITY: DeskAuto Self-Signed
+      - name: Package
+        run: |
+          cd mac/target/release/bundle
+          size=$(du -sk macos/DeskAuto.app | cut -f1); echo "DeskAuto.app: ${size} KB"; test "$size" -lt 20480
+          ditto -c -k --keepParent macos/DeskAuto.app DeskAuto.zip
+          cp dmg/*.dmg DeskAuto.dmg
+          shasum -a 256 DeskAuto.zip DeskAuto.dmg > SHA256SUMS
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd mac/target/release/bundle
+          gh release create "$GITHUB_REF_NAME" DeskAuto.zip DeskAuto.dmg SHA256SUMS --title "DeskAuto for Mac ${GITHUB_REF_NAME#mac-v}" --notes "Download DeskAuto.dmg, drag DeskAuto to Applications. The first time: open it, then System Settings › Privacy & Security › Open Anyway. Later updates install from inside the app."

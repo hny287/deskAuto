@@ -77,3 +77,9 @@ on macOS 14 or later, Apple silicon. Tick each line; note the app and macOS vers
 - [ ] Cloudflare (after `brew install cloudflared`): an https://…trycloudflare.com/mcp address appears; Claude on the web connects as a custom connector with the token.
 - [ ] A wrong token gets 401; Revoke cuts the client off.
 - [ ] An MCP task that would send an email asks (task_status shows it waiting; answer yes/no), never counts down.
+
+## Task 20: release and update (needs the repository secrets and a mac-v tag: the owner's call)
+- [ ] A fresh download of DeskAuto.dmg: Open Anyway once; it offers to move itself to Applications when run from Downloads.
+- [ ] Settings › Check finds a newer release; installing it keeps Accessibility and Screen Recording on.
+- [ ] A release signed with another certificate is refused.
+- [ ] The spec's full checklist (section 12): each AI door, permissions when needed, MCP locally and through a tunnel, import, a task in Notes, Show me, Ask before each step, escalation, esc esc, Secure Input, pause on input, a remote start while locked, offline then reconnect.

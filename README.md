@@ -23,6 +23,7 @@ DeskAuto gives every task its own Linux desktop or browser. The agent works unti
 - [How it works](#how-it-works)
 - [Features](#features)
 - [Where tasks run](#where-tasks-run)
+- [DeskAuto for Mac](#deskauto-for-mac)
 - [Quick start](#quick-start)
 - [Configuration](#configuration)
 - [Connect over MCP](#connect-over-mcp)
@@ -71,6 +72,14 @@ DeskAuto is a self-hosted web app that gives each task its own computer, runs th
 | Watching | live desktop, take over | live desktop, take over | live view (Browserbase, Browser Use) or the page, refreshed | your own tab; you can always use it too |
 | When the task ends | stays open for follow-ups | stays open for follow-ups | the browser closes | the tab stays, the agent lets go |
 | Needs | Docker + the desktop image | an E2B API key | the provider's key (local ones: nothing) | the [extension](extension/README.md) (Account → Chrome extension), Chrome 125+ |
+
+## DeskAuto for Mac
+
+A native app (Apple silicon, macOS 14 or later) that works your own Mac: hold ⌥Space and say what you need, and it
+reads your apps, clicks and types, showing each step on screen; sending, deleting and paying always ask first. It calls
+the AI you choose directly (or a model on your Mac), so it needs no server; linking it to your DeskAuto server adds
+replay on the web and tasks from your phone. Download it from the [releases](https://github.com/hny287/deskAuto/releases)
+(tags `mac-v…`), or build it from [`mac/`](mac/README.md).
 
 ## Quick start
 

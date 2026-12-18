@@ -14,6 +14,7 @@ mod sounds;
 mod state;
 mod tray;
 mod tunnel;
+mod updater;
 mod voice;
 mod windows;
 
@@ -98,6 +99,8 @@ fn main() {
             mcp::mcp_set,
             mcp::mcp_token_new,
             mcp::mcp_token_revoke,
+            updater::update_check,
+            updater::update_install,
             voice::voice_start,
             voice::voice_stop,
         ])
