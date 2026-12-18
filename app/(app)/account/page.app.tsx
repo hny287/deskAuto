@@ -11,6 +11,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { PageHeader, useMe } from '@/components/desk/top-bar';
 import { api } from '@/lib/client';
 import { McpKeys } from '@/components/desk/mcp-keys';
+import { MacApp } from '@/components/desk/mac-app';
 
 export default function AccountPage() {
   const me = useMe();
@@ -59,6 +60,7 @@ export default function AccountPage() {
           Browser notification when an agent needs me (while this tab is in the background)
         </label>
       </section>
+      <MacApp />
       <McpKeys />
       <section id="chrome-extension" className="grid scroll-mt-20 gap-3 rounded-2xl border bg-card p-5">
         <h2 className="text-lg font-bold">Chrome extension</h2>
