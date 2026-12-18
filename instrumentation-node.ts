@@ -5,6 +5,12 @@ import { userForKey } from './lib/api-keys';
 
 // The Chrome extension relay (server.mjs) checks its sockets' API keys with this.
 (globalThis as { __extUserForKey?: typeof userForKey }).__extUserForKey = userForKey;
+// DeskAuto for Mac's "Import configuration" (server/mac-relay.mjs): models, and keys only where allowed on the Mac.
+(globalThis as { __macImport?: () => Promise<unknown> }).__macImport = async () => {
+  const [{ listConfigs }, { exportForMac }, { unseal }] = await Promise.all([import('./lib/providers/configs'), import('./lib/mac-import'), import('./lib/store')]);
+  const models = (await listConfigs()).map((c) => ({ ...c, allowMac: c.params.allowMac === true }));
+  return exportForMac({ models }, (s) => unseal(s) ?? '');
+};
 
 const removed = await cleanupOrphans([]).catch((e: Error) => { console.error('[cua] orphan cleanup failed:', e.message); return 0; });
 if (removed) console.log(`[cua] removed ${removed} leftover desktop container(s)`);

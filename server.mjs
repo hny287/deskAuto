@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import next from 'next';
 import { createVncProxy } from './server/vnc-proxy.mjs';
 import { createExtRelay } from './server/ext-relay.mjs';
+import { createMacRelay } from './server/mac-relay.mjs';
 import { crossSite, hostAllowed } from './server/guard.mjs';
 import { readCookie, verifyToken } from './server/token.mjs';
 
@@ -43,6 +44,15 @@ const ext = createExtRelay({
   port, host: hostname,
 });
 globalThis.__ext = ext;
+// DeskAuto for Mac's optional link (server/mac-relay.mjs): the same API keys; import through Next's hook.
+const mac = createMacRelay({
+  userForKey: (key) => {
+    if (!globalThis.__extUserForKey) throw new Error('Not ready yet.');
+    return globalThis.__extUserForKey(key);
+  },
+  onImport: () => (globalThis.__macImport ? globalThis.__macImport() : Promise.resolve(null)),
+});
+globalThis.__mac = mac;
 
 // Live-view requests skip Next's middleware, so they get the same checks here, plus: only your own desktops.
 // ponytail: the cookie's signature and expiry are checked here, not "sign out everywhere"; API routes check that.
@@ -74,6 +84,12 @@ server.on('upgrade', (req, socket, head) => {
   if (req.url?.startsWith('/ext/')) {
     if (!hostAllowed(req.headers.host, process.env.ALLOWED_HOSTS)) socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
     else if (!ext.upgrade(req, socket, head)) socket.destroy();
+    return;
+  }
+  // The Mac app's socket: like the extension's, its API key (first message) is the auth.
+  if (req.url?.startsWith('/mac/')) {
+    if (!hostAllowed(req.headers.host, process.env.ALLOWED_HOSTS)) socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
+    else if (!mac.upgrade(req, socket, head)) socket.destroy();
     return;
   }
   if (req.url?.startsWith('/live/')) {

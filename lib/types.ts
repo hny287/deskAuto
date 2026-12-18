@@ -7,7 +7,7 @@ export type ModelConfig = {
   /** values are sealed (enc:v1:…) at rest */
   credentials: Record<string, string>;
   /** prices are US dollars per million tokens; unset = the built-in list price */
-  params: { temperature?: number; maxOutputTokens?: number; timeoutMs?: number; maxRetries?: number; inputPrice?: number; outputPrice?: number; cachedPrice?: number };
+  params: { temperature?: number; maxOutputTokens?: number; timeoutMs?: number; maxRetries?: number; inputPrice?: number; outputPrice?: number; cachedPrice?: number; /** DeskAuto for Mac may import this model's key (its owner's choice) */ allowMac?: boolean };
   priority: number;
   enabled: boolean;
   vision: boolean;
