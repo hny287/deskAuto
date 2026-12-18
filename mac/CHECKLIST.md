@@ -1,10 +1,24 @@
 # DeskAuto for Mac: checks on a real Mac
 
-What only a real Mac can show. Run from the `DeskAuto-app` artifact of the latest `Mac` workflow run (or a local build),
-on macOS 14 or later, Apple silicon. Tick each line; note the app and macOS version when something fails.
+## Where we are (18 Dec 2026, release 0.1.1)
+
+| | |
+|---|---|
+| Built and checked by CI | every crate compiles and links on macOS; `DeskAuto.app` builds under 20 MB; 125 core tests, 59 Mac TypeScript tests, the whole project suite pass |
+| Released | [0.1.0](https://github.com/hny287/deskAuto/releases/tag/mac-v0.1.0) (first), [0.1.1](https://github.com/hny287/deskAuto/releases/tag/mac-v0.1.1) (fixes below); ad-hoc signed until the certificate secrets exist |
+| Server (desk.nerdlogics.cloud) | `/mac/connect` live; Account › Mac app makes keys and shows linked Macs; Models › "Allow on my Mac" (keys go to owners and admins only) |
+| Seen on a real Mac (owner, 0.1.0) | installs and runs; links to desk |
+| Reported on 0.1.0, fixed in 0.1.1, to check again | Import failed (the link was not connected yet; now fails fast, reconnects at once, shows the server's message, keeps your AI) · stuck at "Which AI?" (now: errors shown, the Import door links and imports, "Set up later") · shortcuts could not be changed (the recorder never got the keys; now it listens to the whole window and pauses DeskAuto's own shortcuts) |
+| Not built yet | Mac tasks shown on the website · starting a Mac task from the phone or dashboard (the Mac side is ready) · notes and recipes in Import · in-app updates (need the stable certificate) · Export GIF, Save as recipe · moving or resizing windows · Do Not Disturb for sounds · a spend cap |
+
+Tick each line below when it works on your Mac; note the macOS version and what you saw when it does not.
+
+Install from the latest release (or the `DeskAuto-app` artifact of the latest `Mac` workflow run): Apple silicon,
+macOS 14 or later.
 
 ## Task 0: the app starts
-- [ ] The artifact opens (right-click › Open the first time) and shows no Dock icon.
+- [x] Installs, opens (Open Anyway the first time), no Dock icon. (owner, 0.1.0)
+- [ ] 0.1.1: the new icon shows in Finder and the Dock-less menu-bar glyph shows.
 
 ## Task 3: reading apps (`deskauto-ax`, from the artifact; grant Accessibility to Terminal first)
 - [ ] `./deskauto-ax apps` lists your apps with versions and window ids.
@@ -55,8 +69,9 @@ on macOS 14 or later, Apple silicon. Tick each line; note the app and macOS vers
 - [ ] Chat: a task fills the plan card live (spinners turning into dots, tags), approvals and "Let DeskAuto bring … forward?" appear inline, the answer lands at the end; ⌘N starts a new chat; the mic button records while held.
 - [ ] Menu-bar menu: shows "Working · step N" during a task, the mode ticks, Pause DeskAuto for 1 hour pauses, Stop stops.
 - [ ] History: filters (All, Done, Via AI apps, Show me, Stopped) and search; a task replays its pictures with captions; the strip jumps; Run again, Delete.
-- [ ] Settings: every tab; One model / Decoupled; keys save to the Keychain; Test the model; countdown length; shortcuts re-record and report clashes; sounds preview; Check my setup with Fix for me.
-- [ ] Welcome: the four steps; Test with a key; Ollama models found when it runs; permissions tick by themselves; Start using DeskAuto closes it and it does not come back.
+- [ ] Settings: every tab; One model / Decoupled; keys save to the Keychain; Test the model; countdown length; sounds preview; Check my setup with Fix for me.
+- [ ] Shortcuts (0.1.1): click a shortcut, press new keys (with ⌘, ⌥, ⌃ or ⇧): it changes and works; esc cancels; Reset goes back; ⌃Space is refused.
+- [ ] Welcome (0.1.1): the four steps; Test with a key shows ✓ or the reason; the Import door links and imports; "Set up later" moves on; permissions tick by themselves; Start using DeskAuto closes it and it does not come back.
 - [ ] Keyboard only: every window works without the mouse; VoiceOver reads the tabs, switches and the countdown.
 
 ## Task 16: modes end to end
@@ -67,7 +82,8 @@ on macOS 14 or later, Apple silicon. Tick each line; note the app and macOS vers
 - [ ] Touching the mouse during a Drive task pauses it; esc esc stops it; Terminal › Secure Keyboard Entry pauses with a message.
 
 ## Task 18: the server link (needs the server deployed with /mac/connect)
-- [ ] Settings › Server: link with an API key; the dot turns green; Import now brings models (keys only for models marked "Allow on my Mac").
+- [x] Settings › Server: link with a key from Account › Mac app. (owner, 0.1.0)
+- [ ] 0.1.1: the dot turns green; Account › Mac app shows the Mac online; Import now brings the models (keys only for models marked "Allow on my Mac", and only for owners and admins) and does not replace an AI that already works.
 - [ ] A task's steps appear on the server after it runs; offline tasks upload after reconnecting.
 - [ ] A task started from the phone runs with the overlay; an irreversible step asks on the phone; no answer means no.
 - [ ] With the Mac locked, a phone task is refused with "Your Mac is locked".
