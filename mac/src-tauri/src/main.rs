@@ -45,6 +45,7 @@ fn main() {
             app.manage(tunnel::Tunnel::default());
             windows::main_view(app.handle())?;
             link::start(app.handle());
+            updater::watch(app.handle());
             if app.state::<AppState>().store.setting::<bool>("mcp_on").ok().flatten().unwrap_or(false) {
                 let _ = mcp::start(app.handle());
             }
@@ -104,6 +105,7 @@ fn main() {
             mcp::mcp_token_revoke,
             updater::update_check,
             updater::update_install,
+            updater::update_open_page,
             voice::voice_start,
             voice::voice_stop,
         ])

@@ -6,7 +6,7 @@ use crate::state::AppState;
 use deskauto_core::update::{newer, sum_for, verify};
 use serde_json::{json, Value};
 use std::process::Command;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 const RELEASES: &str = "https://api.github.com/repos/hny287/deskAuto/releases";
 
@@ -19,11 +19,48 @@ fn asset<'a>(r: &'a Value, name: &str) -> Option<&'a str> {
     r["assets"].as_array()?.iter().find(|a| a["name"] == name)?["browser_download_url"].as_str()
 }
 
+fn current_app() -> Option<std::path::PathBuf> {
+    std::env::current_exe().ok()?.ancestors().nth(3).map(|p| p.to_path_buf())
+}
+
+async fn check(state: &AppState) -> Result<Value, String> {
+    let r = latest(state).await?;
+    let tag = r["tag_name"].as_str().unwrap_or("");
+    // an ad-hoc signed copy cannot verify an update's certificate: it is pointed at the download page instead
+    let can_install = current_app().and_then(|a| leaf_hash(&a)).is_some();
+    Ok(json!({ "current": env!("CARGO_PKG_VERSION"), "latest": tag.trim_start_matches("mac-v"), "newer": newer(tag, env!("CARGO_PKG_VERSION")),
+               "notes": r["body"], "url": r["html_url"], "can_install": can_install }))
+}
+
 #[tauri::command]
 pub async fn update_check(state: State<'_, AppState>) -> Result<Value, String> {
+    check(&state).await
+}
+
+/// Open the latest release's page (for copies that must update by download).
+#[tauri::command]
+pub async fn update_open_page(state: State<'_, AppState>) -> Result<(), String> {
     let r = latest(&state).await?;
-    let tag = r["tag_name"].as_str().unwrap_or("");
-    Ok(json!({ "current": env!("CARGO_PKG_VERSION"), "latest": tag.trim_start_matches("mac-v"), "newer": newer(tag, env!("CARGO_PKG_VERSION")), "notes": r["body"] }))
+    let url = r["html_url"].as_str().filter(|u| u.starts_with("https://github.com/hny287/deskAuto/releases/")).ok_or("No release page.")?;
+    Command::new("/usr/bin/open").arg(url).status().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// A minute after launch and then once a day: tell the main view and the menu when a newer release is out.
+pub fn watch(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+        loop {
+            let state = app.state::<AppState>();
+            if let Ok(v) = check(&state).await {
+                if v["newer"].as_bool() == Some(true) {
+                    let _ = app.emit("update-available", &v);
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(24 * 3600)).await;
+        }
+    });
 }
 
 /// The SHA-1 of the leaf certificate this app is signed with (codesign --extract-certificates), to pin updates to it.
@@ -75,7 +112,7 @@ pub async fn update_install(app: AppHandle, state: State<'_, AppState>) -> Resul
     if !ok || !new_app.exists() {
         return Err("Could not unpack the update.".into());
     }
-    let current = std::env::current_exe().map_err(|e| e.to_string())?.ancestors().nth(3).ok_or("Cannot find DeskAuto.app")?.to_path_buf();
+    let current = current_app().ok_or("Cannot find DeskAuto.app")?;
     same_signer(&current, &new_app)?;
     let _ = Command::new("/usr/bin/xattr").args(["-dr", "com.apple.quarantine"]).arg(&new_app).status();
     let old = dir.join("DeskAuto-old.app");

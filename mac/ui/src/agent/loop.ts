@@ -21,7 +21,6 @@ export type RunOutcome = { status: RunStatus; summary: string; messages: ModelMe
 type PlanStep = { tool: string; args?: Record<string, unknown>; target?: string; expect?: string };
 
 const BROWSERS = /^(safari|google chrome|chrome|arc|firefox|brave browser|microsoft edge|orion|vivaldi)$/i;
-const WALL_CLOCK_MS = 15 * 60_000;
 const fail = (text: string, extra: Partial<ToolResult> = {}): ToolResult => ({ ok: false, text, timing: { act_ms: 0, settle_ms: 0, look_ms: 0 }, pointer: null, change: null, screenshot: null, needs: null, data: null, ...extra });
 const firstLine = (s: string) => s.split('\n')[0];
 const actionOf = (t: string): 'click' | 'type' | 'select' => (t === 'mac_type' || t === 'mac_fill' || t === 'mac_paste' ? 'type' : t === 'mac_select' ? 'select' : 'click');
@@ -207,13 +206,12 @@ export function createMacRunner(io: MacIo, opts: { model?: (m?: ModelChoice) => 
       const first = await callTool('mac_read', { full: true });
       const text = `${req.text}\n\n(The window you are working in, read just before your first step: act on it directly; read again only after it changes.)\n${first.text}`;
       await save({ type: 'user', text: req.text });
-      void io.waitMs(WALL_CLOCK_MS).then(() => controller.abort());
       const result = streamText({
         model,
         system: macPrompt({ apps: info.app, mode: req.mode, notes: await io.notesGet().catch(() => '') }),
         messages: [...(req.history ?? []), { role: 'user', content: text }],
         tools,
-        stopWhen: stepCountIs(req.maxSteps ?? 200),
+        stopWhen: stepCountIs(req.maxSteps ?? Infinity),
         maxRetries: 1,
         abortSignal: controller.signal,
         prepareStep: ({ messages: m }) => ({ messages: shrinkReads(m) }),

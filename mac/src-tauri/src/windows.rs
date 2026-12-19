@@ -25,14 +25,20 @@ fn spec(which: &str) -> Option<(f64, f64, bool, Effect)> {
     })
 }
 
-pub fn open(app: &AppHandle, which: &str) {
+/// Open (or bring forward) a window; "settings#check" opens Settings on its Check tab.
+pub fn open(app: &AppHandle, which_tab: &str) {
+    let (which, tab) = which_tab.split_once('#').unwrap_or((which_tab, ""));
     if let Some(w) = app.get_webview_window(which) {
         let _ = w.show();
         let _ = w.set_focus();
+        if !tab.is_empty() {
+            let _ = tauri::Emitter::emit_to(app, which, "open-tab", tab);
+        }
         return;
     }
     let Some((w, h, titled, effect)) = spec(which) else { return };
-    let b = WebviewWindowBuilder::new(app, which, WebviewUrl::App(format!("{which}.html").into()))
+    let page = if tab.is_empty() { format!("{which}.html") } else { format!("{which}.html#{tab}") };
+    let b = WebviewWindowBuilder::new(app, which, WebviewUrl::App(page.into()))
         .inner_size(w, h)
         .center()
         .transparent(true)

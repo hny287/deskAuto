@@ -102,3 +102,4 @@ macOS 14 or later.
 - [ ] `./deskauto-ax tap` then move the mouse and type: events print `tagged: false`; run `click` from another terminal meanwhile: those print `tagged: true`.
 - [ ] Terminal › Secure Keyboard Entry on: `shot` refuses with the Secure Input message.
 
+- [ ] Updates (0.1.2): Settings › Check shows the version and "Check now"; a newer release shows its notes and "Update and relaunch" (signed copies) or "Download" (ad-hoc copies); within a minute of launch the menu-bar menu shows "Update to …" when one is out.

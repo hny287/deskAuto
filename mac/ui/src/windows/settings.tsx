@@ -189,6 +189,35 @@ function Sounds() {
   );
 }
 
+type Upd = { current: string; latest: string; newer: boolean; notes: string | null; can_install: boolean };
+
+function Updates() {
+  const [u, setU] = useState<Upd | null>(null);
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const check = () => { setMsg('Checking…'); void invoke<Upd>('update_check').then((x) => { setU(x); setMsg(x.newer ? '' : `DeskAuto ${x.current} is up to date.`); }).catch((e) => setMsg(String(e))); };
+  useEffect(check, []);
+  return (
+    <Pane>
+      <Row label="Updates">
+        <span>DeskAuto {u?.current ?? ''}</span>
+        <button onClick={check}>Check now</button>
+        <span className="hint" role="status">{msg}</span>
+      </Row>
+      {u?.newer && (
+        <>
+          <Row label={`Version ${u.latest}`}>
+            {u.can_install
+              ? <button className="primary" disabled={busy} onClick={() => { setBusy(true); setMsg('Downloading and checking…'); void invoke('update_install').catch((e) => { setBusy(false); setMsg(String(e)); }); }}>{busy ? 'Updating…' : 'Update and relaunch'}</button>
+              : <><button className="primary" onClick={() => void invoke('update_open_page')}>Download</button><span className="hint">This copy updates by download (it is not signed with DeskAuto’s certificate yet).</span></>}
+          </Row>
+          {u.notes && <Row label="What’s new"><span className="hint" style={{ whiteSpace: 'pre-wrap' }}>{u.notes.slice(0, 600)}</span></Row>}
+        </>
+      )}
+    </Pane>
+  );
+}
+
 function Check() {
   const [items, setItems] = useState<{ id: string; label: string; ok: boolean; detail: string; fix: string | null }[]>([]);
   const load = () => void invoke<typeof items>('check_setup').then(setItems);
@@ -275,6 +304,7 @@ function Server() {
 
 function Settings() {
   const [tab, setTab] = useState<Tab>((location.hash.slice(1) as Tab) || 'general');
+  useEffect(() => { const un = listen<Tab>('open-tab', (e) => setTab(e.payload)); return () => { void un.then((f) => f()); }; }, []);
   return (
     <div className="win dark">
       <div style={{ display: 'flex', justifyContent: 'center', gap: 2, padding: '30px 14px 8px', borderBottom: '.5px solid rgba(255,255,255,.08)', background: 'rgba(255,255,255,.025)' }} data-tauri-drag-region role="tablist">
@@ -294,7 +324,7 @@ function Settings() {
         {tab === 'shortcuts' && <Shortcuts />}
         {tab === 'sounds' && <Sounds />}
         {tab === 'server' && <Server />}
-        {tab === 'check' && <Check />}
+        {tab === 'check' && <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}><Updates /><Check /></div>}
       </div>
     </div>
   );

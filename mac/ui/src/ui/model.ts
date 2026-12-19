@@ -25,6 +25,8 @@ export function menuModel(s: {
   mode: 'do' | 'show' | 'confirm';
   tunnel: { on: boolean; clients: number; name: string } | null;
   server: { linked: boolean; url?: string };
+  /** a newer release, when there is one */
+  update?: string | null;
 }): MenuItem[] {
   const out: MenuItem[] = [];
   if (s.task) {
@@ -39,6 +41,7 @@ export function menuModel(s: {
   out.push({ id: 'apps', text: s.tunnel?.on ? `AI apps · ${s.tunnel.name} tunnel · ${s.tunnel.clients} connected` : 'AI apps · off', enabled: false });
   out.push({ id: 'server', text: s.server.linked ? 'DeskAuto server · linked' : 'DeskAuto server · not linked', enabled: false });
   out.push({ id: 'sep3', text: '', separator: true });
+  if (s.update) out.push({ id: 'update', text: `Update to ${s.update}…` });
   out.push({ id: 'pause_hour', text: 'Pause DeskAuto for 1 hour' }, { id: 'settings', text: 'Settings…', accel: 'Cmd+,' }, { id: 'quit', text: 'Quit DeskAuto', accel: 'Cmd+Q' });
   return out;
 }

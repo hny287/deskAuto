@@ -39,15 +39,19 @@ const { invoke: call } = await import('@tauri-apps/api/core');
 
 // the menu-bar menu follows the task, the mode and the pause (spec 4.5)
 let task: { title: string; step: number; of: number; seconds: number } | null = null;
+let update: string | null = null;
 let mode: 'do' | 'show' | 'confirm' = ((await io.setting<string>('default_mode')) as 'do' | 'show' | 'confirm') ?? 'do';
-const refreshMenu = () => void call('menu_set', { items: menuModel({ task, mode, tunnel: null, server: { linked: false } }) }).catch(() => {});
+const refreshMenu = () => void call('menu_set', { items: menuModel({ task, mode, tunnel: null, server: { linked: false }, update }) }).catch(() => {});
 refreshMenu();
+await listen<{ latest: string }>('update-available', (e) => { update = e.payload.latest; refreshMenu(); });
 await listen<string>('menu', async (e) => {
   const id = e.payload;
   if (id.startsWith('mode_')) {
     mode = id.slice(5) as typeof mode;
     await call('setting_set', { k: 'default_mode', v: mode });
     refreshMenu();
+  } else if (id === 'update') {
+    await call('window_open', { which: 'settings#check' });
   } else if (id === 'pause_hour') {
     await call('setting_set', { k: 'paused_until', v: Date.now() + 3_600_000 });
   }

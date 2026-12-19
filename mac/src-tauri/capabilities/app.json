@@ -63,6 +63,7 @@
     "allow-gif-export",
     "allow-open-settings-pane",
     "allow-set-manual-accessibility",
-    "allow-hotkeys-pause"
+    "allow-hotkeys-pause",
+    "allow-update-open-page"
   ]
 }

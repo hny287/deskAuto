@@ -60,3 +60,13 @@ describe('welcome: set up later', () => {
     expect(welcomeNext(s, { type: 'next' }).step).toBe(3);
   });
 });
+
+describe('updates in the menu', () => {
+  it('a newer release shows as a menu item, above Settings', () => {
+    const m = menuModel({ task: null, mode: 'do', tunnel: null, server: { linked: false }, update: '0.1.3' });
+    const ids = m.map((i) => i.id);
+    expect(m.find((i) => i.id === 'update')?.text).toBe('Update to 0.1.3…');
+    expect(ids.indexOf('update')).toBeLessThan(ids.indexOf('settings'));
+    expect(menuModel({ task: null, mode: 'do', tunnel: null, server: { linked: false } }).some((i) => i.id === 'update')).toBe(false);
+  });
+});
