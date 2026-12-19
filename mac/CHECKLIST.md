@@ -103,3 +103,6 @@ macOS 14 or later.
 - [ ] Terminal › Secure Keyboard Entry on: `shot` refuses with the Secure Input message.
 
 - [ ] Updates (0.1.2): Settings › Check shows the version and "Check now"; a newer release shows its notes and "Update and relaunch" (signed copies) or "Download" (ad-hoc copies); within a minute of launch the menu-bar menu shows "Update to …" when one is out.
+- [ ] 0.1.3: opening Settings makes DeskAuto the active app; Shortcuts › Edit changes a shortcut with the ⌃ ⌥ ⇧ ⌘ toggles and the key list (or "or press keys"); the row then says "✓ active" or why macOS refused it.
+- [ ] 0.1.3: after Import now, Settings › AI › "From your server" lists the imported models; choosing one makes it the AI (models marked "Allow on my Mac" on desk come with their keys).
+- [ ] 0.1.3 is the first in-app update: on 0.1.2, the menu shows "Update to 0.1.3…" and Update and relaunch keeps your permissions.

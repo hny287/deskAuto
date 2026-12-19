@@ -74,3 +74,18 @@ fn import_without_a_key_sets_the_ai_when_there_is_none() {
     let sum = apply_import(&s, &json!({"models": [{"name": "Local", "provider": "openai", "model": "gpt-x"}]}), &mut |_: &str, _: &str| {}).unwrap();
     assert!(sum.ai_set);
 }
+
+#[test]
+fn imported_models_are_kept_to_choose_from_without_keys() {
+    let (_d, s) = store();
+    apply_import(&s, &json!({"models": [
+        {"name": "Sonnet", "provider": "anthropic", "model": "claude-sonnet-5-5", "key": "sk-ant-x"},
+        {"name": "GPT", "provider": "openai", "model": "gpt-5.5"}
+    ]}), &mut |_: &str, _: &str| {}).unwrap();
+    let kept: serde_json::Value = s.setting("imported_models").unwrap().unwrap();
+    assert_eq!(kept.as_array().unwrap().len(), 2);
+    assert_eq!(kept[0]["name"], "Sonnet");
+    assert_eq!(kept[0]["has_key"], true);
+    assert!(kept[0].get("key").is_none(), "keys stay in the Keychain");
+    assert_eq!(kept[1]["has_key"], false);
+}

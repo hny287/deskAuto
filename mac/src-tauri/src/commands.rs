@@ -13,7 +13,7 @@ use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager, State, Window};
+use tauri::{AppHandle, Emitter, State, Window};
 
 #[tauri::command]
 pub fn tool_specs() -> Value {
@@ -318,9 +318,7 @@ pub fn window_open(app: AppHandle, which: String) {
 }
 #[tauri::command]
 pub fn window_hide(app: AppHandle, which: String) {
-    if let Some(w) = app.get_webview_window(&which) {
-        let _ = w.hide();
-    }
+    crate::windows::hide(&app, &which);
 }
 #[tauri::command]
 pub fn overlay(app: AppHandle, event: OverlayEvent) {

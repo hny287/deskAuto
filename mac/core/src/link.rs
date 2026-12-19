@@ -55,6 +55,13 @@ pub fn apply_import(store: &Store, data: &serde_json::Value, keychain: &mut dyn 
             keys += 1;
         }
     }
+    // keep every imported model (never its key) so Settings › AI can offer them
+    let kept: Vec<serde_json::Value> = models
+        .iter()
+        .map(|m| serde_json::json!({ "name": m.get("name").cloned().unwrap_or_default(), "provider": m.get("provider").cloned().unwrap_or_default(),
+            "model": m.get("model").cloned().unwrap_or_default(), "contextWindow": m.get("contextWindow").cloned().unwrap_or_default(), "has_key": m.get("key").is_some() }))
+        .collect();
+    store.set_setting("imported_models", &kept)?;
     let has_setup = store.setting::<serde_json::Value>("setup")?.is_some_and(|v| !v.is_null());
     let pick = models.iter().find(|m| m.get("key").is_some()).or(if has_setup { None } else { models.first() });
     let ai_set = pick.is_some();

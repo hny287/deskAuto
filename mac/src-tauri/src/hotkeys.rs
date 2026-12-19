@@ -37,6 +37,7 @@ pub fn register(app: &AppHandle) {
     let _ = gs.unregister_all();
     let saved: Shortcuts = app.state::<crate::state::AppState>().store.setting("shortcuts").ok().flatten().unwrap_or_default();
     let mut clashes = vec![];
+    let mut active = vec![];
     for (action, keys) in saved.0 {
         if RESERVED.contains(&keys.as_str()) {
             clashes.push(serde_json::json!({"action": action, "keys": keys, "why": "macOS uses it"}));
@@ -68,11 +69,13 @@ pub fn register(app: &AppHandle) {
                 _ => {}
             }
         });
-        if res.is_err() {
-            clashes.push(serde_json::json!({"action": action, "keys": keys, "why": "another app uses it"}));
+        match res {
+            Ok(()) => active.push(serde_json::json!({"action": action, "keys": keys})),
+            Err(e) => clashes.push(serde_json::json!({"action": action, "keys": keys, "why": format!("macOS refused it ({e}): another app may use it")})),
         }
     }
     let _ = app.emit("shortcut-clashes", clashes);
+    let _ = app.emit("shortcuts-active", active);
 }
 
 /// While Settings records a new shortcut, DeskAuto's own shortcuts are off, so the keys reach the recorder.

@@ -25,9 +25,39 @@ fn spec(which: &str) -> Option<(f64, f64, bool, Effect)> {
     })
 }
 
+/// A menu-bar app (no Dock icon) is not made active when its window opens, so the window would not get the keyboard:
+/// make DeskAuto the active app (on the main thread, as AppKit requires).
+pub fn activate(app: &AppHandle) {
+    let _ = app.run_on_main_thread(|| unsafe {
+        let cls = objc2::class!(NSApplication);
+        let ns: *mut objc2::runtime::AnyObject = objc2::msg_send![cls, sharedApplication];
+        if let Some(ns) = ns.as_ref() {
+            let _: () = objc2::msg_send![ns, activateIgnoringOtherApps: true];
+        }
+    });
+}
+
+/// Hide a window; when no DeskAuto window is left open, give the keyboard back to the app you were using.
+pub fn hide(app: &AppHandle, which: &str) {
+    if let Some(w) = app.get_webview_window(which) {
+        let _ = w.hide();
+    }
+    let open = ["chat", "history", "settings", "welcome", "bar"].iter().any(|l| app.get_webview_window(l).is_some_and(|w| w.is_visible().unwrap_or(false)));
+    if !open {
+        let _ = app.run_on_main_thread(|| unsafe {
+            let cls = objc2::class!(NSApplication);
+            let ns: *mut objc2::runtime::AnyObject = objc2::msg_send![cls, sharedApplication];
+            if let Some(ns) = ns.as_ref() {
+                let _: () = objc2::msg_send![ns, hide: std::ptr::null::<objc2::runtime::AnyObject>()];
+            }
+        });
+    }
+}
+
 /// Open (or bring forward) a window; "settings#check" opens Settings on its Check tab.
 pub fn open(app: &AppHandle, which_tab: &str) {
     let (which, tab) = which_tab.split_once('#').unwrap_or((which_tab, ""));
+    activate(app);
     if let Some(w) = app.get_webview_window(which) {
         let _ = w.show();
         let _ = w.set_focus();
@@ -56,7 +86,7 @@ pub fn open(app: &AppHandle, which_tab: &str) {
             let w2 = win.clone();
             win.on_window_event(move |e| {
                 if let tauri::WindowEvent::Focused(false) = e {
-                    let _ = w2.hide();
+                    let _ = w2.hide(); // another app took focus: nothing to hand back
                 }
             });
         }

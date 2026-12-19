@@ -67,7 +67,11 @@ function AI() {
   const [setup, save] = useSetting<Setup>('setup', { kind: 'one', model: fallback });
   const [stats, setStats] = useState<[number, number]>([0, 0]);
   const [check, setCheck] = useState('');
-  useEffect(() => { void invoke<[number, number]>('cache_stats').then(setStats); }, []);
+  const [imported, setImported] = useState<{ name: string; provider: string; model: string; has_key: boolean }[]>([]);
+  useEffect(() => {
+    void invoke<[number, number]>('cache_stats').then(setStats);
+    void setting<typeof imported>('imported_models').then((x) => setImported(x ?? []));
+  }, []);
   const main = setup.kind === 'one' ? setup.model : setup.planner;
   const saveMain = (m: ModelChoice) => {
     if (m.provider === 'compatible' && m.baseUrl) void setSetting('provider_bases', { [`compatible:${m.name ?? 'local'}`]: m.baseUrl });
@@ -82,6 +86,17 @@ function AI() {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div style={{ textAlign: 'center' }}><Seg label="How DeskAuto thinks" value={setup.kind} onChange={(k) => save(k === 'one' ? { kind: 'one', model: main } : { kind: 'decoupled', planner: main, decider: 'rules', grounder: 'ax' })} options={[['one', 'One model'], ['decoupled', 'Decoupled']]} /></div>
       <Pane>
+        {imported.length > 0 && (
+          <Row label="From your server">
+            <select className="text" aria-label="Imported models" value="" onChange={(e) => {
+              const m = imported[Number(e.target.value)];
+              if (m) saveMain({ provider: (['anthropic', 'openai', 'google'].includes(m.provider) ? m.provider : 'compatible') as ModelChoice['provider'], model: m.model });
+            }}>
+              <option value="">Choose a model from DeskAuto…</option>
+              {imported.map((m, i) => <option key={i} value={i}>{m.name} · {m.model}{m.has_key ? '' : ' (add its key below)'}</option>)}
+            </select>
+          </Row>
+        )}
         <ModelPicker label={setup.kind === 'one' ? 'Model' : 'Plans the task'} value={main} onChange={saveMain} />
         {setup.kind === 'decoupled' && (
           <>
@@ -140,37 +155,85 @@ const ACTIONS: [string, string][] = [['talk', 'Hold to talk'], ['type', 'Type a 
 const DEFAULT_KEYS: Record<string, string> = { talk: 'Alt+Space', type: 'Alt+Super+Space', stop: 'Control+Alt+Super+Period', pause: 'Control+Alt+KeyP', show_me: 'Alt+KeyS', chat: 'Alt+KeyD', history: 'Shift+Super+KeyH' };
 const pretty = (k: string) => k.replace(/Super/g, '⌘').replace(/Alt/g, '⌥').replace(/Control/g, '⌃').replace(/Shift/g, '⇧').replace(/Key/g, '').replace(/Period/, '.').replace(/\+/g, ' ');
 
-function Shortcuts() {
-  const [keys, save] = useSetting<Record<string, string>>('shortcuts', DEFAULT_KEYS);
-  const [rec, setRec] = useState<string | null>(null);
-  const [clash, setClash] = useState<Record<string, string>>({});
-  useEffect(() => { const un = listen<{ action: string; why: string }[]>('shortcut-clashes', (e) => setClash(Object.fromEntries(e.payload.map((c) => [c.action, c.why])))); return () => { void un.then((f) => f()); }; }, []);
-  // On the Mac a clicked button does not take keyboard focus, so the whole window listens while recording, and
-  // DeskAuto's own shortcuts are paused so they cannot swallow the keys.
+const KEY_CHOICES: [string, string][] = [
+  ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((c): [string, string] => [`Key${c}`, c]),
+  ...'0123456789'.split('').map((c): [string, string] => [`Digit${c}`, c]),
+  ['Space', 'Space'], ['Period', '.'], ['Comma', ','], ['Slash', '/'], ['Semicolon', ';'], ['Quote', "'"], ['BracketLeft', '['], ['BracketRight', ']'],
+  ['Backquote', '`'], ['Minus', '-'], ['Equal', '='], ['Enter', 'Return'], ['Escape', 'Esc'],
+  ...Array.from({ length: 12 }, (_, i): [string, string] => [`F${i + 1}`, `F${i + 1}`]),
+];
+const MODS: [string, string][] = [['Control', '⌃'], ['Alt', '⌥'], ['Shift', '⇧'], ['Super', '⌘']];
+
+/** One shortcut's editor: modifier toggles and a key, or press the keys. Nothing here depends on key events reaching the window. */
+function ShortcutEdit({ value, onSave, onCancel }: { value: string; onSave: (v: string) => void; onCancel: () => void }) {
+  const parts = value.split('+');
+  const [mods, setMods] = useState<string[]>(parts.filter((p) => MODS.some(([m]) => m === p)));
+  const [key, setKey] = useState(parts.find((p) => !MODS.some(([m]) => m === p)) ?? 'Space');
+  const [listening, setListening] = useState(false);
   useEffect(() => {
-    if (!rec) return;
+    if (!listening) return;
     void invoke('hotkeys_pause', { paused: true });
     const onKey = (e: KeyboardEvent) => {
       if (['Meta', 'Alt', 'Shift', 'Control'].includes(e.key)) return;
       e.preventDefault();
-      if (e.key === 'Escape' && !e.metaKey && !e.altKey && !e.ctrlKey) { setRec(null); return; }
-      const mods = [e.ctrlKey && 'Control', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Super'].filter(Boolean);
-      if (!mods.length && rec !== 'stop') return; // a shortcut needs a modifier
-      save({ ...keys, [rec]: [...mods, e.code].join('+') });
-      setRec(null);
+      setMods(MODS.map(([m]) => m).filter((m) => (m === 'Control' && e.ctrlKey) || (m === 'Alt' && e.altKey) || (m === 'Shift' && e.shiftKey) || (m === 'Super' && e.metaKey)));
+      setKey(e.code);
+      setListening(false);
     };
     addEventListener('keydown', onKey, true);
     return () => { removeEventListener('keydown', onKey, true); void invoke('hotkeys_pause', { paused: false }); };
-  }, [rec]);
+  }, [listening]);
+  const combo = [...MODS.map(([m]) => m).filter((m) => mods.includes(m)), key].join('+');
+  return (
+    <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+      {MODS.map(([m, sym]) => (
+        <button key={m} aria-pressed={mods.includes(m)} aria-label={m} onClick={() => setMods((x) => (x.includes(m) ? x.filter((y) => y !== m) : [...x, m]))}
+          style={{ minWidth: 34, background: mods.includes(m) ? 'rgba(255,138,76,.35)' : undefined }}>{sym}</button>
+      ))}
+      <select className="text" aria-label="Key" value={key} onChange={(e) => setKey(e.target.value)}>
+        {!KEY_CHOICES.some(([c]) => c === key) && <option value={key}>{key}</option>}
+        {KEY_CHOICES.map(([c, t]) => <option key={c} value={c}>{t}</option>)}
+      </select>
+      <button onClick={() => setListening(!listening)} style={listening ? { boxShadow: '0 0 0 2px #ff8a4c' } : undefined}>{listening ? 'Press keys…' : 'or press keys'}</button>
+      <button className="primary" disabled={!mods.length} onClick={() => onSave(combo)}>Save</button>
+      <button style={{ background: 'transparent' }} onClick={onCancel}>Cancel</button>
+      {!mods.length && <span className="hint">Choose at least one of ⌃ ⌥ ⇧ ⌘.</span>}
+    </div>
+  );
+}
+
+function Shortcuts() {
+  const [keys, save] = useSetting<Record<string, string>>('shortcuts', DEFAULT_KEYS);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [clash, setClash] = useState<Record<string, string>>({});
+  const [active, setActive] = useState<Record<string, string>>({});
+  useEffect(() => {
+    const uns = [
+      listen<{ action: string; why: string }[]>('shortcut-clashes', (e) => setClash(Object.fromEntries(e.payload.map((c) => [c.action, c.why])))),
+      listen<{ action: string; keys: string }[]>('shortcuts-active', (e) => setActive(Object.fromEntries(e.payload.map((c) => [c.action, c.keys])))),
+    ];
+    return () => { uns.forEach((u) => void u.then((f) => f())); };
+  }, []);
+  const set = (id: string, v: string) => { save({ ...DEFAULT_KEYS, ...keys, [id]: v }); setEditing(null); };
   return (
     <Pane>
-      {ACTIONS.map(([id, name]) => (
-        <Row key={id} label={name}>
-          <button onClick={() => setRec(rec === id ? null : id)} aria-label={`Record a shortcut for ${name}`} style={rec === id ? { boxShadow: '0 0 0 2px #ff8a4c' } : undefined}>{rec === id ? 'Press the new keys… (esc to cancel)' : pretty(keys[id] ?? DEFAULT_KEYS[id])}</button>
-          {keys[id] && keys[id] !== DEFAULT_KEYS[id] && <button style={{ background: 'transparent' }} onClick={() => save({ ...keys, [id]: DEFAULT_KEYS[id] })}>Reset</button>}
-          {clash[id] && <span className="hint" role="alert" style={{ color: '#fca5a5' }}>{clash[id]}</span>}
-        </Row>
-      ))}
+      {ACTIONS.map(([id, name]) => {
+        const v = keys[id] ?? DEFAULT_KEYS[id];
+        return (
+          <Row key={id} label={name}>
+            {editing === id
+              ? <ShortcutEdit value={v} onSave={(x) => set(id, x)} onCancel={() => setEditing(null)} />
+              : <>
+                  <kbd style={{ fontSize: 13, padding: '3px 9px' }}>{pretty(v)}</kbd>
+                  <button onClick={() => setEditing(id)}>Edit</button>
+                  {v !== DEFAULT_KEYS[id] && <button style={{ background: 'transparent' }} onClick={() => set(id, DEFAULT_KEYS[id])}>Reset</button>}
+                  {clash[id]
+                    ? <span className="hint" role="alert" style={{ color: '#fca5a5' }}>{clash[id]}</span>
+                    : active[id] === v && <span className="hint" style={{ color: '#6ee7b7' }}>✓ active</span>}
+                </>}
+          </Row>
+        );
+      })}
       <Row label="Approve now / cancel"><span><kbd>↩</kbd> / <kbd>esc</kbd> on the countdown</span></Row>
     </Pane>
   );
@@ -294,7 +357,7 @@ function Server() {
   return (
     <Pane>
       <Row label="Linked to"><i className="dot" style={{ background: st.connected ? '#34d399' : '#fbbf24' }} /><span>{st.url}</span><span className="hint">{st.connected ? 'online' : 'reconnecting…'}</span><button style={{ marginLeft: 'auto', color: '#fca5a5', background: 'transparent' }} onClick={() => act(invoke('link_unlink'), 'Unlinked.')}>Unlink</button></Row>
-      <Row label="Import configuration"><span>Models, notes and the keys you allowed on this Mac</span><button className="primary" onClick={() => act(invoke<{ models: number; keys: number }>('link_import').then((r) => setMsg(`Imported ${r.models} models and ${r.keys} keys.`)), msg)}>Import now</button></Row>
+      <Row label="Import configuration"><span>Your server’s models, with keys for the ones marked “Allow on my Mac” on its Models page (owners and admins). Then choose one in Settings › AI.</span><button className="primary" onClick={() => act(invoke<{ models: number; keys: number }>('link_import').then((r) => setMsg(`Imported ${r.models} models and ${r.keys} keys.`)), msg)}>Import now</button></Row>
       <Row label="Tasks"><span className="hint">Every task is sent to the server for replay on the web; tasks from your phone run here, never while the Mac is locked.</span></Row>
       <Row label=""><span className="hint" role="status">{msg}</span></Row>
     </Pane>

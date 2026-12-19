@@ -55,12 +55,12 @@ function Bar() {
     if (!t) return;
     await emitTo('main', 'ask', { text: t, mode, source: 'local' });
     setText('');
-    await getCurrentWindow().hide();
+    await invoke('window_hide', { which: 'bar' });
   }
 
   const items = [{ kind: 'run' as const, label: text.trim() || 'Say or type what you need' }, ...recent.map((r) => ({ kind: 'recent' as const, label: r.text, app: r.app }))];
   const onKey = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') { if (sending !== null) setSending(null); else void getCurrentWindow().hide(); }
+    if (e.key === 'Escape') { if (sending !== null) setSending(null); else void invoke('window_hide', { which: 'bar' }); }
     if (e.key === 'ArrowDown') { e.preventDefault(); setSel((s) => Math.min(items.length - 1, s + 1)); }
     if (e.key === 'ArrowUp') { e.preventDefault(); setSel((s) => Math.max(0, s - 1)); }
     if (e.key === 'Enter') {
