@@ -3,6 +3,7 @@
  * the chat ("ask"); Stop and the user taking over come from Rust ("shortcut", "run-input"); every step is passed on
  * to the chat window as it happens ("step").
  */
+import { report } from '../ui/errors';
 import { emitTo, listen } from '@tauri-apps/api/event';
 import { createMacRunner, type RunRequest } from '../agent/loop';
 import { tauriIo, type MacIo } from '../agent/io';
@@ -41,7 +42,7 @@ const { invoke: call } = await import('@tauri-apps/api/core');
 let task: { title: string; step: number; of: number; seconds: number } | null = null;
 let update: string | null = null;
 let mode: 'do' | 'show' | 'confirm' = ((await io.setting<string>('default_mode')) as 'do' | 'show' | 'confirm') ?? 'do';
-const refreshMenu = () => void call('menu_set', { items: menuModel({ task, mode, tunnel: null, server: { linked: false }, update }) }).catch(() => {});
+const refreshMenu = () => void call('menu_set', { items: menuModel({ task, mode, tunnel: null, server: { linked: false }, update }) }).catch((e: unknown) => report(e));
 refreshMenu();
 await listen<{ latest: string }>('update-available', (e) => { update = e.payload.latest; refreshMenu(); });
 await listen<string>('menu', async (e) => {

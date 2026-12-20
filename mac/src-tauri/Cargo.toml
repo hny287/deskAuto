@@ -18,7 +18,7 @@ deskauto-core = { workspace = true, features = ["store"] }
 deskauto-macos.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tauri = { version = "2", features = ["macos-private-api", "tray-icon", "image-png"] }
+tauri = { version = "2", features = ["macos-private-api", "tray-icon", "image-png", "devtools"] }
 tauri-plugin-global-shortcut = "2"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json", "multipart"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }

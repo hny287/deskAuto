@@ -4,6 +4,7 @@
 mod activity;
 mod b64;
 mod commands;
+mod diag;
 mod hotkeys;
 mod keys;
 mod link;
@@ -40,6 +41,7 @@ fn main() {
                 next_fetch: Mutex::new(0),
                 http: reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).user_agent(concat!("DeskAuto-Mac/", env!("CARGO_PKG_VERSION"))).build()?,
             });
+            app.manage(diag::Diag::default());
             app.manage(link::Link::default());
             app.manage(mcp::Mcp::default());
             app.manage(tunnel::Tunnel::default());
@@ -95,6 +97,8 @@ fn main() {
             setup::open_settings_pane,
             tray::menu_set,
             hotkeys::hotkeys_pause,
+            diag::diag_log,
+            diag::diag_report,
             link::link_connect,
             link::link_status,
             link::link_import,

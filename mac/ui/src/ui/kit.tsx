@@ -1,6 +1,7 @@
 /** Small shared pieces for the windows: keycaps, toggles, segmented controls, rows, and Tauri helpers. */
 import type { ReactNode } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { call } from './errors';
 
 export const Keys = ({ k }: { k: string }) => <>{k.split(' ').map((x, i) => <kbd key={i}>{x}</kbd>)}</>;
 
@@ -21,4 +22,4 @@ export const Row = ({ label, children }: { label: string; children: ReactNode })
 );
 
 export const setting = <T,>(k: string) => invoke<T | null>('setting_get', { k });
-export const setSetting = (k: string, v: unknown) => invoke('setting_set', { k, v });
+export const setSetting = (k: string, v: unknown) => call('setting_set', { k, v });

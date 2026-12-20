@@ -64,6 +64,8 @@
     "allow-open-settings-pane",
     "allow-set-manual-accessibility",
     "allow-hotkeys-pause",
-    "allow-update-open-page"
+    "allow-update-open-page",
+    "allow-diag-log",
+    "allow-diag-report"
   ]
 }

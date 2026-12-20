@@ -74,6 +74,9 @@ pub fn register(app: &AppHandle) {
             Err(e) => clashes.push(serde_json::json!({"action": action, "keys": keys, "why": format!("macOS refused it ({e}): another app may use it")})),
         }
     }
+    for c in &clashes {
+        crate::diag::record(app, "shortcuts", &c.to_string());
+    }
     let _ = app.emit("shortcut-clashes", clashes);
     let _ = app.emit("shortcuts-active", active);
 }

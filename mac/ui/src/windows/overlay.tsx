@@ -2,6 +2,7 @@
  * The overlay panels (spec 4.2–4.4): `full` (one per display: glow, pointer, ring, marks; click-through), `card`
  * (the progress card) and `hud` (the countdown beside an irreversible action). All driven by `overlay` events.
  */
+import { report } from '../ui/errors';
 import { useEffect, useReducer, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { listen, emitTo } from '@tauri-apps/api/event';
@@ -101,9 +102,9 @@ function Hud() {
   useEffect(() => {
     if (!c) return;
     setLeft(c.secs);
-    void invoke('sound_play', { name: 'countdown' }).catch(() => {});
+    void invoke('sound_play', { name: 'countdown' }).catch((e: unknown) => report(e));
     const t = setInterval(() => setLeft((n) => {
-      if (n > 1) void invoke('sound_play', { name: 'countdown' }).catch(() => {});
+      if (n > 1) void invoke('sound_play', { name: 'countdown' }).catch((e: unknown) => report(e));
       return Math.max(0, n - 1);
     }), 1000); // the on-screen number only; the countdown itself is timed in Rust
     return () => clearInterval(t);

@@ -2,6 +2,7 @@
  * The command bar (spec 4.1): ⌥Space to talk, ⌥⌘Space to type. Shows what will run, "Show me how instead",
  * recipes and recent tasks, and which AI and app it will use. Speech is sent after a short cancel window.
  */
+import { report } from '../ui/errors';
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { emitTo, listen } from '@tauri-apps/api/event';
@@ -24,7 +25,7 @@ function Bar() {
   const input = useRef<HTMLInputElement>(null);
 
   const load = () => {
-    void invoke<Recent[]>('session_list', { q: { limit: 5 } }).then(setRecent).catch(() => {});
+    void invoke<Recent[]>('session_list', { q: { limit: 5 } }).then(setRecent).catch((e: unknown) => report(e));
     void setting<Setup>('setup').then(setSetup);
     setTimeout(() => input.current?.focus(), 30);
   };

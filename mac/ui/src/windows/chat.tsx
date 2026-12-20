@@ -3,6 +3,7 @@
  * (each step's spinner turns into a dot, tagged from cache / verified / approved), approvals and questions inline, and
  * the message box with mode, model and mic.
  */
+import { onReport, report } from '../ui/errors';
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { emitTo, listen } from '@tauri-apps/api/event';
@@ -30,7 +31,7 @@ function Chat() {
 
   const patch = (f: (t: Turn) => Turn) => setTurns((ts) => (ts.length ? [...ts.slice(0, -1), f(ts[ts.length - 1])] : ts));
   useEffect(() => {
-    void invoke<Row[]>('session_list', { q: { limit: 40 } }).then(setRows).catch(() => {});
+    void invoke<Row[]>('session_list', { q: { limit: 40 } }).then(setRows).catch((e: unknown) => report(e));
     void setting<{ kind: string; model?: { model: string }; planner?: { model: string } }>('setup').then((s) => setModel(s?.model?.model ?? s?.planner?.model ?? 'Choose an AI'));
     const uns = [
       listen<{ event: Record<string, unknown> }>('step', ({ payload: { event: e } }) => {
@@ -41,7 +42,7 @@ function Chat() {
         setBusy(false);
         history.current = [...history.current, ...payload.messages];
         patch((t) => ({ ...t, answer: payload.summary, status: payload.status }));
-        void invoke<Row[]>('session_list', { q: { limit: 40 } }).then(setRows).catch(() => {});
+        void invoke<Row[]>('session_list', { q: { limit: 40 } }).then(setRows).catch((e: unknown) => report(e));
       }),
       listen<{ run: string; id: number; question: string }>('confirm', ({ payload }) => patch((t) => ({ ...t, asks: [...t.asks, { ...payload, kind: 'confirm' }] }))),
       listen<{ id: number; summary: string; detail: string }>('approval', ({ payload }) => patch((t) => ({ ...t, asks: [...t.asks, { id: payload.id, question: `${payload.summary} ${payload.detail}. It can’t be undone.`, kind: 'approval', run: '' }] }))),
@@ -50,6 +51,7 @@ function Chat() {
     return () => { uns.forEach((u) => void u.then((f) => f())); };
   }, []);
   useEffect(() => end.current?.scrollIntoView({ block: 'end' }), [turns]);
+  useEffect(() => { const off = onReport((m) => setTurns((ts) => (ts.length ? [...ts.slice(0, -1), { ...ts[ts.length - 1], notes: [...ts[ts.length - 1].notes, `Error: ${m}`] }] : [{ request: '', steps: [], asks: [], notes: [`Error: ${m}`] }]))); return () => { off(); }; }, []);
 
   async function send() {
     const t = text.trim();
@@ -129,8 +131,8 @@ function Chat() {
               <Seg label="Mode" value={mode} onChange={setMode} options={[['do', 'Do it'], ['show', 'Show me'], ['confirm', 'Ask each step']]} />
               <span className="chip">{model}</span>
               <button aria-label="Hold to talk" className="primary" style={{ marginLeft: 'auto', width: 32, height: 32, padding: 0, borderRadius: 10 }}
-                onPointerDown={() => void invoke('voice_start').catch(() => {})}
-                onPointerUp={() => void invoke<{ text: string }>('voice_stop').then((t) => setText((x) => `${x}${x ? ' ' : ''}${t.text}`)).catch(() => {})}>🎙</button>
+                onPointerDown={() => void invoke('voice_start').catch((e: unknown) => report(e))}
+                onPointerUp={() => void invoke<{ text: string }>('voice_stop').then((t) => setText((x) => `${x}${x ? ' ' : ''}${t.text}`)).catch((e: unknown) => report(e))}>🎙</button>
             </div>
           </div>
         </div>

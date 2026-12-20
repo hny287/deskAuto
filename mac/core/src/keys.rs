@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 pub const COMMANDS: &[&str] = &[
     "tool", "tool_specs", "run_begin", "run_end", "run_input", "run_stop", "step_save", "wait_ms", "provider_fetch", "provider_abort", "key_set", "key_has", "key_delete", "approval_wait", "approval_answer", "session_list",
     "session_get", "session_delete", "picture", "notes_get", "notes_set", "memory_search", "cache_find", "cache_learn", "cache_clear", "cache_stats", "setting_get", "setting_set", "window_open",
-    "window_hide", "overlay", "menu_set", "hotkeys_pause", "check_setup", "voice_start", "voice_stop", "sound_play", "link_connect", "link_status", "link_import", "link_unlink", "mcp_status", "mcp_set",
+    "window_hide", "overlay", "menu_set", "hotkeys_pause", "diag_log", "diag_report", "check_setup", "voice_start", "voice_stop", "sound_play", "link_connect", "link_status", "link_import", "link_unlink", "mcp_status", "mcp_set",
     "mcp_token_new", "mcp_token_revoke", "update_check", "update_install", "update_open_page", "gif_export", "open_settings_pane", "set_manual_accessibility",
 ];
 

@@ -2,6 +2,7 @@
  * First run (spec 4.8): what it does and what stays private; which AI (a key, a model on this Mac, or import from a
  * DeskAuto server); two permissions, ticking themselves; then try it.
  */
+import { onReport, report } from '../ui/errors';
 import { useEffect, useReducer, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { invoke } from '@tauri-apps/api/core';
@@ -23,6 +24,7 @@ function Welcome() {
   const [model, setModel] = useState(DEFAULTS.anthropic);
   const [checking, setChecking] = useState('');
   const [local, setLocal] = useState<string[]>([]);
+  useEffect(() => { const off = onReport((m) => setChecking(m)); return () => { off(); }; }, []);
   const [server, setServer] = useState('https://');
   const [link, setLink] = useState('');
 
@@ -53,13 +55,20 @@ function Welcome() {
     setChecking('Checking…');
     const io = await tauriIo({ confirm: async () => false, tell: async () => {} });
     const r = await checkModel(choice, io).catch((e: unknown) => ({ tools: false, images: false, ms: 0, warning: String(e) }));
-    setChecking(r.tools ? `✓ Works · tools${r.images ? ' and images' : ''} OK` : r.warning ?? 'It did not work.');
+    setChecking(r.tools ? `✓ Works · tools${r.images ? ' and images' : ''} OK` : `It did not work: ${r.warning ?? 'the model did not use a tool'}`);
+    if (!r.tools) report(r.warning ?? 'model check failed', 'model check');
     if (r.tools) await setSetting('setup', { kind: 'one', model: choice });
     dispatch({ type: 'checked', ok: r.tools });
   }
   async function saveKey() {
     if (!key.trim()) return;
-    await invoke('key_set', { provider, key });
+    try {
+      await invoke('key_set', { provider, key });
+    } catch (e) {
+      setChecking(`Could not save the key in your Keychain: ${String(e)}`);
+      report(e, 'key_set');
+      return;
+    }
     await check({ provider, model });
   }
   async function findLocal() {

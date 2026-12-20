@@ -2,6 +2,7 @@
  * History and replay (spec 4.5, 7.2): every task, filtered and searchable; a player that replays the recorded
  * screens with the pointer and a caption per step, a strip of step pictures, and Continue / Run again / Delete.
  */
+import { report } from '../ui/errors';
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { emitTo } from '@tauri-apps/api/event';
@@ -25,7 +26,7 @@ function History() {
   const [at, setAt] = useState(0);
   const [playing, setPlaying] = useState(false);
 
-  useEffect(() => { void invoke<Row[]>('session_list', { q: { text: q || null, limit: 200 } }).then(setRows).catch(() => {}); }, [q]);
+  useEffect(() => { void invoke<Row[]>('session_list', { q: { text: q || null, limit: 200 } }).then(setRows).catch((e: unknown) => report(e)); }, [q]);
   useEffect(() => {
     if (!sel) return;
     let urls: string[] = [];

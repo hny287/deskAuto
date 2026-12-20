@@ -2,6 +2,7 @@
  * Settings (spec 4.9): a Raycast-style preferences window with icon tabs. Every row reads and writes one setting in
  * the store (setting_get / setting_set); keys go only to the Keychain (key_set), never back to this window.
  */
+import { onReport, report } from '../ui/errors';
 import { useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { invoke } from '@tauri-apps/api/core';
@@ -281,6 +282,23 @@ function Updates() {
   );
 }
 
+function Diagnostics() {
+  const [text, setText] = useState('');
+  const copy = async () => {
+    const r = await invoke<unknown>('diag_report').catch((e: unknown) => ({ error: String(e) }));
+    const t = JSON.stringify(r, null, 2);
+    setText(t);
+    await navigator.clipboard.writeText(t).catch(() => undefined);
+  };
+  return (
+    <>
+      <button className="primary" onClick={() => void copy()}>Copy diagnostics</button>
+      {text && <span className="hint">Copied. Paste it to whoever helps you (no keys are in it).</span>}
+      {text && <textarea className="text" readOnly value={text} aria-label="Diagnostics" style={{ width: '100%', height: 160, fontFamily: 'ui-monospace, Menlo, monospace', fontSize: 11 }} />}
+    </>
+  );
+}
+
 function Check() {
   const [items, setItems] = useState<{ id: string; label: string; ok: boolean; detail: string; fix: string | null }[]>([]);
   const load = () => void invoke<typeof items>('check_setup').then(setItems);
@@ -295,7 +313,7 @@ function Check() {
           {i.fix && <button onClick={() => fix(i.fix!)}>Fix for me</button>}
         </div>
       ))}
-      <div className="row"><button onClick={load}>Check again</button></div>
+      <div className="row"><button onClick={load}>Check again</button><Diagnostics /></div>
     </Pane>
   );
 }
@@ -367,6 +385,8 @@ function Server() {
 
 function Settings() {
   const [tab, setTab] = useState<Tab>((location.hash.slice(1) as Tab) || 'general');
+  const [err, setErr] = useState('');
+  useEffect(() => { const off = onReport(setErr); return () => { off(); }; }, []);
   useEffect(() => { const un = listen<Tab>('open-tab', (e) => setTab(e.payload)); return () => { void un.then((f) => f()); }; }, []);
   return (
     <div className="win dark">
@@ -378,6 +398,7 @@ function Settings() {
           </button>
         ))}
       </div>
+      {err && <div role="alert" style={{ margin: '10px 60px 0', padding: '8px 12px', borderRadius: 8, background: 'rgba(248,113,113,.15)', color: '#fecaca', fontSize: 12, display: 'flex', gap: 10 }}><span style={{ flex: 1 }}>{err}</span><button style={{ background: 'transparent', padding: 0 }} onClick={() => setErr('')}>✕</button></div>}
       <div style={{ flex: 1, overflow: 'auto', padding: '22px 60px' }} role="tabpanel">
         {tab === 'general' && <General />}
         {tab === 'ai' && <AI />}
